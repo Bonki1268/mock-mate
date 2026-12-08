@@ -100,7 +100,9 @@ AI 設定分成兩層，換服務商或改用本地端模型都只改設定、�
 | `structuredOutput` | 支援的輸出格式：`json_schema`、`json_mode` 或 `prompt_only`；越弱的模式越依賴 Zod 驗證與重生 |
 | `maxConcurrency` | 同時呼叫上限；本地端 GPU 能同時處理的請求少，超過時排隊 |
 
-本地端模型的單價可設為 0，費用統計與預算邏輯不需另外處理。Docker Compose 提供選用的 `local-llm` profile 啟動 Ollama，供開發與試用；正式環境的本地端模型可與系統同機（需 GPU），或放在校內另一台 GPU 主機，只需填入網址。
+本地端模型的單價可設為 0，費用統計與預算邏輯不需另外處理。
+
+第一版只串接雲端 API，每個用途的路由只有一個雲端步驟；上述連線欄位與多步驟路由先保留在資料結構中，加入本地端模型時不需要修改資料庫。本地端模型可與系統同機（需 GPU），或放在校內另一台 GPU 主機，只需填入網址。
 
 ```ts
 interface LLMProvider {
@@ -198,7 +200,6 @@ API 採 REST 與 JSON，路徑以 `/api` 開頭；錯誤格式固定為 `{ error
 2. 版本控管：程式碼放在 GitHub 私有 repo；每個 PR 由 GitHub Actions 執行 lint、型別檢查與測試。
 3. 發版：推送版本標籤（例如 `v1.0.0`）時，GitHub Actions 建置 linux/amd64 映像檔並推送到 GitHub Container Registry。映像檔一律在 CI 建置，不在 Mac 上建置，避免 Apple Silicon 與學校伺服器的 CPU 架構不同。
 4. 部署：學校伺服器只放 `compose.yaml`、`Caddyfile` 與 `.env`，以唯讀權杖拉取指定版本的映像檔後重啟；退版時改回前一個版本標籤。
-5. 本地端模型：Mac 上的 Docker 無法使用 GPU，開發時在 Mac 直接執行 Ollama，連線網址填 `http://host.docker.internal:11434/v1`；`local-llm` profile 供有 GPU 的 Linux 主機使用。
 
 - 第一個 sAdmin 以指令 `npm run create-admin` 建立，之後的管理員都在後台新增。
 - 每日備份由 worker 執行 `pg_dump`，壓縮後存入 `BACKUP_DIR`，再上傳到後台設定的異地儲存；本機與異地都依設定的保留份數刪除舊檔。任一處失敗即通知 sAdmin。
