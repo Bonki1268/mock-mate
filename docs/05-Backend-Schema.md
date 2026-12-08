@@ -369,6 +369,7 @@ AI 服務分頁的設定只有在 ADM-02 的四項測試都通過後才能寫入
 | users | email（唯一）；department\_id + role |
 | interviews | student\_id + started\_at；review\_status；position\_version\_id；student\_id 在 status = generating 時唯一（部分唯一索引，防止重複開場） |
 | fallback\_questions | category\_id + question\_type\_id + is\_active |
+| global\_rule\_versions | is\_current 為 true 的列唯一（部分唯一索引，同一時間只有一個生效版本） |
 | ai\_call\_logs | created\_at + purpose |
 | audit\_logs | department\_id + created\_at |
 
