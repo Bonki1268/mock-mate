@@ -19,24 +19,30 @@ import { api } from '@/lib/api';
 export type OptionItem = { id: string; name: string; isActive: boolean; count: number };
 
 type Props = {
-  kind: 'departments' | 'cohorts';
+  /** 例如 /api/admin/departments；新增用 POST 這個路徑，修改用 PATCH 路徑加 id。 */
+  endpoint: string;
   title: string;
   noun: string; // 系所 或 畢業屆別
   countLabel: string;
   nameField: 'name' | 'label';
   items: OptionItem[];
+  /** 改名說明；{name} 會換成目前的名稱。 */
+  renameHelp: string;
   disableHelp: string;
+  emptyMessage: string;
 };
 
-/** 系所與畢業屆別共用的維護清單：新增、重新命名、停用與啟用（只停用、不刪除）。 */
+/** 系所、畢業屆別與職位類別共用的維護清單：新增、重新命名、停用與啟用（只停用、不刪除）。 */
 export function OptionList({
-  kind,
+  endpoint,
   title,
   noun,
   countLabel,
   nameField,
   items,
+  renameHelp,
   disableHelp,
+  emptyMessage,
 }: Props) {
   const router = useRouter();
   const toast = useToast();
@@ -50,7 +56,7 @@ export function OptionList({
     router.refresh();
   };
   const create = useMutation({
-    mutationFn: () => api(`/api/admin/${kind}`, { body: { [nameField]: newName } }),
+    mutationFn: () => api(endpoint, { body: { [nameField]: newName } }),
     onSuccess: () => {
       setNewName('');
       done(`已新增${noun}。`);
@@ -58,7 +64,7 @@ export function OptionList({
   });
   const update = useMutation({
     mutationFn: (v: { id: string; patch: Record<string, unknown> }) =>
-      api(`/api/admin/${kind}/${v.id}`, { method: 'PATCH', body: v.patch }),
+      api(`${endpoint}/${v.id}`, { method: 'PATCH', body: v.patch }),
     onSuccess: (_d, v) => {
       setRenaming(null);
       setDisabling(null);
@@ -87,7 +93,7 @@ export function OptionList({
       </form>
 
       {items.length === 0 ? (
-        <EmptyState message={`還沒有${noun}。先新增第一個，學生才能註冊。`} action={null} />
+        <EmptyState message={emptyMessage} action={null} />
       ) : (
         <Table>
           <thead>
@@ -141,7 +147,7 @@ export function OptionList({
       <ConfirmDialog
         open={renaming !== null}
         title={`重新命名${noun}`}
-        description={`改名後，所有已經屬於「${renaming?.name}」的帳號都會顯示新的名稱。`}
+        description={renameHelp.replace('{name}', renaming?.name ?? '')}
         confirmLabel="儲存名稱"
         loading={update.isPending}
         onCancel={() => setRenaming(null)}
@@ -174,7 +180,13 @@ export function OptionList({
         onConfirm={() =>
           disabling && update.mutate({ id: disabling.id, patch: { isActive: false } })
         }
-      />
+      >
+        {disabling && update.error && (
+          <Alert variant="error" className="mt-3">
+            {update.error.message}
+          </Alert>
+        )}
+      </ConfirmDialog>
     </Card>
   );
 }
