@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { Button } from '@/components/ui/button';
 
 /**
@@ -29,6 +29,7 @@ export function ConfirmDialog({
   children?: React.ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
@@ -43,22 +44,26 @@ export function ConfirmDialog({
         e.preventDefault();
         if (!loading) onCancel();
       }}
-      aria-labelledby="confirm-title"
+      aria-labelledby={titleId}
       className="m-auto w-[calc(100%-32px)] max-w-md rounded-card border border-line bg-surface p-6 text-ink shadow-overlay backdrop:bg-ink/40"
     >
-      <h2 id="confirm-title" className="text-section font-semibold">
-        {title}
-      </h2>
-      <div className="mt-2 text-ink-soft">{description}</div>
-      {children}
-      <div className="mt-6 flex flex-wrap justify-end gap-3">
-        <Button variant="secondary" onClick={onCancel} disabled={loading}>
-          取消
-        </Button>
-        <Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm} loading={loading}>
-          {confirmLabel}
-        </Button>
-      </div>
+      {open && (
+        <>
+          <h2 id={titleId} className="text-section font-semibold">
+            {title}
+          </h2>
+          <div className="mt-2 text-ink-soft">{description}</div>
+          {children}
+          <div className="mt-6 flex flex-wrap justify-end gap-3">
+            <Button variant="secondary" onClick={onCancel} disabled={loading}>
+              取消
+            </Button>
+            <Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm} loading={loading}>
+              {confirmLabel}
+            </Button>
+          </div>
+        </>
+      )}
     </dialog>
   );
 }

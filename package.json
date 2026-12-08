@@ -18,6 +18,7 @@
     "db:up": "docker compose -f compose.dev.yaml up -d --wait",
     "db:down": "docker compose -f compose.dev.yaml down",
     "worker": "tsx --env-file-if-exists=.env server/worker.ts",
+    "create-admin": "tsx --env-file-if-exists=.env scripts/create-admin.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

@@ -24,7 +24,8 @@ export const CreateAdminInput = z
   .object({
     email: Email,
     role: AdminRoleInput,
-    departmentId: z.uuid('請選擇系所。').optional(),
+    // 表單裡沒選系所時是空字串；系所管理員另外在下面要求一定要選。
+    departmentId: z.union([z.literal(''), z.uuid('請選擇系所。')]).optional(),
   })
   .refine((v) => v.role !== 'dept_admin' || v.departmentId, {
     path: ['departmentId'],
