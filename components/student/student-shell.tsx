@@ -11,7 +11,7 @@ export function StudentShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen">
       <header className="border-b border-line bg-surface">
-        <div className="mx-auto flex max-w-[720px] items-center justify-between px-4 py-2">
+        <div className="mx-auto flex max-w-[720px] flex-wrap items-center justify-between gap-x-2 px-4 py-2">
           <span className="text-section font-semibold text-primary">Mock Mate</span>
           <nav aria-label="主選單" className="flex">
             {LINKS.map((l) => (

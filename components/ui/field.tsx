@@ -5,7 +5,11 @@ type FieldProps = {
   label: string;
   help?: string;
   error?: string;
-  children: React.ReactElement<React.ComponentProps<'input'>>;
+  children: React.ReactElement<{
+    id?: string;
+    'aria-describedby'?: string;
+    'aria-invalid'?: boolean;
+  }>;
   className?: string;
 };
 
