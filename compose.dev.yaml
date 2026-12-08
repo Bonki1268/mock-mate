@@ -1,0 +1,19 @@
+# 開發與測試用的 Postgres：docker compose -f compose.dev.yaml up -d --wait
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: mockmate
+      POSTGRES_PASSWORD: mockmate
+      POSTGRES_DB: mockmate
+    ports:
+      - '127.0.0.1:55432:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U mockmate -d mockmate']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - devpg:/var/lib/postgresql/data
+volumes:
+  devpg:

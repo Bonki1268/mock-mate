@@ -1,0 +1,10 @@
+.next
+node_modules
+server/generated
+prisma/migrations
+package-lock.json
+docs
+playwright-report
+test-results
+dist
+.worktrees

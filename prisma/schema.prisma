@@ -1,0 +1,536 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../server/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------- enums ----------
+enum Role {
+  student
+  dept_admin
+  super_admin
+}
+
+enum UserStatus {
+  active
+  disabled
+}
+
+enum EmailTokenType {
+  verify
+  reset
+}
+
+enum PositionStatus {
+  active
+  disabled
+}
+
+enum Difficulty {
+  easy
+  medium
+  hard
+}
+
+enum InterviewStatus {
+  generating
+  in_progress
+  scoring
+  scored
+  score_failed
+  abandoned
+  system_failed
+}
+
+enum ReviewStatus {
+  none
+  pending
+  reviewed
+}
+
+enum QuestionSource {
+  generated
+  fallback
+  followup
+}
+
+enum ScoreSource {
+  ai
+  human
+}
+
+enum InjectionRuleKind {
+  keyword
+  regex
+}
+
+enum AiPurpose {
+  question
+  scoring
+  classify
+  preview
+  injection_test
+}
+
+enum AiCallStatus {
+  ok
+  timeout
+  error
+  invalid
+}
+
+enum BackupType {
+  auto
+  manual
+}
+
+enum BackupStatus {
+  running
+  ok
+  failed
+}
+
+enum OffsiteStatus {
+  pending
+  ok
+  failed
+}
+
+// ---------- 帳號 ----------
+model User {
+  id               String       @id @default(uuid()) @db.Uuid
+  email            String       @unique
+  passwordHash     String       @map("password_hash")
+  role             Role
+  departmentId     String?      @map("department_id") @db.Uuid
+  cohortId         String?      @map("cohort_id") @db.Uuid
+  status           UserStatus   @default(active)
+  emailVerifiedAt  DateTime?    @map("email_verified_at") @db.Timestamptz
+  consentAt        DateTime?    @map("consent_at") @db.Timestamptz
+  failedLoginCount Int          @default(0) @map("failed_login_count")
+  lockedUntil      DateTime?    @map("locked_until") @db.Timestamptz
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+  department       Department?  @relation(fields: [departmentId], references: [id])
+  cohort           Cohort?      @relation(fields: [cohortId], references: [id])
+  sessions         Session[]
+  emailTokens      EmailToken[]
+  interviews       Interview[]
+
+  @@index([departmentId, role])
+  @@map("users")
+}
+
+model Session {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  tokenHash  String   @unique @map("token_hash")
+  expiresAt  DateTime @map("expires_at") @db.Timestamptz
+  lastSeenAt DateTime @default(now()) @map("last_seen_at") @db.Timestamptz
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model EmailToken {
+  id        String         @id @default(uuid()) @db.Uuid
+  userId    String         @map("user_id") @db.Uuid
+  type      EmailTokenType
+  tokenHash String         @unique @map("token_hash")
+  expiresAt DateTime       @map("expires_at") @db.Timestamptz
+  usedAt    DateTime?      @map("used_at") @db.Timestamptz
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("email_tokens")
+}
+
+model Department {
+  id                  String               @id @default(uuid()) @db.Uuid
+  name                String
+  isActive            Boolean              @default(true) @map("is_active")
+  allowPositionEdit   Boolean              @default(false) @map("allow_position_edit")
+  createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz
+  users               User[]
+  positionDepartments PositionDepartment[]
+
+  @@map("departments")
+}
+
+model Cohort {
+  id        String   @id @default(uuid()) @db.Uuid
+  label     String
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  users     User[]
+
+  @@map("cohorts")
+}
+
+// ---------- 職位庫 ----------
+model PositionCategory {
+  id                String             @id @default(uuid()) @db.Uuid
+  name              String
+  isActive          Boolean            @default(true) @map("is_active")
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+  positions         Position[]
+  fallbackQuestions FallbackQuestion[]
+
+  @@map("position_categories")
+}
+
+model QuestionType {
+  id                 String              @id @default(uuid()) @db.Uuid
+  name               String              @unique
+  description        String?
+  isActive           Boolean             @default(true) @map("is_active")
+  sortOrder          Int                 @default(0) @map("sort_order")
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz
+  fallbackQuestions  FallbackQuestion[]
+  interviewQuestions InterviewQuestion[]
+
+  @@map("question_types")
+}
+
+model Position {
+  id                String               @id @default(uuid()) @db.Uuid
+  categoryId        String               @map("category_id") @db.Uuid
+  status            PositionStatus       @default(disabled)
+  currentVersionId  String?              @unique @map("current_version_id") @db.Uuid
+  allDepartments    Boolean              @default(false) @map("all_departments")
+  ownerDepartmentId String?              @map("owner_department_id") @db.Uuid
+  createdBy         String               @map("created_by") @db.Uuid
+  createdAt         DateTime             @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime             @updatedAt @map("updated_at") @db.Timestamptz
+  category          PositionCategory     @relation(fields: [categoryId], references: [id])
+  currentVersion    PositionVersion?     @relation("CurrentVersion", fields: [currentVersionId], references: [id])
+  versions          PositionVersion[]    @relation("AllVersions")
+  departments       PositionDepartment[]
+
+  @@map("positions")
+}
+
+model PositionVersion {
+  id            String      @id @default(uuid()) @db.Uuid
+  positionId    String      @map("position_id") @db.Uuid
+  versionNo     Int         @map("version_no")
+  name          String
+  description   String
+  questionCount Int         @map("question_count")
+  typeRatio     Json        @map("type_ratio")
+  difficulty    Difficulty
+  scoringFocus  Json        @map("scoring_focus")
+  departmentIds Json        @map("department_ids")
+  createdBy     String      @map("created_by") @db.Uuid
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+  position      Position    @relation("AllVersions", fields: [positionId], references: [id])
+  currentOf     Position?   @relation("CurrentVersion")
+  interviews    Interview[]
+
+  @@unique([positionId, versionNo])
+  @@map("position_versions")
+}
+
+model PositionDepartment {
+  positionId   String     @map("position_id") @db.Uuid
+  departmentId String     @map("department_id") @db.Uuid
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz
+  position     Position   @relation(fields: [positionId], references: [id], onDelete: Cascade)
+  department   Department @relation(fields: [departmentId], references: [id])
+
+  @@id([positionId, departmentId])
+  @@map("position_departments")
+}
+
+model GlobalRuleVersion {
+  id           String      @id @default(uuid()) @db.Uuid
+  versionNo    Int         @unique @map("version_no")
+  bannedTopics Json        @map("banned_topics")
+  tone         String
+  isCurrent    Boolean     @default(false) @map("is_current")
+  createdBy    String      @map("created_by") @db.Uuid
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+  interviews   Interview[]
+
+  @@map("global_rule_versions")
+}
+
+model FallbackQuestion {
+  id                String           @id @default(uuid()) @db.Uuid
+  categoryId        String           @map("category_id") @db.Uuid
+  questionTypeId    String           @map("question_type_id") @db.Uuid
+  difficulty        Difficulty
+  content           String
+  isActive          Boolean          @default(true) @map("is_active")
+  ownerDepartmentId String?          @map("owner_department_id") @db.Uuid
+  createdBy         String           @map("created_by") @db.Uuid
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+  category          PositionCategory @relation(fields: [categoryId], references: [id])
+  questionType      QuestionType     @relation(fields: [questionTypeId], references: [id])
+
+  @@index([categoryId, questionTypeId, isActive])
+  @@map("fallback_questions")
+}
+
+// ---------- 面試與評分 ----------
+model Interview {
+  id                   String              @id @default(uuid()) @db.Uuid
+  studentId            String?             @map("student_id") @db.Uuid
+  archivedDepartmentId String?             @map("archived_department_id") @db.Uuid
+  positionVersionId    String              @map("position_version_id") @db.Uuid
+  globalRuleVersionId  String              @map("global_rule_version_id") @db.Uuid
+  scoringSchemeId      String              @map("scoring_scheme_id") @db.Uuid
+  status               InterviewStatus
+  countsTowardLimit    Boolean             @default(true) @map("counts_toward_limit")
+  estimatedCost        Decimal             @default(0) @map("estimated_cost") @db.Decimal(12, 6)
+  usedFallback         Boolean             @default(false) @map("used_fallback")
+  promptText           String?             @map("prompt_text")
+  modelName            String?             @map("model_name")
+  scoringPromptText    String?             @map("scoring_prompt_text")
+  scoringModelName     String?             @map("scoring_model_name")
+  startedAt            DateTime            @default(now()) @map("started_at") @db.Timestamptz
+  finishedAt           DateTime?           @map("finished_at") @db.Timestamptz
+  totalScore           Decimal?            @map("total_score") @db.Decimal(6, 2)
+  feedbackSummary      String?             @map("feedback_summary")
+  flagReasons          Json                @default("[]") @map("flag_reasons")
+  reviewStatus         ReviewStatus        @default(none) @map("review_status")
+  reviewNote           String?             @map("review_note")
+  reviewedBy           String?             @map("reviewed_by") @db.Uuid
+  excludedFromStats    Boolean             @default(false) @map("excluded_from_stats")
+  rating               Int?                @db.SmallInt
+  ratingComment        String?             @map("rating_comment")
+  resumeVersionId      String?             @map("resume_version_id") @db.Uuid
+  createdAt            DateTime            @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime            @updatedAt @map("updated_at") @db.Timestamptz
+  student              User?               @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  positionVersion      PositionVersion     @relation(fields: [positionVersionId], references: [id])
+  globalRuleVersion    GlobalRuleVersion   @relation(fields: [globalRuleVersionId], references: [id])
+  scoringScheme        ScoringScheme       @relation(fields: [scoringSchemeId], references: [id])
+  questions            InterviewQuestion[]
+  scores               InterviewScore[]
+
+  @@index([studentId, startedAt])
+  @@index([reviewStatus])
+  @@index([positionVersionId])
+  // 另有部分唯一索引 (student_id) WHERE status = 'generating'，寫在 migration SQL
+  @@map("interviews")
+}
+
+model InterviewQuestion {
+  id             String         @id @default(uuid()) @db.Uuid
+  interviewId    String         @map("interview_id") @db.Uuid
+  seq            Int
+  questionTypeId String         @map("question_type_id") @db.Uuid
+  content        String
+  source         QuestionSource
+  shownAt        DateTime?      @map("shown_at") @db.Timestamptz
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz
+  interview      Interview      @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+  questionType   QuestionType   @relation(fields: [questionTypeId], references: [id])
+  answer         Answer?
+
+  @@unique([interviewId, seq])
+  @@map("interview_questions")
+}
+
+model Answer {
+  id            String            @id @default(uuid()) @db.Uuid
+  questionId    String            @unique @map("question_id") @db.Uuid
+  rawText       String            @default("") @map("raw_text")
+  maskedText    String            @default("") @map("masked_text")
+  autoSubmitted Boolean           @default(false) @map("auto_submitted")
+  injectionRisk Decimal?          @map("injection_risk") @db.Decimal(5, 4)
+  feedback      String?
+  draftSavedAt  DateTime?         @map("draft_saved_at") @db.Timestamptz
+  submittedAt   DateTime?         @map("submitted_at") @db.Timestamptz
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+  question      InterviewQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@map("answers")
+}
+
+model InterviewScore {
+  id          String           @id @default(uuid()) @db.Uuid
+  interviewId String           @map("interview_id") @db.Uuid
+  dimensionId String           @map("dimension_id") @db.Uuid
+  score       Decimal          @db.Decimal(6, 2)
+  comment     String?
+  source      ScoreSource      @default(ai)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+  interview   Interview        @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+  dimension   ScoringDimension @relation(fields: [dimensionId], references: [id])
+
+  @@index([interviewId])
+  @@map("interview_scores")
+}
+
+model ScoringScheme {
+  id         String             @id @default(uuid()) @db.Uuid
+  versionNo  Int                @unique @map("version_no")
+  isCurrent  Boolean            @default(false) @map("is_current")
+  createdBy  String             @map("created_by") @db.Uuid
+  createdAt  DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+  dimensions ScoringDimension[]
+  interviews Interview[]
+
+  @@map("scoring_schemes")
+}
+
+model ScoringDimension {
+  id          String           @id @default(uuid()) @db.Uuid
+  schemeId    String           @map("scheme_id") @db.Uuid
+  name        String
+  description String
+  weight      Decimal          @db.Decimal(6, 2)
+  sortOrder   Int              @default(0) @map("sort_order")
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+  scheme      ScoringScheme    @relation(fields: [schemeId], references: [id])
+  scores      InterviewScore[]
+
+  @@index([schemeId])
+  @@map("scoring_dimensions")
+}
+
+// ---------- 設定與安全 ----------
+model Setting {
+  key       String   @id
+  value     Json
+  isSecret  Boolean  @default(false) @map("is_secret")
+  updatedBy String?  @map("updated_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("settings")
+}
+
+model SettingVersion {
+  id        String   @id @default(uuid()) @db.Uuid
+  snapshot  Json
+  createdBy String?  @map("created_by") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("setting_versions")
+}
+
+model InjectionRule {
+  id        String            @id @default(uuid()) @db.Uuid
+  pattern   String
+  kind      InjectionRuleKind
+  isActive  Boolean           @default(true) @map("is_active")
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime          @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("injection_rules")
+}
+
+model InjectionTestCase {
+  id         String    @id @default(uuid()) @db.Uuid
+  content    String
+  note       String?
+  lastResult Json?     @map("last_result")
+  lastRunAt  DateTime? @map("last_run_at") @db.Timestamptz
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("injection_test_cases")
+}
+
+model PiiRule {
+  id          String   @id @default(uuid()) @db.Uuid
+  name        String
+  pattern     String
+  replacement String
+  isBuiltin   Boolean  @default(false) @map("is_builtin")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("pii_rules")
+}
+
+// ---------- 紀錄與維運 ----------
+model AiCallLog {
+  id           String       @id @default(uuid()) @db.Uuid
+  purpose      AiPurpose
+  interviewId  String?      @map("interview_id") @db.Uuid
+  provider     String
+  model        String
+  inputTokens  Int          @map("input_tokens")
+  outputTokens Int          @map("output_tokens")
+  cost         Decimal      @db.Decimal(12, 6)
+  latencyMs    Int          @map("latency_ms")
+  status       AiCallStatus
+  errorMessage String?      @map("error_message")
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([createdAt, purpose])
+  @@map("ai_call_logs")
+}
+
+model AuditLog {
+  id           String   @id @default(uuid()) @db.Uuid
+  actorId      String   @map("actor_id") @db.Uuid
+  action       String
+  targetType   String   @map("target_type")
+  targetId     String?  @map("target_id") @db.Uuid
+  departmentId String?  @map("department_id") @db.Uuid
+  before       Json?
+  after        Json?
+  ip           String
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([departmentId, createdAt])
+  @@map("audit_logs")
+}
+
+model Backup {
+  id            String        @id @default(uuid()) @db.Uuid
+  type          BackupType
+  status        BackupStatus  @default(running)
+  offsiteStatus OffsiteStatus @default(pending) @map("offsite_status")
+  fileName      String        @map("file_name")
+  sizeBytes     BigInt?       @map("size_bytes")
+  startedAt     DateTime      @default(now()) @map("started_at") @db.Timestamptz
+  finishedAt    DateTime?     @map("finished_at") @db.Timestamptz
+  errorMessage  String?       @map("error_message")
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("backups")
+}
+
+model Notification {
+  id        String    @id @default(uuid()) @db.Uuid
+  type      String
+  dedupeKey String    @unique @map("dedupe_key")
+  payload   Json
+  sentAt    DateTime? @map("sent_at") @db.Timestamptz
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("notifications")
+}
