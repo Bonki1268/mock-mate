@@ -1,0 +1,97 @@
+x-app: &app
+  image: ${MOCKMATE_IMAGE:-mock-mate:local}
+  build:
+    context: .
+  restart: unless-stopped
+  environment: &app-env
+    DATABASE_URL: postgresql://mockmate:${POSTGRES_PASSWORD:?請在 .env 設定 POSTGRES_PASSWORD}@postgres:5432/mockmate
+    APP_URL: ${APP_URL:-https://localhost}
+    APP_SECRET: ${APP_SECRET:?請在 .env 設定 APP_SECRET}
+    BACKUP_DIR: /backups
+  volumes:
+    - backups:/backups
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+      CADDY_TLS: ${CADDY_TLS:-internal}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:2019/config/']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  web:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  worker:
+    <<: *app
+    command: ['node', 'dist/worker.mjs']
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ['CMD', 'test', '-f', '/tmp/worker-ready']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # 一次性：套用 migration 後結束
+  migrate:
+    build:
+      context: .
+      target: migrate
+    image: ${MOCKMATE_IMAGE:-mock-mate:local}-migrate
+    restart: 'no'
+    environment: *app-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: mockmate
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?請在 .env 設定 POSTGRES_PASSWORD}
+      POSTGRES_DB: mockmate
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U mockmate -d mockmate']
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:
+  backups:
+  caddy_data:
+  caddy_config:

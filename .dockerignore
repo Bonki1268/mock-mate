@@ -1,0 +1,12 @@
+node_modules
+.next
+dist
+.git
+.worktrees
+.env
+.env.*
+!.env.example
+test-results
+playwright-report
+coverage
+docs

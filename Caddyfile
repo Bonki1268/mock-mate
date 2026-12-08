@@ -1,0 +1,7 @@
+# SITE_ADDRESS 預設為 localhost（Caddy 內建憑證，僅供開發）。
+# 學校正式上線時改成網域，Caddy 會自動申請憑證；使用自己的憑證時設定 CADDY_TLS（見 .env.example）。
+{$SITE_ADDRESS:localhost} {
+	tls {$CADDY_TLS:internal}
+	encode zstd gzip
+	reverse_proxy web:3000
+}

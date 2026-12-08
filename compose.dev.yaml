@@ -1,3 +1,5 @@
+name: mockmate-dev
+
 # 開發與測試用的 Postgres：docker compose -f compose.dev.yaml up -d --wait
 services:
   postgres:
