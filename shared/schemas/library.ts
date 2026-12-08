@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { RULE_LIMITS } from '@/shared/positions/limits';
 
 const NAME_MAX = 60;
 const Name = z.string().trim().min(1, '請填寫名稱。').max(NAME_MAX, `名稱最多 ${NAME_MAX} 個字。`);
@@ -23,3 +24,59 @@ export const QuestionTypeUpdate = z
   .refine(Changed, NOTHING);
 export type QuestionTypeUpdate = z.infer<typeof QuestionTypeUpdate>;
 export const QuestionTypeOrder = z.object({ ids: z.array(z.uuid()).min(1) });
+
+// ---------- 全域規則（JOB-02、ADM-06） ----------
+
+const Keyword = z
+  .string()
+  .trim()
+  .min(1, '關鍵字不能是空白。')
+  .max(RULE_LIMITS.keywordMax, `每個關鍵字最多 ${RULE_LIMITS.keywordMax} 個字。`);
+
+export const BannedTopic = z.object({
+  name: z
+    .string()
+    .trim()
+    .min(1, '請填寫禁問主題的名稱。')
+    .max(RULE_LIMITS.topicNameMax, `主題名稱最多 ${RULE_LIMITS.topicNameMax} 個字。`),
+  keywords: z
+    .array(Keyword)
+    .min(1, '每個禁問主題至少要有一個關鍵字，系統才有辦法比對。')
+    .max(RULE_LIMITS.keywordsMax, `每個主題最多 ${RULE_LIMITS.keywordsMax} 個關鍵字。`)
+    // 去掉重複的關鍵字（不分大小寫），保留第一次出現的寫法。
+    .transform((list) => {
+      const seen = new Set<string>();
+      return list.filter((k) => {
+        const key = k.toLowerCase();
+        return !seen.has(key) && seen.add(key);
+      });
+    }),
+});
+export type BannedTopic = z.infer<typeof BannedTopic>;
+
+const BannedTopics = z
+  .array(BannedTopic)
+  .max(RULE_LIMITS.topicsMax, `禁問主題最多 ${RULE_LIMITS.topicsMax} 個。`)
+  .refine(
+    (topics) => new Set(topics.map((t) => t.name.toLowerCase())).size === topics.length,
+    '禁問主題的名稱不能重複。',
+  );
+
+const Tone = z
+  .string()
+  .trim()
+  .min(1, '請填寫語氣設定。')
+  .max(RULE_LIMITS.toneMax, `語氣設定最多 ${RULE_LIMITS.toneMax} 個字。`);
+
+/** baseVersionId 是編輯前看到的目前版本；還沒有任何版本時為 null。 */
+const BaseVersion = z.uuid().nullable();
+
+export const RulesSave = z.object({
+  bannedTopics: BannedTopics,
+  tone: Tone,
+  baseVersionId: BaseVersion,
+});
+export type RulesSave = z.infer<typeof RulesSave>;
+
+export const RulesRestore = z.object({ versionId: z.uuid(), baseVersionId: BaseVersion });
+export type RulesRestore = z.infer<typeof RulesRestore>;
