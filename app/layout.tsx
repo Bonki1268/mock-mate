@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import './globals.css';
 
-export const metadata: Metadata = { title: 'Mock Mate' };
+export const metadata: Metadata = {
+  title: { default: 'Mock Mate 模擬面試', template: '%s｜Mock Mate' },
+};
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

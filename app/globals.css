@@ -1,1 +1,62 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/noto-sans-tc/wght.css';
+@import '@fontsource-variable/inter/wght.css';
+
+@theme {
+  --color-primary: #2b4c9b;
+  --color-primary-soft: #e8eefa;
+  --color-canvas: #f7f8fa;
+  --color-surface: #ffffff;
+  --color-ink: #1b2330;
+  --color-ink-soft: #5b6676;
+  --color-line: #dde2e9;
+  --color-success: #1e8e5a;
+  --color-warning: #b86e00;
+  --color-danger: #c8372d;
+
+  --font-sans: 'Inter Variable', 'Noto Sans TC Variable', system-ui, sans-serif;
+
+  --radius-control: 8px;
+  --radius-card: 12px;
+
+  --text-title: 24px;
+  --text-title--line-height: 32px;
+  --text-section: 18px;
+  --text-section--line-height: 28px;
+  --text-question: 20px;
+  --text-question--line-height: 32px;
+  --text-body: 16px;
+  --text-body--line-height: 26px;
+  --text-admin: 14px;
+  --text-admin--line-height: 22px;
+  --text-caption: 13px;
+  --text-caption--line-height: 20px;
+
+  --shadow-overlay: 0 8px 24px rgb(27 35 48 / 0.12);
+}
+
+@layer base {
+  body {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 26px;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
