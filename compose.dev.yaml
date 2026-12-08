@@ -1,6 +1,7 @@
 name: mockmate-dev
 
-# 開發與測試用的 Postgres：docker compose -f compose.dev.yaml up -d --wait
+# 開發與測試用的 Postgres 與 Mailpit：docker compose -f compose.dev.yaml up -d --wait
+# Mailpit 收下所有寄出的信：SMTP 在 127.0.0.1:1025，信件畫面與 API 在 http://127.0.0.1:8025
 services:
   postgres:
     image: postgres:17-alpine
@@ -17,5 +18,15 @@ services:
       retries: 30
     volumes:
       - devpg:/var/lib/postgresql/data
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    ports:
+      - '127.0.0.1:1025:1025'
+      - '127.0.0.1:8025:8025'
+    healthcheck:
+      test: ['CMD', '/mailpit', 'readyz']
+      interval: 2s
+      timeout: 3s
+      retries: 30
 volumes:
   devpg:

@@ -17,7 +17,7 @@
     "db:migrate:dev": "prisma migrate dev",
     "db:up": "docker compose -f compose.dev.yaml up -d --wait",
     "db:down": "docker compose -f compose.dev.yaml down",
-    "worker": "tsx server/worker.ts",
+    "worker": "tsx --env-file-if-exists=.env server/worker.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {
