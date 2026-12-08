@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { RULE_LIMITS } from '@/shared/positions/limits';
+import { DIFFICULTIES, FALLBACK_CONTENT_MAX, RULE_LIMITS } from '@/shared/positions/limits';
 
 const NAME_MAX = 60;
 const Name = z.string().trim().min(1, '請填寫名稱。').max(NAME_MAX, `名稱最多 ${NAME_MAX} 個字。`);
@@ -80,3 +80,44 @@ export type RulesSave = z.infer<typeof RulesSave>;
 
 export const RulesRestore = z.object({ versionId: z.uuid(), baseVersionId: BaseVersion });
 export type RulesRestore = z.infer<typeof RulesRestore>;
+
+// ---------- 備用題庫（ADM-03） ----------
+
+const FallbackContent = z
+  .string()
+  .trim()
+  .min(1, '請填寫題目內容。')
+  .max(FALLBACK_CONTENT_MAX, `題目最多 ${FALLBACK_CONTENT_MAX} 個字。`);
+const DifficultyField = z.enum(DIFFICULTIES, { error: '請選擇難度。' });
+
+export const FallbackCreate = z.object({
+  categoryId: z.uuid('請選擇職位類別。'),
+  questionTypeId: z.uuid('請選擇題型。'),
+  difficulty: DifficultyField,
+  content: FallbackContent,
+});
+export type FallbackCreate = z.infer<typeof FallbackCreate>;
+
+export const FallbackUpdate = z
+  .object({
+    categoryId: z.uuid('請選擇職位類別。'),
+    questionTypeId: z.uuid('請選擇題型。'),
+    difficulty: DifficultyField,
+    content: FallbackContent,
+    isActive: z.boolean(),
+    /** 系統列出受影響的上架職位後，超級管理員確認仍要停用。 */
+    confirmShortage: z.boolean(),
+  })
+  .partial()
+  .refine((v) => Object.keys(v).filter((k) => k !== 'confirmShortage').length > 0, NOTHING);
+export type FallbackUpdate = z.infer<typeof FallbackUpdate>;
+
+export const FallbackListQuery = z.object({
+  categoryId: z.uuid().optional(),
+  questionTypeId: z.uuid().optional(),
+  difficulty: z.enum(DIFFICULTIES).optional(),
+  status: z.enum(['active', 'disabled']).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+export type FallbackListQuery = z.infer<typeof FallbackListQuery>;
