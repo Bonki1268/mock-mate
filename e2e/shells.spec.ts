@@ -1,6 +1,5 @@
-import { expect, test } from '@playwright/test';
 import { ADMIN } from './global-setup';
-import { linkInMail, login, register, uniqueEmail } from './helpers';
+import { expect, test, linkInMail, login, register, uniqueEmail } from './helpers';
 
 test('學生首頁顯示學生框架與空狀態', async ({ page }) => {
   const email = uniqueEmail();

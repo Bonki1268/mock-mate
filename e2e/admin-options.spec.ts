@@ -1,6 +1,5 @@
-import { expect, test } from '@playwright/test';
 import { ADMIN } from './global-setup';
-import { signIn } from './helpers';
+import { expect, test, signIn } from './helpers';
 
 test('換屆：新增新屆別、停用舊屆別後，註冊頁只看得到新屆別', async ({ page }) => {
   await signIn(page, ADMIN.email, ADMIN.password);

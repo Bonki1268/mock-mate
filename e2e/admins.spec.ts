@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
-import { expect, test, type Page } from '@playwright/test';
+import { type Page } from '@playwright/test';
 import { ADMIN } from './global-setup';
-import { linkInMail, login, signIn, uniqueEmail } from './helpers';
+import { expect, test, linkInMail, login, signIn, uniqueEmail } from './helpers';
 
 async function setPasswordFromMail(page: Page, email: string, password: string) {
   await page.goto(await linkInMail(email, '設定密碼'));

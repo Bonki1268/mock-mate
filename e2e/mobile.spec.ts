@@ -1,5 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
-import { linkInMail, login, register, uniqueEmail } from './helpers';
+import { type Page } from '@playwright/test';
+import { expect, test, linkInMail, login, register, uniqueEmail } from './helpers';
 
 async function expectNoHorizontalScroll(page: Page) {
   const overflow = await page.evaluate(

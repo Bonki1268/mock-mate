@@ -1,6 +1,19 @@
-import { expect, type Page } from '@playwright/test';
+import { test as base, expect, type Page } from '@playwright/test';
 
 const MAILPIT = 'http://127.0.0.1:8025/api/v1';
+
+export { expect };
+
+/**
+ * 每個測試用自己的來源位址（X-Forwarded-For），登入與註冊的頻率限制才不會被
+ * 同一台機器上的其他測試用完。頻率限制本身另有整合測試涵蓋。
+ */
+export const test = base.extend({
+  extraHTTPHeaders: async ({}, use) => {
+    const octet = () => 1 + Math.floor(Math.random() * 250);
+    await use({ 'x-forwarded-for': `10.${octet()}.${octet()}.${octet()}` });
+  },
+});
 
 export function uniqueEmail(prefix = 'student'): string {
   return `${prefix}-${Date.now()}-${Math.floor(Math.random() * 1e4)}@school.edu.tw`;
@@ -11,11 +24,15 @@ export async function linkInMail(to: string, subjectIncludes?: string): Promise<
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {
     const list = (await (
-      await fetch(`${MAILPIT}/search?query=${encodeURIComponent(`to:${to}`)}`)
+      await fetch(`${MAILPIT}/search?query=${encodeURIComponent(`to:${to}`)}`, {
+        signal: AbortSignal.timeout(5000),
+      })
     ).json()) as { messages: { ID: string; Subject: string }[] };
     const hit = list.messages.find((m) => !subjectIncludes || m.Subject.includes(subjectIncludes));
     if (hit) {
-      const detail = (await (await fetch(`${MAILPIT}/message/${hit.ID}`)).json()) as {
+      const detail = (await (
+        await fetch(`${MAILPIT}/message/${hit.ID}`, { signal: AbortSignal.timeout(5000) })
+      ).json()) as {
         Text: string;
       };
       const link = /https?:\/\/\S+/.exec(detail.Text)?.[0];

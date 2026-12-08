@@ -1,6 +1,5 @@
-import { expect, test } from '@playwright/test';
 import { ADMIN } from './global-setup';
-import { linkInMail, login, register, uniqueEmail } from './helpers';
+import { expect, test, linkInMail, login, register, uniqueEmail } from './helpers';
 
 test('未登入開啟後台會先到登入頁，登入後回到原本的頁面', async ({ page }) => {
   await page.goto('/admin');

@@ -5,6 +5,9 @@ name: mockmate-dev
 services:
   postgres:
     image: postgres:17-alpine
+    # 開發與測試用：關掉 fsync。Docker Desktop 的磁碟同步很慢，測試反覆清空資料表時會卡住。
+    command:
+      ['postgres', '-c', 'fsync=off', '-c', 'synchronous_commit=off', '-c', 'full_page_writes=off']
     environment:
       POSTGRES_USER: mockmate
       POSTGRES_PASSWORD: mockmate

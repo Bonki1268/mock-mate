@@ -1,6 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
+import { type Page } from '@playwright/test';
 import { ADMIN } from './global-setup';
-import { linkInMail, login, register, signIn, uniqueEmail } from './helpers';
+import { expect, test, linkInMail, login, register, signIn, uniqueEmail } from './helpers';
 
 const OTHER_DEPT = '外語系';
 

@@ -58,3 +58,6 @@ export const StudentListQuery = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
 export type StudentListQuery = z.infer<typeof StudentListQuery>;
+
+export const TestEmailInput = z.object({ to: Email });
+export type TestEmailInput = z.infer<typeof TestEmailInput>;
