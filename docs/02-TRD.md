@@ -69,6 +69,24 @@
 
 所有模型呼叫都經過同一個介面，回傳值一律以 Zod 驗證後才進入業務邏輯。
 
+### 連線與用途路由（預留本地端模型）
+
+AI 設定分成兩層，換服務商或改用本地端模型都只改設定、不改程式：
+
+- 連線（connection）：一個 AI 服務端點。種類有 `anthropic` 與 `openai_compatible`。後者涵蓋 OpenAI 本身，以及 Ollama、vLLM、LM Studio 等本地端伺服器，差別只在網址與是否需要金鑰。
+- 用途路由（route）：出題、評分、注入分類、試題預覽、注入測試五種用途，各自指定使用哪個連線、哪個模型、逾時秒數。可以只把注入分類交給本地端模型，評分仍用雲端。
+
+本地端模型與雲端服務的差異，以連線上的欄位描述：
+
+| 欄位 | 用途 |
+| --- | --- |
+| `baseUrl` | 伺服器網址，例如 `http://ollama:11434/v1` |
+| `requiresApiKey` | 本地端伺服器通常不需要金鑰 |
+| `structuredOutput` | 支援的輸出格式：`json_schema`、`json_mode` 或 `prompt_only`；越弱的模式越依賴 Zod 驗證與重生 |
+| `maxConcurrency` | 同時呼叫上限；本地端 GPU 能同時處理的請求少，超過時排隊 |
+
+本地端模型的單價可設為 0，費用統計與預算邏輯不需另外處理。Docker Compose 提供選用的 `local-llm` profile 啟動 Ollama，供開發與試用；正式環境的本地端模型通常放在另一台有 GPU 的主機，只需填入網址。
+
 ```ts
 interface LLMProvider {
   generate<T>(req: {

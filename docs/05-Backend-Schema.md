@@ -266,7 +266,7 @@ erDiagram
 | 分頁 | 設定鍵 |
 | --- | --- |
 | 一般 | allowed\_email\_domains、token\_ttl\_minutes、interview\_limit\_per\_student、answer\_time\_limit\_seconds、answer\_max\_chars、score\_anomaly\_min\_chars、score\_anomaly\_gap、score\_anomaly\_min\_samples |
-| AI 服務 | ai\_provider、ai\_models（依用途）、ai\_api\_key（機密）、ai\_timeout\_seconds、ai\_prices、banned\_check\_with\_model |
+| AI 服務 | ai\_config（連線、各用途路由與逾時、單價，見 TRD §5）、ai\_api\_keys（機密，依連線 id 存放）、banned\_check\_with\_model |
 | 信件 | smtp\_host、smtp\_port、smtp\_user、smtp\_password（機密）、mail\_from、mail\_templates |
 | 費用 | monthly\_budget、budget\_alert\_ratio |
 | 資料保存 | retention\_days、backup\_keep\_count、backup\_offsite\_endpoint、backup\_offsite\_bucket、backup\_offsite\_access\_key、backup\_offsite\_secret\_key（機密） |
