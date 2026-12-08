@@ -30,7 +30,7 @@
 
 - [ ] 建立 Next.js + TypeScript 專案，設定 ESLint、Prettier、Vitest、Playwright
 - [ ] Docker Compose（caddy、web、worker、postgres），在本機 Mac 執行
-- [ ] 建立 GitHub 私有 repo 並推送
+- [x] 建立 GitHub repo（公開）並推送
 - [ ] Prisma schema 第一版與 migration 流程
 - [ ] 設定系統：讀寫、機密加密、版本快照
 - [ ] 操作日誌寫入工具、`requireRole`、系所範圍的 repo 基底

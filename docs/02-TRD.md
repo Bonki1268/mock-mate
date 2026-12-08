@@ -197,9 +197,9 @@ API 採 REST 與 JSON，路徑以 `/api` 開頭；錯誤格式固定為 `{ error
 開發與部署流程：
 
 1. 開發：在工程師的 Mac 上以 Docker Compose 跑完整環境（caddy、web、worker、postgres），Caddy 使用本機自簽憑證。
-2. 版本控管：程式碼放在 GitHub 私有 repo；每個 PR 由 GitHub Actions 執行 lint、型別檢查與測試。
+2. 版本控管：程式碼放在 GitHub 公開 repo（`Bonki1268/mock-mate`），金鑰與密碼只放在 `.env`，不得提交；每個 PR 由 GitHub Actions 執行 lint、型別檢查與測試。
 3. 發版：推送版本標籤（例如 `v1.0.0`）時，GitHub Actions 建置 linux/amd64 映像檔並推送到 GitHub Container Registry。映像檔一律在 CI 建置，不在 Mac 上建置，避免 Apple Silicon 與學校伺服器的 CPU 架構不同。
-4. 部署：學校伺服器只放 `compose.yaml`、`Caddyfile` 與 `.env`，以唯讀權杖拉取指定版本的映像檔後重啟；退版時改回前一個版本標籤。
+4. 部署：學校伺服器只放 `compose.yaml`、`Caddyfile` 與 `.env`，拉取指定版本的映像檔後重啟；退版時改回前一個版本標籤。
 
 - 第一個 sAdmin 以指令 `npm run create-admin` 建立，之後的管理員都在後台新增。
 - 每日備份由 worker 執行 `pg_dump`，壓縮後存入 `BACKUP_DIR`，再上傳到後台設定的異地儲存；本機與異地都依設定的保留份數刪除舊檔。任一處失敗即通知 sAdmin。
