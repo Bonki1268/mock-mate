@@ -4,6 +4,10 @@ export type ErrorCode =
   | 'not_found'
   | 'validation_error'
   | 'conflict'
+  | 'invalid_token'
+  | 'email_not_verified'
+  | 'account_disabled'
+  | 'rate_limited'
   | 'internal_error';
 
 const STATUS: Record<ErrorCode, number> = {
@@ -12,6 +16,10 @@ const STATUS: Record<ErrorCode, number> = {
   not_found: 404,
   validation_error: 400,
   conflict: 409,
+  invalid_token: 400,
+  email_not_verified: 403,
+  account_disabled: 401,
+  rate_limited: 429,
   internal_error: 500,
 };
 
