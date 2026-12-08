@@ -64,6 +64,8 @@ test('信件設定：寄測試信成功；設定錯誤時顯示原因；改範�
   await page.getByLabel('SMTP 連接埠').fill('1025');
   await page.getByRole('button', { name: '儲存設定' }).click();
   await expect(page.getByText('已儲存設定。')).toBeVisible();
+  // 儲存後頁面重新載入，表單會重建；等它恢復成沒有修改的狀態，之後輸入的內容才不會被清掉
+  await expect(page.getByText('有尚未儲存的修改')).toBeHidden();
 
   // 機密欄位只顯示末四碼，按「設定」才出現輸入框
   await page.getByRole('button', { name: '設定', exact: true }).click();
