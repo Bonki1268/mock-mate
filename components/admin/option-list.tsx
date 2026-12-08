@@ -1,0 +1,180 @@
+'use client';
+
+import { useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useMutation } from '@tanstack/react-query';
+import { Plus } from 'lucide-react';
+import { Alert } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Card, CardTitle } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { EmptyState } from '@/components/ui/empty-state';
+import { Field } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { StatusBadge } from '@/components/ui/status-badge';
+import { Table, Td, Th } from '@/components/ui/table';
+import { useToast } from '@/components/ui/toast';
+import { api } from '@/lib/api';
+
+export type OptionItem = { id: string; name: string; isActive: boolean; count: number };
+
+type Props = {
+  kind: 'departments' | 'cohorts';
+  title: string;
+  noun: string; // 系所 或 畢業屆別
+  countLabel: string;
+  nameField: 'name' | 'label';
+  items: OptionItem[];
+  disableHelp: string;
+};
+
+/** 系所與畢業屆別共用的維護清單：新增、重新命名、停用與啟用（只停用、不刪除）。 */
+export function OptionList({
+  kind,
+  title,
+  noun,
+  countLabel,
+  nameField,
+  items,
+  disableHelp,
+}: Props) {
+  const router = useRouter();
+  const toast = useToast();
+  const [newName, setNewName] = useState('');
+  const [renaming, setRenaming] = useState<OptionItem | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [disabling, setDisabling] = useState<OptionItem | null>(null);
+
+  const done = (message: string) => {
+    toast.success(message);
+    router.refresh();
+  };
+  const create = useMutation({
+    mutationFn: () => api(`/api/admin/${kind}`, { body: { [nameField]: newName } }),
+    onSuccess: () => {
+      setNewName('');
+      done(`已新增${noun}。`);
+    },
+  });
+  const update = useMutation({
+    mutationFn: (v: { id: string; patch: Record<string, unknown> }) =>
+      api(`/api/admin/${kind}/${v.id}`, { method: 'PATCH', body: v.patch }),
+    onSuccess: (_d, v) => {
+      setRenaming(null);
+      setDisabling(null);
+      done(v.patch.isActive === false ? `已停用${noun}。` : '已儲存。');
+    },
+    onError: (e) => toast.error(e.message),
+  });
+
+  return (
+    <Card className="flex flex-col gap-4">
+      <CardTitle>{title}</CardTitle>
+      <form
+        className="flex flex-wrap items-end gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          create.mutate();
+        }}
+      >
+        <Field label={`新增${noun}`} className="min-w-56 flex-1" error={create.error?.message}>
+          <Input value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={50} />
+        </Field>
+        <Button type="submit" loading={create.isPending} disabled={!newName.trim()}>
+          <Plus className="size-4" aria-hidden />
+          新增
+        </Button>
+      </form>
+
+      {items.length === 0 ? (
+        <EmptyState message={`還沒有${noun}。先新增第一個，學生才能註冊。`} action={null} />
+      ) : (
+        <Table>
+          <thead>
+            <tr>
+              <Th>{noun}</Th>
+              <Th>狀態</Th>
+              <Th>{countLabel}</Th>
+              <Th className="text-right">操作</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((item) => (
+              <tr key={item.id}>
+                <Td className="font-medium">{item.name}</Td>
+                <Td>
+                  <StatusBadge status={item.isActive ? 'enabled' : 'disabled'} />
+                </Td>
+                <Td className="tabular">{item.count}</Td>
+                <Td className="text-right">
+                  <div className="flex justify-end gap-2">
+                    <Button
+                      variant="text"
+                      onClick={() => {
+                        setRenaming(item);
+                        setRenameValue(item.name);
+                      }}
+                    >
+                      重新命名
+                    </Button>
+                    {item.isActive ? (
+                      <Button variant="danger" onClick={() => setDisabling(item)}>
+                        停用
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="secondary"
+                        loading={update.isPending && update.variables?.id === item.id}
+                        onClick={() => update.mutate({ id: item.id, patch: { isActive: true } })}
+                      >
+                        啟用
+                      </Button>
+                    )}
+                  </div>
+                </Td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      )}
+
+      <ConfirmDialog
+        open={renaming !== null}
+        title={`重新命名${noun}`}
+        description={`改名後，所有已經屬於「${renaming?.name}」的帳號都會顯示新的名稱。`}
+        confirmLabel="儲存名稱"
+        loading={update.isPending}
+        onCancel={() => setRenaming(null)}
+        onConfirm={() =>
+          renaming && update.mutate({ id: renaming.id, patch: { [nameField]: renameValue } })
+        }
+      >
+        <Field label="新名稱" className="mt-4">
+          <Input
+            value={renameValue}
+            onChange={(e) => setRenameValue(e.target.value)}
+            maxLength={50}
+          />
+        </Field>
+        {renaming && update.error && (
+          <Alert variant="error" className="mt-3">
+            {update.error.message}
+          </Alert>
+        )}
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={disabling !== null}
+        title={`停用「${disabling?.name}」`}
+        description={disableHelp}
+        confirmLabel="停用"
+        danger
+        loading={update.isPending}
+        onCancel={() => setDisabling(null)}
+        onConfirm={() =>
+          disabling && update.mutate({ id: disabling.id, patch: { isActive: false } })
+        }
+      />
+    </Card>
+  );
+}

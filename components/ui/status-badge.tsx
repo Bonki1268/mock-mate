@@ -4,6 +4,7 @@ import { cn } from '@/lib/cn';
 // 狀態一律「文字加圖示加底色」，不只靠顏色（Design Brief §2、§4）。
 const STATUS = {
   active: { label: '上架', Icon: CheckCircle2, tone: 'bg-success/10 text-success' },
+  enabled: { label: '啟用中', Icon: CheckCircle2, tone: 'bg-success/10 text-success' },
   disabled: { label: '停用', Icon: CircleSlash, tone: 'bg-ink/10 text-ink-soft' },
   pending_review: { label: '待檢視', Icon: Clock, tone: 'bg-warning/10 text-warning' },
   reviewed: { label: '已檢視', Icon: Eye, tone: 'bg-primary-soft text-primary' },

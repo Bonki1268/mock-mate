@@ -43,3 +43,9 @@ export async function register(page: Page, email: string, password: string) {
   await page.getByRole('button', { name: '註冊' }).click();
   await expect(page.getByText('請到信箱收驗證信')).toBeVisible();
 }
+
+/** 登入並等到離開登入頁，之後再 goto 才不會打斷還在送出的登入。 */
+export async function signIn(page: Page, email: string, password: string) {
+  await login(page, email, password);
+  await page.waitForURL((url) => !url.pathname.startsWith('/login'));
+}

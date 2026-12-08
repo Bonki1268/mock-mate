@@ -1,0 +1,49 @@
+import { z } from 'zod';
+import { Email } from '@/shared/schemas/auth';
+
+const Name = z.string().trim().min(1, '請填寫名稱。').max(50, '名稱最多 50 個字。');
+
+export const DepartmentCreate = z.object({ name: Name });
+export const DepartmentUpdate = z
+  .object({ name: Name, isActive: z.boolean() })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, '沒有要修改的內容。');
+export type DepartmentUpdate = z.infer<typeof DepartmentUpdate>;
+
+export const CohortCreate = z.object({ label: Name });
+export const CohortUpdate = z
+  .object({ label: Name, isActive: z.boolean() })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, '沒有要修改的內容。');
+export type CohortUpdate = z.infer<typeof CohortUpdate>;
+
+const AdminRoleInput = z.enum(['dept_admin', 'super_admin'], { error: '請選擇角色。' });
+export type AdminRoleInput = z.infer<typeof AdminRoleInput>;
+
+export const CreateAdminInput = z
+  .object({
+    email: Email,
+    role: AdminRoleInput,
+    departmentId: z.uuid('請選擇系所。').optional(),
+  })
+  .refine((v) => v.role !== 'dept_admin' || v.departmentId, {
+    path: ['departmentId'],
+    message: '系所管理員一定要選擇所屬系所。',
+  });
+export type CreateAdminInput = z.infer<typeof CreateAdminInput>;
+
+export const UpdateAdminInput = z
+  .object({
+    status: z.enum(['active', 'disabled']),
+    role: AdminRoleInput,
+    departmentId: z.uuid('請選擇系所。'),
+  })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, '沒有要修改的內容。');
+export type UpdateAdminInput = z.infer<typeof UpdateAdminInput>;
+
+export const UpdateStudentInput = z
+  .object({ status: z.enum(['active', 'disabled']), departmentId: z.uuid('請選擇系所。') })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, '沒有要修改的內容。');
+export type UpdateStudentInput = z.infer<typeof UpdateStudentInput>;
