@@ -435,3 +435,35 @@ export async function activePositionsInCategory(db: Tx, categoryId: string) {
   });
   return rows.map((r) => ({ id: r.id, name: r.currentVersion?.name ?? '' }));
 }
+
+// ---------- 表單需要的選項 ----------
+
+/** 職位表單的下拉選項與各類別的備用題數量（右側面板即時比對用）。 */
+export async function positionFormOptions(actor: LibraryActor) {
+  const db = getDb();
+  const [categories, types, departments, counts] = await Promise.all([
+    db.positionCategory.findMany({ orderBy: [{ isActive: 'desc' }, { name: 'asc' }] }),
+    db.questionType.findMany({
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
+    }),
+    db.department.findMany({
+      where: actor.role === 'dept_admin' ? { id: actor.departmentId } : {},
+      orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
+    }),
+    db.fallbackQuestion.groupBy({
+      by: ['categoryId', 'questionTypeId'],
+      where: { isActive: true },
+      _count: true,
+    }),
+  ]);
+  const fallbackCounts: Record<string, Record<string, number>> = {};
+  for (const row of counts) {
+    (fallbackCounts[row.categoryId] ??= {})[row.questionTypeId] = row._count;
+  }
+  return {
+    categories: categories.map((c) => ({ id: c.id, name: c.name, isActive: c.isActive })),
+    types: types.map((t) => ({ id: t.id, name: t.name, isActive: t.isActive })),
+    departments: departments.map((d) => ({ id: d.id, name: d.name, isActive: d.isActive })),
+    fallbackCounts,
+  };
+}
