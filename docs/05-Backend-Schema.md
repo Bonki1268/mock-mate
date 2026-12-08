@@ -316,12 +316,15 @@ AI 服務分頁的設定只有在 ADM-02 的四項測試都通過後才能寫入
 | purpose | enum | question、scoring、classify、preview、injection\_test |
 | interview\_id | uuid，可空 | 相關的面試 |
 | provider | text | 服務商 |
+| connection\_id | text | 使用的連線 id |
+| is\_local | boolean | 是否為校內本地端模型 |
+| step\_index | smallint | 路由中的第幾步（從 1 開始）；大於 1 表示前一步處理不來 |
 | model | text | 模型 |
 | input\_tokens | int | 輸入用量 |
 | output\_tokens | int | 輸出用量 |
 | cost | numeric | 依當時單價計算的金額 |
 | latency\_ms | int | 回應時間 |
-| status | enum | ok、timeout、error、invalid |
+| status | enum | ok、timeout、error、invalid、busy、too\_long（TRD §5） |
 | error\_message | text，可空 | 失敗原因 |
 
 ### audit\_logs
