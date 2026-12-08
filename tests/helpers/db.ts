@@ -1,0 +1,43 @@
+import { randomUUID } from 'node:crypto';
+import { getDb } from '@/server/db';
+import { hashToken, SESSION_COOKIE } from '@/server/auth/actor';
+import type { Role } from '@/server/generated/prisma/client';
+
+export async function resetDb() {
+  await getDb().$executeRawUnsafe(
+    `TRUNCATE settings, setting_versions, audit_logs, sessions, users, departments RESTART IDENTITY CASCADE`,
+  );
+}
+
+export async function seedDepartment(name: string) {
+  return getDb().department.create({ data: { name } });
+}
+
+export async function seedUser(opts: {
+  role: Role;
+  departmentId?: string;
+  status?: 'active' | 'disabled';
+  verified?: boolean;
+}) {
+  return getDb().user.create({
+    data: {
+      email: `${randomUUID()}@school.edu.tw`,
+      passwordHash: 'x',
+      role: opts.role,
+      departmentId: opts.departmentId,
+      status: opts.status ?? 'active',
+      emailVerifiedAt: opts.verified === false ? null : new Date(),
+    },
+  });
+}
+
+/** 建立 session，回傳帶 cookie 的 Request。 */
+export async function requestAs(userId: string): Promise<Request> {
+  const token = randomUUID();
+  await getDb().session.create({
+    data: { userId, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + 3_600_000) },
+  });
+  return new Request('http://localhost/api/x', {
+    headers: { cookie: `${SESSION_COOKIE}=${token}` },
+  });
+}

@@ -1,0 +1,23 @@
+import type { GenerateRequest, GenerateResult, LLMProvider } from './provider';
+
+type Responder = (req: GenerateRequest<unknown>) => unknown;
+
+/** 測試用：固定回傳，並照真實流程以 schema 驗證，CI 不產生費用。 */
+export class FakeProvider implements LLMProvider {
+  readonly calls: GenerateRequest<unknown>[] = [];
+
+  constructor(
+    private readonly respond: Responder,
+    private readonly health: { ok: boolean; message: string } = { ok: true, message: '假服務商' },
+  ) {}
+
+  async generate<T>(req: GenerateRequest<T>): Promise<GenerateResult<T>> {
+    this.calls.push(req as GenerateRequest<unknown>);
+    const data = req.schema.parse(this.respond(req as GenerateRequest<unknown>));
+    return { data, inputTokens: 100, outputTokens: 50 };
+  }
+
+  async testConnection() {
+    return this.health;
+  }
+}
