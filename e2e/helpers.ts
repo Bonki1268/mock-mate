@@ -1,3 +1,5 @@
+import argon2 from 'argon2';
+import pg from 'pg';
 import { test as base, expect, type Page } from '@playwright/test';
 
 const MAILPIT = 'http://127.0.0.1:8025/api/v1';
@@ -70,4 +72,33 @@ export async function register(
 export async function signIn(page: Page, email: string, password: string) {
   await login(page, email, password);
   await page.waitForURL((url) => !url.pathname.startsWith('/login'));
+}
+
+/** 直接在資料庫建立一位系所管理員（已驗證、已設好密碼），省去寄信與設定密碼的步驟。 */
+export async function seedDeptAdmin(departmentName: string, password: string): Promise<string> {
+  const email = uniqueEmail('deptadmin');
+  const client = new pg.Client({
+    connectionString:
+      process.env.DATABASE_URL ?? 'postgresql://mockmate:mockmate@127.0.0.1:55432/mockmate',
+  });
+  await client.connect();
+  try {
+    await client.query(
+      `INSERT INTO users (id, email, password_hash, role, department_id, email_verified_at, updated_at)
+       SELECT gen_random_uuid(), $1, $2, 'dept_admin', d.id, now(), now() FROM departments d WHERE d.name = $3`,
+      [email, await argon2.hash(password, { type: argon2.argon2id }), departmentName],
+    );
+  } finally {
+    await client.end();
+  }
+  return email;
+}
+
+/**
+ * 點連結換頁後，等網址換好再操作表單。Next 換頁時，頁面會先顯示一次、在更新網址的同一刻重新建立，
+ * 這之前輸入的內容會被清掉；真人不會在幾十毫秒內開始輸入，自動化測試會。
+ */
+export async function settle(page: Page, url: RegExp) {
+  await page.waitForURL(url);
+  await page.waitForTimeout(300);
 }
