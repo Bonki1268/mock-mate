@@ -10,6 +10,11 @@ const STATUS = {
     Icon: Clock,
     tone: 'bg-warning/10 text-warning',
   },
+  pending_verify: {
+    label: '尚未驗證信箱',
+    Icon: Clock,
+    tone: 'bg-warning/10 text-warning',
+  },
   disabled: { label: '停用', Icon: CircleSlash, tone: 'bg-ink/10 text-ink-soft' },
   pending_review: { label: '待檢視', Icon: Clock, tone: 'bg-warning/10 text-warning' },
   reviewed: { label: '已檢視', Icon: Eye, tone: 'bg-primary-soft text-primary' },

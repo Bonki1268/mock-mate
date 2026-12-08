@@ -1,6 +1,7 @@
 import { getDb } from '@/server/db';
 import { writeAudit } from '@/server/audit';
 import { AppError } from '@/server/errors';
+import { requireUuid } from '@/server/services/ids';
 import type { Actor } from '@/server/auth/actor';
 import type { CohortUpdate, DepartmentUpdate } from '@/shared/schemas/admin';
 
@@ -75,6 +76,7 @@ export async function updateDepartment(
   patch: DepartmentUpdate,
   ctx: Ctx,
 ) {
+  requireUuid(id, '找不到這個系所，請重新整理頁面。');
   return getDb().$transaction(async (tx) => {
     const before = await tx.department.findUnique({ where: { id } });
     if (!before) throw new AppError('not_found', '找不到這個系所，請重新整理頁面。');
@@ -121,6 +123,7 @@ export async function createCohort(actor: SuperAdmin, input: { label: string }, 
 }
 
 export async function updateCohort(actor: SuperAdmin, id: string, patch: CohortUpdate, ctx: Ctx) {
+  requireUuid(id, '找不到這個畢業屆別，請重新整理頁面。');
   return getDb().$transaction(async (tx) => {
     const before = await tx.cohort.findUnique({ where: { id } });
     if (!before) throw new AppError('not_found', '找不到這個畢業屆別，請重新整理頁面。');

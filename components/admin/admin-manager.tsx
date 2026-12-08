@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation } from '@tanstack/react-query';
 import { Mail, UserPlus } from 'lucide-react';
@@ -53,7 +53,7 @@ export function AdminManager({
     resolver: zodResolver(CreateAdminInput),
     defaultValues: { role: 'dept_admin', departmentId: '' },
   });
-  const role = form.watch('role');
+  const role = useWatch({ control: form.control, name: 'role' });
   const { errors } = form.formState;
 
   const create = useMutation({

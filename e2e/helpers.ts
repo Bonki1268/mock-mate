@@ -33,11 +33,16 @@ export async function login(page: Page, email: string, password: string) {
   await page.getByRole('button', { name: '登入' }).click();
 }
 
-export async function register(page: Page, email: string, password: string) {
+export async function register(
+  page: Page,
+  email: string,
+  password: string,
+  department = '資訊工程系',
+) {
   await page.goto('/register');
   await page.getByLabel('學校信箱').fill(email);
   await page.getByLabel('密碼').fill(password);
-  await page.getByLabel('系所').selectOption({ label: '資訊工程系' });
+  await page.getByLabel('系所').selectOption({ label: department });
   await page.getByLabel('畢業屆別').selectOption({ label: '115 屆' });
   await page.getByLabel('我已閱讀並同意').check();
   await page.getByRole('button', { name: '註冊' }).click();

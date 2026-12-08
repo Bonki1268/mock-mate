@@ -48,3 +48,13 @@ export const UpdateStudentInput = z
   .partial()
   .refine((v) => Object.keys(v).length > 0, '沒有要修改的內容。');
 export type UpdateStudentInput = z.infer<typeof UpdateStudentInput>;
+
+export const StudentListQuery = z.object({
+  q: z.string().trim().max(100).optional(),
+  status: z.enum(['active', 'disabled']).optional(),
+  departmentId: z.uuid().optional(),
+  cohortId: z.uuid().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+export type StudentListQuery = z.infer<typeof StudentListQuery>;

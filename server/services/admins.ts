@@ -6,6 +6,7 @@ import type { Actor } from '@/server/auth/actor';
 import { NO_PASSWORD } from '@/server/auth/password';
 import { revokeAllSessions } from '@/server/auth/session';
 import { enqueueEmail } from '@/server/jobs/queue';
+import { requireUuid } from '@/server/services/ids';
 import type { CreateAdminInput, UpdateAdminInput } from '@/shared/schemas/admin';
 
 type SuperAdmin = Extract<Actor, { role: 'super_admin' }>;
@@ -86,6 +87,7 @@ export async function createAdmin(actor: SuperAdmin, input: CreateAdminInput, ct
 }
 
 async function findAdminOrThrow(tx: Tx, id: string) {
+  requireUuid(id, '找不到這位管理員，請重新整理頁面。');
   const user = await tx.user.findFirst({ where: { id, role: { in: [...ADMIN_ROLES] } } });
   if (!user) throw new AppError('not_found', '找不到這位管理員，請重新整理頁面。');
   return user;
