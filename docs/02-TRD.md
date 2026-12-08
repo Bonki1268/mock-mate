@@ -32,11 +32,11 @@
 | 日誌 | pino | 結構化日誌 |
 | 測試 | Vitest、Playwright | 單元、整合與端對端測試 |
 | 反向代理 | Caddy | 有公開網域時自動申請與續約 SSL 憑證；只在校內網路開放時改用學校核發的憑證 |
-| 部署 | Docker Compose | caddy、web、worker、postgres 四個容器 |
+| 部署 | Docker Compose | caddy、web、worker、postgres 四個常駐容器，另有啟動時執行一次 migration 的 migrate 容器 |
 
 ## 3. 系統架構
 
-系統由四個容器組成，對外只開放 Caddy 的 443 埠。
+系統由四個常駐容器組成，對外只開放 Caddy 的 80 與 443 埠（80 只用於憑證申請與轉址到 HTTPS）。
 
 | 元件 | 職責 |
 | --- | --- |
@@ -193,6 +193,8 @@ API 採 REST 與 JSON，路徑以 `/api` 開頭；錯誤格式固定為 `{ error
 | `APP_URL` | 系統網址，用於信件中的連結 |
 | `APP_SECRET` | 機密欄位的加密主金鑰 |
 | `BACKUP_DIR` | 備份檔存放位置，可掛載外部儲存 |
+
+另有兩個只給 Caddy 使用的部署變數，部署時設定一次：`SITE_ADDRESS`（網域，預設 `localhost`）與 `CADDY_TLS`（`internal` 為自簽憑證；填 Email 則自動申請；填憑證與私鑰路徑則使用學校核發的憑證）。
 
 開發與部署流程：
 
