@@ -12,6 +12,13 @@ describe('requireRole', () => {
     await expect(requireRole(req, ['student'])).rejects.toMatchObject({ status: 401 });
   });
 
+  it('cookie 編碼錯誤回 401', async () => {
+    const req = new Request('http://localhost/api/x', {
+      headers: { cookie: 'mm_session=%E0%A4%A' },
+    });
+    await expect(requireRole(req, ['student'])).rejects.toMatchObject({ status: 401 });
+  });
+
   it('角色不符回 403', async () => {
     const dept = await seedDepartment('資工系');
     const student = await seedUser({ role: 'student', departmentId: dept.id });
