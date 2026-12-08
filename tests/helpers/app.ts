@@ -56,3 +56,9 @@ export function jsonRequest(
     body: body === undefined ? undefined : JSON.stringify(body),
   });
 }
+
+/** 從回應的 Set-Cookie 取出可以直接放進下一個請求的 cookie。 */
+export function cookieFrom(res: Response): string {
+  const raw = res.headers.get('set-cookie') ?? '';
+  return raw.split(';')[0] ?? '';
+}

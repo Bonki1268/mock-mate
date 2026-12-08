@@ -4,6 +4,8 @@ import { getEnv } from '@/server/env';
 import { logger } from '@/server/logger';
 
 type RouteHandler<C> = (req: Request, ctx: C) => Promise<Response>;
+// 沒有動態路徑參數的路由，測試與呼叫端可以省略第二個參數。
+type WrappedHandler<C> = (req: Request, ctx?: C) => Promise<Response>;
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -34,7 +36,7 @@ export function errorResponse(error: AppError | ZodError | unknown): Response {
 }
 
 /** 所有 Route Handler 的外殼：寫入類請求檢查 Origin，錯誤統一成 { error: { code, message } }。 */
-export function handle<C = unknown>(fn: RouteHandler<C>): RouteHandler<C> {
+export function handle<C = unknown>(fn: RouteHandler<C>): WrappedHandler<C> {
   return async (req, ctx) => {
     try {
       if (!SAFE_METHODS.has(req.method)) {
@@ -43,7 +45,7 @@ export function handle<C = unknown>(fn: RouteHandler<C>): RouteHandler<C> {
           throw new AppError('forbidden', '請求來源不正確。');
         }
       }
-      return await fn(req, ctx);
+      return await fn(req, ctx as C);
     } catch (error) {
       return errorResponse(error);
     }
