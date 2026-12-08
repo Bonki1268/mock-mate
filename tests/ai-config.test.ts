@@ -20,7 +20,7 @@ const local = {
   maxConcurrency: 2,
   requiresApiKey: false,
 };
-const cloudStep = { connectionId: 'anthropic', model: 'claude-sonnet-4-5', timeoutSeconds: 60 };
+const cloudStep = { connectionId: 'anthropic', model: 'claude-opus-5-5', timeoutSeconds: 60 };
 const localStep = { connectionId: 'ollama', model: 'qwen3:8b', timeoutSeconds: 120 };
 
 function config(steps: unknown[], extra: Record<string, unknown> = {}) {

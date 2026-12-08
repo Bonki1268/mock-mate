@@ -31,25 +31,20 @@ const DEFAULT_AI_CONFIG: AiConfig = AiConfig.parse({
         steps: [
           {
             connectionId: 'anthropic',
-            model: p === 'classify' ? 'claude-haiku-4-5' : 'claude-sonnet-4-5',
+            model: 'claude-opus-5-5',
             timeoutSeconds: p === 'scoring' ? 120 : 60,
           },
         ],
       },
     ]),
   ),
+  // Anthropic 官方價格（2026-11），服務商調價時由 sAdmin 在後台修改。
   prices: [
     {
       connectionId: 'anthropic',
-      model: 'claude-sonnet-4-5',
-      inputPerMillion: 3,
-      outputPerMillion: 15,
-    },
-    {
-      connectionId: 'anthropic',
-      model: 'claude-haiku-4-5',
-      inputPerMillion: 1,
-      outputPerMillion: 5,
+      model: 'claude-opus-5-5',
+      inputPerMillion: 4,
+      outputPerMillion: 20,
     },
   ],
 });
