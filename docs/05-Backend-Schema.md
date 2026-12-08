@@ -266,7 +266,7 @@ erDiagram
 | 分頁 | 設定鍵 |
 | --- | --- |
 | 一般 | allowed\_email\_domains、token\_ttl\_minutes、interview\_limit\_per\_student、answer\_time\_limit\_seconds、answer\_max\_chars、score\_anomaly\_min\_chars、score\_anomaly\_gap、score\_anomaly\_min\_samples |
-| AI 服務 | ai\_config（連線、各用途路由與逾時、單價，見 TRD §5）、ai\_api\_keys（機密，依連線 id 存放）、banned\_check\_with\_model |
+| AI 服務 | ai\_config（連線、各用途路由與逾時、單價，見 TRD §6）、ai\_api\_keys（機密，依連線 id 存放）、banned\_check\_with\_model |
 | 信件 | smtp\_host、smtp\_port、smtp\_user、smtp\_password（機密）、mail\_from、mail\_templates |
 | 費用 | monthly\_budget、budget\_alert\_ratio |
 | 資料保存 | retention\_days、backup\_keep\_count、backup\_offsite\_endpoint、backup\_offsite\_bucket、backup\_offsite\_access\_key、backup\_offsite\_secret\_key（機密） |
@@ -324,7 +324,7 @@ AI 服務分頁的設定只有在 ADM-02 的四項測試都通過後才能寫入
 | output\_tokens | int | 輸出用量 |
 | cost | numeric | 依當時單價計算的金額 |
 | latency\_ms | int | 回應時間 |
-| status | enum | ok、timeout、error、invalid、busy、too\_long（TRD §5） |
+| status | enum | ok、timeout、error、invalid、busy、too\_long（TRD §6） |
 | error\_message | text，可空 | 失敗原因 |
 
 ### audit\_logs
