@@ -14,6 +14,7 @@ export function ConfirmDialog({
   confirmLabel,
   danger,
   loading,
+  confirmDisabled,
   onConfirm,
   onCancel,
   children,
@@ -24,6 +25,8 @@ export function ConfirmDialog({
   confirmLabel: string;
   danger?: boolean;
   loading?: boolean;
+  /** 這個動作現在不能執行時（例如說明了原因的拒絕對話框）鎖住確認按鈕。 */
+  confirmDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
   children?: React.ReactNode;
@@ -58,7 +61,12 @@ export function ConfirmDialog({
             <Button variant="secondary" onClick={onCancel} disabled={loading}>
               取消
             </Button>
-            <Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm} loading={loading}>
+            <Button
+              variant={danger ? 'danger' : 'primary'}
+              onClick={onConfirm}
+              loading={loading}
+              disabled={confirmDisabled}
+            >
               {confirmLabel}
             </Button>
           </div>
