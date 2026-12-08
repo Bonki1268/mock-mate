@@ -27,6 +27,8 @@ export type NavItem = {
   group: NavGroup;
   icon: LucideIcon;
   roles: readonly AdminRole[];
+  /** 系所管理員只有在 sAdmin 開放本系維護職位庫時才看得到（JOB-07）。 */
+  needsLibraryAccess?: true;
 };
 
 const BOTH = ['dept_admin', 'super_admin'] as const;
@@ -38,8 +40,22 @@ export const ADMIN_NAV: readonly NavItem[] = [
   { href: '/admin/students', label: '學生', group: '學生', icon: Users, roles: BOTH },
   { href: '/admin/interviews', label: '面試紀錄', group: '學生', icon: ClipboardList, roles: BOTH },
   { href: '/admin/review', label: '待檢視', group: '學生', icon: Flag, roles: BOTH },
-  { href: '/admin/positions', label: '職位庫', group: '題庫', icon: Briefcase, roles: BOTH },
-  { href: '/admin/fallback', label: '備用題庫', group: '題庫', icon: BookOpen, roles: BOTH },
+  {
+    href: '/admin/positions',
+    label: '職位庫',
+    group: '題庫',
+    icon: Briefcase,
+    roles: BOTH,
+    needsLibraryAccess: true,
+  },
+  {
+    href: '/admin/fallback',
+    label: '備用題庫',
+    group: '題庫',
+    icon: BookOpen,
+    roles: BOTH,
+    needsLibraryAccess: true,
+  },
   { href: '/admin/categories', label: '職位類別', group: '題庫', icon: Tags, roles: SUPER },
   {
     href: '/admin/question-types',
@@ -58,10 +74,14 @@ export const ADMIN_NAV: readonly NavItem[] = [
   { href: '/admin/logs', label: '操作日誌', group: '紀錄', icon: ScrollText, roles: BOTH },
 ];
 
-export function navForRole(role: AdminRole): { group: NavGroup; items: NavItem[] }[] {
+export function navForRole(
+  role: AdminRole,
+  { libraryAccess = role === 'super_admin' }: { libraryAccess?: boolean } = {},
+): { group: NavGroup; items: NavItem[] }[] {
   const groups = new Map<NavGroup, NavItem[]>();
   for (const item of ADMIN_NAV) {
     if (!item.roles.includes(role)) continue;
+    if (item.needsLibraryAccess && !libraryAccess) continue;
     groups.set(item.group, [...(groups.get(item.group) ?? []), item]);
   }
   return [...groups].map(([group, items]) => ({ group, items }));

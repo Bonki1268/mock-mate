@@ -20,3 +20,25 @@ export function studentScope(actor: Actor): Prisma.UserWhereInput {
 export function scopeLabel(actor: Actor): '本系' | '全站' {
   return actor.role === 'super_admin' ? '全站' : '本系';
 }
+
+/**
+ * 職位的範圍條件，所有職位查詢都要套用（JOB-07）。
+ * 系所管理員只看得到「目前版本適用系所剛好只有本系」的職位；position_departments 與目前版本同步，
+ * 所以 sAdmin 把職位改成別系也適用後，原本的系所管理員就查不到了，呼叫端自然回 404。
+ * 沒有開放權限的系所管理員由 assertLibraryAccess 先擋下。
+ */
+export function positionScope(actor: Actor): Prisma.PositionWhereInput {
+  if (actor.role !== 'dept_admin') return {};
+  return {
+    allDepartments: false,
+    departments: {
+      some: { departmentId: actor.departmentId },
+      none: { departmentId: { not: actor.departmentId } },
+    },
+  };
+}
+
+/** 備用題可以修改的範圍：系所管理員只能改自己系所建立的題目。 */
+export function fallbackEditScope(actor: Actor): Prisma.FallbackQuestionWhereInput {
+  return actor.role === 'dept_admin' ? { ownerDepartmentId: actor.departmentId } : {};
+}

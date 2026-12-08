@@ -10,11 +10,14 @@ const SCOPE: Record<AdminRole, { label: '本系' | '全站'; Icon: typeof Globe2
 
 export function AdminShell({
   role,
+  libraryAccess,
   userLabel,
   notice,
   children,
 }: {
   role: AdminRole;
+  /** 這位管理員能不能維護職位庫與備用題庫（系所管理員要看 sAdmin 是否開放）。 */
+  libraryAccess: boolean;
   userLabel: string;
   /** 每一頁頂端都要看到的提醒，例如超級管理員不足兩位（ADM-11）。 */
   notice?: React.ReactNode;
@@ -26,7 +29,7 @@ export function AdminShell({
       <aside className="w-60 shrink-0 border-r border-line bg-surface">
         <div className="px-6 py-5 text-section font-semibold text-primary">Mock Mate 後台</div>
         <nav aria-label="後台選單" className="flex flex-col gap-4 px-3 pb-6">
-          {navForRole(role).map(({ group, items }) => (
+          {navForRole(role, { libraryAccess }).map(({ group, items }) => (
             <div key={group}>
               <p className="px-3 pb-1 text-caption text-ink-soft">{group}</p>
               <ul className="flex flex-col gap-0.5">

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { OptionList } from '@/components/admin/option-list';
+import { PositionPermission } from '@/components/admin/position-permission';
 import { requirePage } from '@/server/auth/page';
 import { listCohorts, listDepartments } from '@/server/services/options';
 
@@ -43,6 +44,14 @@ export default async function OptionsPage() {
         emptyMessage="還沒有畢業屆別。先新增第一個，學生才能註冊。"
         renameHelp="改名後，所有已經屬於「{name}」的帳號都會顯示新的名稱。"
         disableHelp="換屆時請停用舊屆別：新學生在註冊頁看不到它，已經註冊的學生與歷史紀錄都會保留，舊資料依資料保存期限自動處理。"
+      />
+      <PositionPermission
+        items={departments.map((d) => ({
+          id: d.id,
+          name: d.name,
+          isActive: d.isActive,
+          allowPositionEdit: d.allowPositionEdit,
+        }))}
       />
     </div>
   );

@@ -137,4 +137,41 @@ describe('系所與屆別維護', () => {
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ name: '資工系', isActive: false, _count: { users: 1 } });
   });
+
+  it('開放與收回系所的職位庫權限預設關閉、只有超級管理員能改，變更寫入操作日誌', async () => {
+    const cookie = await asSuperAdmin();
+    const dept = await seedDepartment('資工系');
+    expect(dept.allowPositionEdit).toBe(false);
+
+    const deptAdmin = await seedUser({ role: 'dept_admin', departmentId: dept.id });
+    const theirs = (await requestAs(deptAdmin.id)).headers.get('cookie')!;
+    const denied = await patchDepartment(
+      jsonRequest('/x', { allowPositionEdit: true }, { cookie: theirs, method: 'PATCH' }),
+      params(dept.id),
+    );
+    expect(denied.status).toBe(403);
+    expect(
+      (await getDb().department.findUniqueOrThrow({ where: { id: dept.id } })).allowPositionEdit,
+    ).toBe(false);
+
+    for (const allowPositionEdit of [true, false]) {
+      const res = await patchDepartment(
+        jsonRequest('/x', { allowPositionEdit }, { cookie, method: 'PATCH' }),
+        params(dept.id),
+      );
+      expect(res.status).toBe(200);
+    }
+    const logs = await getDb().auditLog.findMany({ orderBy: { createdAt: 'asc' } });
+    expect(logs).toHaveLength(2);
+    expect(logs[0]).toMatchObject({
+      action: 'department.update',
+      targetId: dept.id,
+      before: { allowPositionEdit: false },
+      after: { allowPositionEdit: true },
+    });
+    expect(logs[1]).toMatchObject({
+      before: { allowPositionEdit: true },
+      after: { allowPositionEdit: false },
+    });
+  });
 });

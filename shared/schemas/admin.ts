@@ -5,7 +5,7 @@ const Name = z.string().trim().min(1, '請填寫名稱。').max(50, '名稱最�
 
 export const DepartmentCreate = z.object({ name: Name });
 export const DepartmentUpdate = z
-  .object({ name: Name, isActive: z.boolean() })
+  .object({ name: Name, isActive: z.boolean(), allowPositionEdit: z.boolean() })
   .partial()
   .refine((v) => Object.keys(v).length > 0, '沒有要修改的內容。');
 export type DepartmentUpdate = z.infer<typeof DepartmentUpdate>;

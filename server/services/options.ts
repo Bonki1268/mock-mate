@@ -94,8 +94,16 @@ export async function updateDepartment(
       action: 'department.update',
       targetType: 'department',
       targetId: id,
-      before: { name: before.name, isActive: before.isActive },
-      after: { name: after.name, isActive: after.isActive },
+      before: {
+        name: before.name,
+        isActive: before.isActive,
+        allowPositionEdit: before.allowPositionEdit,
+      },
+      after: {
+        name: after.name,
+        isActive: after.isActive,
+        allowPositionEdit: after.allowPositionEdit,
+      },
       ip: ctx.ip,
     });
     return after;

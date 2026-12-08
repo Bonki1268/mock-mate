@@ -3,6 +3,7 @@ import { SuperAdminBanner } from '@/components/admin/super-admin-banner';
 import { requirePage } from '@/server/auth/page';
 import { getDb } from '@/server/db';
 import { countActiveSuperAdmins } from '@/server/services/admins';
+import { hasLibraryAccess } from '@/server/services/library-access';
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const actor = await requirePage(['dept_admin', 'super_admin']);
@@ -11,6 +12,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   return (
     <AdminShell
       role={actor.role}
+      libraryAccess={await hasLibraryAccess(actor)}
       userLabel={user.email}
       notice={showBackupWarning ? <SuperAdminBanner /> : undefined}
     >
