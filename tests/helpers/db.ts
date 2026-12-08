@@ -5,12 +5,16 @@ import type { Role } from '@/server/generated/prisma/client';
 
 export async function resetDb() {
   await getDb().$executeRawUnsafe(
-    `TRUNCATE settings, setting_versions, audit_logs, sessions, users, departments RESTART IDENTITY CASCADE`,
+    `TRUNCATE settings, setting_versions, audit_logs, sessions, users, departments, cohorts RESTART IDENTITY CASCADE`,
   );
 }
 
 export async function seedDepartment(name: string) {
   return getDb().department.create({ data: { name } });
+}
+
+export async function seedCohort(label: string) {
+  return getDb().cohort.create({ data: { label } });
 }
 
 export async function seedUser(opts: {

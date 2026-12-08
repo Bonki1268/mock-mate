@@ -1,0 +1,47 @@
+import { z } from 'zod';
+
+export const MAIL_KINDS = ['verify', 'reset', 'set_password', 'already_registered'] as const;
+export type MailKind = (typeof MAIL_KINDS)[number];
+
+export const MAIL_KIND_LABELS: Record<MailKind, string> = {
+  verify: '驗證信箱',
+  reset: '重設密碼',
+  set_password: '設定密碼（新管理員）',
+  already_registered: '已經有帳號',
+};
+
+/** 範本裡可用的占位符；{{link}} 在「已經有帳號」信裡是登入頁網址。 */
+export const MAIL_PLACEHOLDERS = ['{{link}}', '{{email}}', '{{minutes}}'] as const;
+
+export const MailTemplate = z.object({
+  subject: z.string().trim().min(1, '請填寫信件標題。'),
+  body: z.string().trim().min(1, '請填寫信件內容。'),
+});
+export type MailTemplate = z.infer<typeof MailTemplate>;
+
+export const MailTemplates = z.object({
+  verify: MailTemplate,
+  reset: MailTemplate,
+  set_password: MailTemplate,
+  already_registered: MailTemplate,
+});
+export type MailTemplates = z.infer<typeof MailTemplates>;
+
+export const DEFAULT_MAIL_TEMPLATES: MailTemplates = {
+  verify: {
+    subject: '請驗證你的信箱',
+    body: '你好，\n\n請在 {{minutes}} 分鐘內點選下方連結，完成信箱驗證：\n{{link}}\n\n如果你沒有註冊，請忽略這封信。',
+  },
+  reset: {
+    subject: '重設你的密碼',
+    body: '你好，\n\n請在 {{minutes}} 分鐘內點選下方連結，設定新的密碼：\n{{link}}\n\n如果不是你要求的，請忽略這封信，原本的密碼不會改變。',
+  },
+  set_password: {
+    subject: '你的管理員帳號已建立，請設定密碼',
+    body: '你好，\n\n系統已為 {{email}} 建立管理員帳號。請在 {{minutes}} 分鐘內點選下方連結設定密碼：\n{{link}}\n\n連結逾時的話，請請超級管理員重新寄送。',
+  },
+  already_registered: {
+    subject: '你已經有帳號了',
+    body: '你好，\n\n{{email}} 已經註冊過了，不需要再註冊一次。請直接登入：\n{{link}}\n\n忘記密碼的話，可以在登入頁選擇「忘記密碼」。如果不是你操作的，請忽略這封信。',
+  },
+};

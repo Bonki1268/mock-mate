@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { AiApiKeys, AiConfig, AI_PURPOSES } from '@/shared/schemas/ai';
+import { DEFAULT_MAIL_TEMPLATES, MailTemplates } from '@/shared/schemas/mail';
 
 export type SettingTab = 'general' | 'ai' | 'mail' | 'budget' | 'retention';
 
@@ -18,8 +19,6 @@ function def<S extends z.ZodType>(d: SettingDef<S>): SettingDef<S> {
 
 const nonNegInt = z.number().int().min(0);
 const posInt = z.number().int().min(1);
-
-const MailTemplate = z.object({ subject: z.string().min(1), body: z.string().min(1) });
 
 // 預設只有一個雲端連線與每個用途一步；本地端伺服器上線後再在後台新增連線與步驟。
 const DEFAULT_AI_CONFIG: AiConfig = AiConfig.parse({
@@ -183,15 +182,12 @@ export const SETTINGS = {
     help: '信件顯示的寄件人，例如 模擬面試 <mock@school.edu.tw>。',
   }),
   mail_templates: def({
-    schema: z.object({ verify: MailTemplate, reset: MailTemplate }),
-    default: {
-      verify: { subject: '請驗證你的信箱', body: '請點選下方連結完成信箱驗證：\n{{link}}' },
-      reset: { subject: '重設你的密碼', body: '請點選下方連結設定新密碼：\n{{link}}' },
-    },
+    schema: MailTemplates,
+    default: DEFAULT_MAIL_TEMPLATES,
     secret: false,
     tab: 'mail',
     label: '信件範本',
-    help: '{{link}} 會換成實際連結。',
+    help: '{{link}} 會換成實際連結，{{email}} 換成收件人的信箱，{{minutes}} 換成連結的有效分鐘數。',
   }),
   // 費用
   monthly_budget: def({
