@@ -2,11 +2,22 @@ import { getDb } from '@/server/db';
 import { writeAudit } from '@/server/audit';
 import { AppError } from '@/server/errors';
 import { requireUuid } from '@/server/services/ids';
+import { LIBRARY_LOCK, lockKey } from '@/server/services/locks';
+import { activePositionsInCategory, activePositionsUsingType } from '@/server/services/positions';
 import type { Actor } from '@/server/auth/actor';
 import type { CategoryUpdate, QuestionTypeUpdate } from '@/shared/schemas/library';
 
 type SuperAdmin = Extract<Actor, { role: 'super_admin' }>;
 type Ctx = { ip: string };
+
+/** 仍被上架中的職位使用就不能停用；列出這些職位，管理員才知道要先改哪裡。 */
+function inUse(what: string, positions: { id: string; name: string }[]) {
+  return new AppError(
+    'conflict',
+    `${what}還有上架中的職位在使用，不能停用：${positions.map((p) => `「${p.name}」`).join('、')}。請先停用或修改這些職位。`,
+    { kind: 'in_use', positions },
+  );
+}
 
 const NO_TYPE = '找不到這個題型，請重新整理頁面。';
 const NO_CATEGORY = '找不到這個職位類別，請重新整理頁面。';
@@ -69,8 +80,13 @@ export async function updateQuestionType(
 ) {
   requireUuid(id, NO_TYPE);
   return getDb().$transaction(async (tx) => {
+    await lockKey(tx, LIBRARY_LOCK);
     const before = await tx.questionType.findUnique({ where: { id } });
     if (!before) throw new AppError('not_found', NO_TYPE);
+    if (patch.isActive === false && before.isActive) {
+      const using = await activePositionsUsingType(tx, id);
+      if (using.length > 0) throw inUse(`題型「${before.name}」`, using);
+    }
     if (patch.name !== undefined) {
       const dup = await tx.questionType.findFirst({
         where: { name: { equals: patch.name, mode: 'insensitive' }, id: { not: id } },
@@ -173,8 +189,13 @@ export async function updateCategory(
 ) {
   requireUuid(id, NO_CATEGORY);
   return getDb().$transaction(async (tx) => {
+    await lockKey(tx, LIBRARY_LOCK);
     const before = await tx.positionCategory.findUnique({ where: { id } });
     if (!before) throw new AppError('not_found', NO_CATEGORY);
+    if (patch.isActive === false && before.isActive) {
+      const using = await activePositionsInCategory(tx, id);
+      if (using.length > 0) throw inUse(`職位類別「${before.name}」`, using);
+    }
     if (patch.name !== undefined) {
       const dup = await tx.positionCategory.findFirst({
         where: { name: { equals: patch.name, mode: 'insensitive' }, id: { not: id } },
