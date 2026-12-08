@@ -1,0 +1,181 @@
+# TRD：技術需求文件
+
+系統採用單一 Next.js 應用（React + TypeScript）搭配 PostgreSQL；前後端同一份程式碼、同一次部署，維運時只需要顧一個服務與一個資料庫。
+
+## 1. 技術選型原則
+
+- 單一語言：前後端都用 TypeScript，型別從資料庫一路共用到畫面。
+- 設定存資料庫：會變動的參數都存在資料庫並由後台修改，環境變數只留 4 個（見第 7 節）。
+- 少一個服務就少一個故障點：佇列與排程直接用 PostgreSQL，不另外架 Redis。
+- AI 服務商可抽換：所有模型呼叫經過同一個介面，換服務商或改用本地端模型時不動業務邏輯。
+
+## 2. 技術組合
+
+套件版本在開工時鎖定當時的最新穩定版。
+
+| 層 | 技術 | 用途與理由 |
+| --- | --- | --- |
+| 前端框架 | React + TypeScript（Next.js App Router） | 學生端與後台共用一套元件與型別 |
+| 樣式與元件 | Tailwind CSS + shadcn/ui | 元件原始碼放在專案內，可依 Design Brief 調整 |
+| 表單與驗證 | React Hook Form + Zod | 同一份 Zod schema 前後端共用 |
+| 資料讀取 | TanStack Query | 快取、重試與載入狀態 |
+| 圖表 | Recharts | 儀表板 |
+| API | Next.js Route Handlers（REST） | 與前端同一個專案，不必另外部署後端 |
+| 資料庫 | PostgreSQL | 關聯資料、JSON 欄位、交易 |
+| ORM | Prisma | 型別安全的查詢與 migration |
+| 背景工作 | pg-boss | 評分、寄信、備份、資料清除、通知；以 PostgreSQL 為佇列 |
+| 身分驗證 | 自建 Email + 密碼；資料庫 session；httpOnly cookie | 密碼以 argon2id 雜湊；停用帳號時可立即撤銷 session |
+| 信件 | Nodemailer | SMTP 連線資訊由後台設定（ADM-01） |
+| Excel 匯出 | ExcelJS | RPT-04 |
+| 機密加密 | Node.js crypto（AES-256-GCM） | 加密 API 金鑰、SMTP 密碼與異地備份金鑰 |
+| 異地備份 | AWS SDK S3 client | 上傳備份到任何 S3 相容的物件儲存（OPS-03） |
+| 日誌 | pino | 結構化日誌 |
+| 測試 | Vitest、Playwright | 單元、整合與端對端測試 |
+| 反向代理 | Caddy | 自動申請與續約 SSL 憑證 |
+| 部署 | Docker Compose | caddy、web、worker、postgres 四個容器 |
+
+## 3. 系統架構
+
+系統由四個容器組成，對外只開放 Caddy 的 443 埠。
+
+| 元件 | 職責 |
+| --- | --- |
+| caddy | HTTPS 與憑證，轉送到 web |
+| web | Next.js：頁面與 `/api` |
+| worker | 同一份程式碼的背景工作程序：評分、寄信、每日備份、保存期限清除、主動通知 |
+| postgres | 所有資料、設定、佇列 |
+| 外部服務 | AI 服務商、學校 SMTP、異地備份儲存 |
+
+程式分層：
+
+- `app/`：頁面與 Route Handlers，只做驗證與轉呼叫。
+- `server/services/`：業務邏輯。
+- `server/repos/`：Prisma 查詢，系所範圍在這一層強制套用。
+- `server/ai/`：服務商介面、提示詞組成、輸出驗證。
+- `server/security/`：文字正規化、注入偵測、個資遮蔽。
+- `server/jobs/`：背景工作。
+- `shared/schemas/`：前後端共用的 Zod schema。
+
+## 4. 權限與資料隔離
+
+系所範圍在 repo 層強制套用，不依賴每支 API 各自記得加條件（ACC-05）。
+
+- 每支 API 先經過 `requireRole`，取得登入者的角色與系所。
+- 系所管理員的查詢一律自動加上 `department_id` 條件；以他系資源 ID 呼叫時回傳 404。
+- 職位與備用題庫的寫入另外檢查 JOB-07 的系所開關。
+- 每支管理 API 都有一筆「以他系 ID 呼叫」的自動化測試。
+
+## 5. AI 呼叫層
+
+所有模型呼叫都經過同一個介面，回傳值一律以 Zod 驗證後才進入業務邏輯。
+
+```ts
+interface LLMProvider {
+  generate<T>(req: {
+    purpose: 'question' | 'scoring' | 'classify' | 'preview' | 'injection_test';
+    system: string;
+    user: string;
+    schema: ZodSchema<T>;
+    timeoutMs: number;
+  }): Promise<{ data: T; inputTokens: number; outputTokens: number }>;
+  testConnection(): Promise<{ ok: boolean; message: string }>;
+}
+```
+
+### 出題流程（INT-01、INT-10、SEC-08）
+
+1. 在同一個資料庫交易中檢查並佔用學生次數與全站月預算（INT-11）：鎖定該學生的列，建立狀態為 generating 的面試；該學生已有 generating 的面試時直接回傳那一場，不另開新場。預算以「本月已用費用 + 進行中面試的預估費用」計算。
+2. 以職位版本與全域規則組成提示詞：規則放 system，職位資料放 user。
+3. 呼叫模型，要求固定的 JSON 格式。
+4. 驗證 schema、題數、題型比例與禁問清單（關鍵字與同義詞比對；設定開啟時再呼叫一次分類模型）。
+5. 不合格時重生一次；逾時、失敗或再次不合格，改從備用題庫依職位類別與題型抽題，優先抽同難度的題目，並標記該場使用備用題目。
+6. 備用題也湊不齊時，面試狀態設為 system_failed、退回佔用的次數，並通知 sAdmin（INT-09）。
+7. 寫入題目與 AI 呼叫紀錄後，才顯示第一題。
+
+### 作答時間（INT-08）
+
+- 每題第一次顯示時，後端寫入 `shown_at`；截止時間 = `shown_at` + 回答時間上限。
+- 前端每 10 秒自動暫存草稿；截止後送達的請求不覆寫內容，以最後一次截止前的暫存為準。
+- `POST /interviews/:id/answers` 帶題號，只接受目前題號，其他題號回傳錯誤。
+
+### 評分流程（背景工作）
+
+1. 學生送出最後一題後建立評分工作，頁面輪詢狀態。
+2. 回答依序做正規化（SEC-02）、個資遮蔽（INT-04）、注入偵測（SEC-03）。
+3. 回答以每次隨機產生的標籤包住，放在 user 訊息（SEC-06、SEC-07）。
+4. 模型回傳各維度分數與每題回饋；評分提示詞全文與模型名稱存入該場面試（INT-06）。
+5. 程式驗證分數範圍、計算加權總分（SCO-02）、判斷是否異常（SCO-05）。
+6. 失敗自動重試 3 次；仍失敗則狀態設為評分失敗並通知 sAdmin，管理員可在後台按「重新評分」。
+
+### 費用計算
+
+每次呼叫記錄用途、模型、token 數與金額；各模型的單價存在設定中，服務商調價時由 sAdmin 在後台修改，不需改程式。
+
+超過月預算時，`POST /interviews` 回傳預算暫停的錯誤；`preview` 與 `injection_test` 用途照常呼叫，回應附上超出預算的警告。
+
+### 更換 AI 設定（ADM-02）
+
+`POST /admin/settings/test-ai` 以表單中尚未儲存的設定依序執行四項：`testConnection()`、以一個範例職位試出題、以一組固定回答試評分、執行注入測試集。回傳每一項的結果。後端在儲存 AI 設定時要求附上 30 分鐘內、相同設定內容的測試通過紀錄，否則拒絕儲存。
+
+## 6. API
+
+API 採 REST 與 JSON，路徑以 `/api` 開頭；錯誤格式固定為 `{ error: { code, message } }`，清單支援 `page` 與 `pageSize`。
+
+| 群組 | 端點 | 權限 | 對應需求 |
+| --- | --- | --- | --- |
+| 註冊登入 | `POST /auth/register`、`/auth/verify-email`、`/auth/resend-verification`、`/auth/login`、`/auth/logout`、`/auth/forgot-password`、`/auth/reset-password`；`GET /me` | 公開 | ACC-01、02、09、10、11 |
+| 註冊選單 | `GET /options` | 公開 | ACC-03 |
+| 職位清單 | `GET /positions` | 學生 | JOB-04 |
+| 面試 | `POST /interviews`、`GET /interviews`、`GET /interviews/:id`、`PUT /interviews/:id/draft`、`POST /interviews/:id/answers`、`POST /interviews/:id/finish` | 學生本人 | INT-01 至 INT-11 |
+| 報告 | `GET /interviews/:id/report`、`POST /interviews/:id/rating` | 學生本人 | SCO-03、SCO-07 |
+| 學生管理 | `GET /admin/students`、`PATCH /admin/students/:id`、`POST /admin/students/:id/reset-password`、`DELETE /admin/students/:id` | 管理員（本系） | ACC-06、07、08、12 |
+| 面試紀錄 | `GET /admin/interviews`、`GET /admin/interviews/:id`、`POST /admin/interviews/:id/rescore` | 管理員（本系） | INT-06 |
+| 待檢視清單 | `GET /admin/review-queue`、`PATCH /admin/review-queue/:id` | 管理員（本系） | SCO-08 |
+| 職位庫 | `GET、POST /admin/positions`、`PATCH /admin/positions/:id`、`GET /admin/positions/:id/versions`、`POST /admin/positions/:id/restore`、`POST /admin/positions/:id/preview`、`GET /admin/positions/:id/fallback-check` | sAdmin；系所管理員依 JOB-07 | JOB-03 至 JOB-07 |
+| 備用題庫 | `GET、POST /admin/fallback-questions`、`PATCH /admin/fallback-questions/:id` | 同職位庫 | ADM-03 |
+| 報表 | `GET /admin/dashboard`、`GET /admin/export` | 管理員（本系） | RPT-01 至 RPT-05 |
+| 操作日誌 | `GET /admin/audit-logs` | 管理員（本系） | OPS-02 |
+| 管理員與選單 | `/admin/admins`、`/admin/departments`、`/admin/cohorts`、`/admin/categories`、`/admin/question-types` | sAdmin | ACC-03、04，JOB-01、08，ADM-07 |
+| 規則與評分 | `/admin/global-rules`、`/admin/scoring` | sAdmin | JOB-02、SCO-01 |
+| 系統設定 | `GET、PATCH /admin/settings`、`GET /admin/settings/versions`、`POST /admin/settings/restore`、`POST /admin/settings/test-email`、`POST /admin/settings/test-ai` | sAdmin | 第 8 節、ADM-01、02、06 |
+| 安全規則 | `/admin/injection-rules`、`POST /admin/injection-tests/run`、`/admin/pii-rules`、`POST /admin/pii-rules/test` | sAdmin | ADM-04、ADM-05、SEC-11 |
+| 系統狀態與備份 | `GET /admin/status`、`GET、POST /admin/backups`、`GET /admin/backups/:id/download` | sAdmin | ADM-08、ADM-10、OPS-03 |
+
+共通規則：
+
+- 所有輸入以 Zod 驗證。
+- Cookie 設為 httpOnly、Secure、SameSite=Lax，寫入類請求另外檢查 Origin。
+- 登入、註冊、忘記密碼依 IP 與帳號限制頻率。
+- 所有寫入類管理 API 自動寫入操作日誌，包含修改前後的值。
+
+## 7. 環境變數與部署
+
+環境變數只有 4 個，其餘設定全部在後台修改。
+
+| 變數 | 用途 |
+| --- | --- |
+| `DATABASE_URL` | 資料庫連線 |
+| `APP_URL` | 系統網址，用於信件中的連結 |
+| `APP_SECRET` | 機密欄位的加密主金鑰 |
+| `BACKUP_DIR` | 備份檔存放位置，可掛載外部儲存 |
+
+- 第一個 sAdmin 以指令 `npm run create-admin` 建立，之後的管理員都在後台新增。
+- 每日備份由 worker 執行 `pg_dump`，壓縮後存入 `BACKUP_DIR`，再上傳到後台設定的異地儲存；本機與異地都依設定的保留份數刪除舊檔。任一處失敗即通知 sAdmin。
+- 交付時在 AI 服務商的帳戶設定每月硬上限，金額略高於後台的月預算。
+- 版本更新流程為拉取新映像檔、執行 migration、重啟容器；這屬於工程師的工作範圍。
+
+## 8. 測試與品質
+
+- 單元測試：提示詞組成、輸出驗證、分數計算、個資遮蔽、注入偵測、備用題抽題與上架檢查。
+- 整合測試：每支 API 的權限矩陣，包含他系 ID；同一學生並發開始面試只成功一場；截止後與非目前題號的回答被拒。
+- 禁問檢查：一組改寫過措辭的禁問題目，記錄攔截率。
+- 端對端測試：學生從註冊到看到報告；管理員從建立職位、預覽到上架。
+- AI 相關測試使用固定回傳的假服務商，CI 不產生費用。
+- 每個 PR 自動執行 lint、型別檢查與測試。
+
+## 9. 待確認事項
+
+- [ ] 主機位置：代管雲端或學校機房（同 PRD 第 14 節）。
+- [ ] 首選的 AI 服務商與模型。
+- [ ] 學校是否提供可用的 SMTP 寄件服務。
+- [ ] 異地備份使用哪個物件儲存服務。
