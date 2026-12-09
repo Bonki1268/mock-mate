@@ -17,11 +17,15 @@ export type ScoringOutcome =
 export async function scoreAnswers(
   deps: RouterDeps,
   input: ScoringPromptInput,
-  opts: { interviewId?: string; logPurpose?: AiPurpose } = {},
+  opts: {
+    interviewId?: string;
+    logPurpose?: AiPurpose;
+    purpose?: 'scoring' | 'injection_test';
+  } = {},
 ): Promise<ScoringOutcome> {
   const prompt = composeScoringPrompt(input);
   const result = await runRoute(deps, {
-    purpose: 'scoring',
+    purpose: opts.purpose ?? 'scoring',
     logPurpose: opts.logPurpose,
     interviewId: opts.interviewId,
     system: prompt.system,

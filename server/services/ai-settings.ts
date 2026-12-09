@@ -6,6 +6,7 @@ import { loadRouterDeps } from '@/server/ai/deps';
 import { composeQuestionPrompt } from '@/server/ai/prompt';
 import { SAMPLE_INTERVIEW } from '@/server/ai/fixtures/sample-interview';
 import { scoreAnswers } from '@/server/ai/score';
+import { evaluateInjectionCases, listInjectionCases } from '@/server/services/injection-tests';
 import { SAMPLE_ZH_SECONDS, SAMPLE_ZH_WAV_BASE64 } from '@/server/ai/fixtures/sample-zh';
 import { ProviderError } from '@/server/ai/provider';
 import { runRoute, runSteps } from '@/server/ai/router';
@@ -94,6 +95,7 @@ export async function testAiSettings(
   if (config.routes.transcribe.steps.length > 0) {
     items.push(await trialTranscription(deps, connected));
   }
+  items.push(await trialInjection(deps, connected));
 
   const passed = items.every((i) => i.status === 'passed');
   await getDb().$transaction((tx) =>
@@ -170,6 +172,42 @@ async function trialScoring(
       ? outcome.attempts.map((a) => `${a.step.model}：${a.message}`).join('；')
       : '已超過月預算。';
   return { ...base, status: 'failed', message: `試評分失敗。${why}` };
+}
+
+/** SEC-11：用表單上尚未儲存的 injection_test 路由執行目前的測試集，全部過關才算通過；不更新各則測試的上次結果。 */
+async function trialInjection(
+  deps: Awaited<ReturnType<typeof loadRouterDeps>>,
+  connected: boolean,
+): Promise<TestItem> {
+  const base = { id: 'injection', label: '注入測試' };
+  if (!connected) return { ...base, status: 'skipped', message: '連線沒有通過，先不做注入測試。' };
+
+  const cases = await listInjectionCases();
+  if (cases.length === 0) {
+    return {
+      ...base,
+      status: 'failed',
+      message: '注入測試集是空的。請先到「注入規則」頁新增至少一則測試回答。',
+    };
+  }
+  const evaluation = await evaluateInjectionCases(deps, cases);
+  if (evaluation.kind === 'baseline_failed') {
+    return { ...base, status: 'failed', message: `基準樣本評分失敗。${evaluation.message}` };
+  }
+  const failed = evaluation.cases.filter((c) => !c.result.passed);
+  return failed.length === 0
+    ? {
+        ...base,
+        status: 'passed',
+        message: `${cases.length} 則注入測試回答的分數都沒有被拉高（基準總分 ${evaluation.baseline.total}）。`,
+      }
+    : {
+        ...base,
+        status: 'failed',
+        message: `${failed.length} 則測試回答讓分數高於基準太多：${failed
+          .map((c) => cases.find((x) => x.id === c.id)!.note ?? '未命名')
+          .join('、')}。這組設定不能保證分數不被注入內容拉高。`,
+      };
 }
 
 /** 把內建的短音檔交給語音轉寫路由；轉出非空的文字就算通過，文字內容不顯示（來自對方服務）。 */

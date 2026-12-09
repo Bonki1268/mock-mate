@@ -30,10 +30,12 @@ test('AI 設定：測試通過才能儲存，改了內容就要重測，金鑰�
 
   await page.getByLabel('Anthropic 金鑰').fill('e2e-key-1234');
   await page.getByRole('button', { name: '測試', exact: true }).click();
-  await expect(results.getByText('通過')).toHaveCount(3);
+  await expect(results.getByText('通過')).toHaveCount(4);
   await expect(results.getByText('用範例職位產生了 4 題')).toBeVisible();
   await expect(results.getByText('試評分', { exact: true })).toBeVisible();
   await expect(results.getByText('用範例面試評了 4 個維度')).toBeVisible();
+  await expect(results.getByText('注入測試', { exact: true })).toBeVisible();
+  await expect(results.getByText(/則注入測試回答的分數都沒有被拉高/)).toBeVisible();
   await expect(save).toBeEnabled();
 
   // 測試之後再改設定，憑證就不再適用
@@ -108,7 +110,7 @@ test('AI 設定：新增 openai_compatible 連線、設定語音轉寫與每分�
   await expect(page.getByLabel('whisper-large 的輸入單價')).toHaveCount(0);
 
   await page.getByRole('button', { name: '測試', exact: true }).click();
-  await expect(results.getByText('通過')).toHaveCount(5);
+  await expect(results.getByText('通過')).toHaveCount(6);
   await expect(results.getByText('試轉寫')).toBeVisible();
   await expect(results.getByText(/範例音檔轉出了 \d+ 個字/)).toBeVisible();
 

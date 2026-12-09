@@ -240,6 +240,7 @@ export function AiSettingsForm({
     ...(draft.routes.transcribe.length > 0
       ? [{ id: 'transcribe', label: '試轉寫', status: 'skipped' as const, message: '' }]
       : []),
+    { id: 'injection', label: '注入測試', status: 'skipped', message: '' },
   ];
   const shownItems = test.isPending
     ? plannedItems
@@ -570,15 +571,6 @@ export function AiSettingsForm({
           {shownItems.map((item) => (
             <TestRow key={item.id} item={item} state={itemState(item)} />
           ))}
-          <TestRow
-            item={{
-              id: 'injection',
-              label: '注入測試集',
-              status: 'skipped',
-              message: '安全防護完成後才會加入。',
-            }}
-            state="later"
-          />
         </ul>
         {showIssues && !parsed.success && (
           <Alert variant="error">
@@ -622,7 +614,7 @@ function TestRow({
   state,
 }: {
   item: TestItem;
-  state: 'running' | 'passed' | 'failed' | 'skipped' | 'idle' | 'later';
+  state: 'running' | 'passed' | 'failed' | 'skipped' | 'idle';
 }) {
   const view = {
     running: { Icon: Loader2, tone: 'text-primary', text: '進行中', spin: true },
@@ -630,7 +622,6 @@ function TestRow({
     failed: { Icon: XCircle, tone: 'text-danger', text: '失敗', spin: false },
     skipped: { Icon: MinusCircle, tone: 'text-ink-soft', text: '略過', spin: false },
     idle: { Icon: CircleDashed, tone: 'text-ink-soft', text: '尚未測試', spin: false },
-    later: { Icon: CircleDashed, tone: 'text-ink-soft', text: '之後加入', spin: false },
   }[state];
   return (
     <li className="flex flex-wrap items-start gap-x-3 gap-y-0.5 rounded-control bg-canvas px-3 py-2">

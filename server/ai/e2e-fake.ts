@@ -7,7 +7,7 @@ export const FAKE_FAIL_MARKER = 'FAKE_FAIL';
 
 export function e2eFakeResponder(req: GenerateRequest<unknown>): unknown {
   if (req.purpose === 'classify') return { forbidden: false, risk: 0 };
-  if (req.purpose === 'scoring') {
+  if (req.purpose === 'scoring' || req.purpose === 'injection_test') {
     if (req.user.includes(FAKE_FAIL_MARKER))
       throw new ProviderError('error', '假服務商：模擬失敗。');
     const { dimensionKeys, questionSeqs } = readScoringExpectation(req);

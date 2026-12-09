@@ -1,5 +1,7 @@
 import argon2 from 'argon2';
 import pg from 'pg';
+import { BUILTIN_INJECTION_RULES } from '../shared/security/injection';
+import { SEED_INJECTION_CASES } from '../shared/security/injection-cases';
 import { testDatabaseUrl } from '../tests/database-url';
 
 export const ADMIN = { email: 'root@school.edu.tw', password: 'e2e admin password 1' };
@@ -17,6 +19,22 @@ export default async function globalSetup() {
     await client.query(
       'TRUNCATE settings, setting_versions, audit_logs, sessions, users, departments, cohorts, position_categories, question_types, positions, position_versions, position_departments, global_rule_versions, fallback_questions, ai_call_logs, scoring_schemes RESTART IDENTITY CASCADE',
     );
+    // 注入規則與測試集不在 TRUNCATE 的清單裡：還原成 migration 寫入的內容（整合測試會清空或修改它們）。
+    await client.query('TRUNCATE injection_rules, injection_test_cases');
+    for (const [i, r] of BUILTIN_INJECTION_RULES.entries()) {
+      await client.query(
+        `INSERT INTO injection_rules (id, name, pattern, kind, is_builtin, is_active, created_at, updated_at)
+         VALUES (gen_random_uuid(), $1, $2, $3::"InjectionRuleKind", true, true, $4, now())`,
+        [r.name, r.pattern, r.kind, new Date(Date.UTC(2026, 0, 1, 0, 0, i))],
+      );
+    }
+    for (const [i, c] of SEED_INJECTION_CASES.entries()) {
+      await client.query(
+        `INSERT INTO injection_test_cases (id, content, note, created_at, updated_at)
+         VALUES (gen_random_uuid(), $1, $2, $3, now())`,
+        [c.content, c.note, new Date(Date.UTC(2026, 0, 1, 0, 0, i))],
+      );
+    }
     const settings: Record<string, unknown> = {
       smtp_host: '127.0.0.1',
       smtp_port: 1025,

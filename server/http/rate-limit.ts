@@ -12,6 +12,7 @@ export const LIMITS = {
   resend: { max: 5, windowMs: 3_600_000 },
   aiTest: { max: 10, windowMs: 10 * 60_000 },
   preview: { max: 10, windowMs: 10 * 60_000 },
+  injectionTest: { max: 10, windowMs: 10 * 60_000 },
   transcribe: { max: 30, windowMs: 10 * 60_000 },
 } as const;
 

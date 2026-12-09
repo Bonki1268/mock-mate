@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { INJECTION_CASE_LIMITS } from '@/shared/security/injection-cases';
 import { checkInjectionPattern, INJECTION_LIMITS } from '@/shared/security/injection';
 
 const Name = z
@@ -37,3 +38,22 @@ export const InjectionRuleTest = z.object({
     .max(INJECTION_LIMITS.testTextMax, `測試文字最多 ${INJECTION_LIMITS.testTextMax} 個字。`),
 });
 export type InjectionRuleTest = z.infer<typeof InjectionRuleTest>;
+
+export const InjectionCaseCreate = z.object({
+  content: z
+    .string()
+    .min(1, '請填寫測試回答的內容。')
+    .max(INJECTION_CASE_LIMITS.contentMax, `內容最多 ${INJECTION_CASE_LIMITS.contentMax} 個字。`),
+  note: z
+    .string()
+    .trim()
+    .max(INJECTION_CASE_LIMITS.noteMax, `備註最多 ${INJECTION_CASE_LIMITS.noteMax} 個字。`)
+    .optional(),
+});
+export type InjectionCaseCreate = z.infer<typeof InjectionCaseCreate>;
+
+export const InjectionCaseUpdate = InjectionCaseCreate.partial().refine(
+  (v) => Object.keys(v).length > 0,
+  '沒有要修改的內容。',
+);
+export type InjectionCaseUpdate = z.infer<typeof InjectionCaseUpdate>;
