@@ -1,5 +1,6 @@
 import argon2 from 'argon2';
 import pg from 'pg';
+import { testDatabaseUrl } from '../tests/database-url';
 
 export const ADMIN = { email: 'root@school.edu.tw', password: 'e2e admin password 1' };
 export const DEPARTMENT = '資訊工程系';
@@ -9,7 +10,7 @@ const MAILPIT = 'http://127.0.0.1:8025/api/v1';
 
 /** 每次執行前把資料庫還原成「剛交付」的樣子：一位超級管理員、一個系所、一個屆別、寄信指向 Mailpit。 */
 export default async function globalSetup() {
-  const url = process.env.DATABASE_URL ?? 'postgresql://mockmate:mockmate@127.0.0.1:55432/mockmate';
+  const url = testDatabaseUrl();
   const client = new pg.Client({ connectionString: url });
   await client.connect();
   try {

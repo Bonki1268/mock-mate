@@ -1,6 +1,7 @@
 import argon2 from 'argon2';
 import pg from 'pg';
 import { test as base, expect, type Page } from '@playwright/test';
+import { testDatabaseUrl } from '../tests/database-url';
 
 const MAILPIT = 'http://127.0.0.1:8025/api/v1';
 
@@ -84,8 +85,7 @@ export async function signOut(page: Page) {
 export async function seedDeptAdmin(departmentName: string, password: string): Promise<string> {
   const email = uniqueEmail('deptadmin');
   const client = new pg.Client({
-    connectionString:
-      process.env.DATABASE_URL ?? 'postgresql://mockmate:mockmate@127.0.0.1:55432/mockmate',
+    connectionString: testDatabaseUrl(),
   });
   await client.connect();
   try {

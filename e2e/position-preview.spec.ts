@@ -1,8 +1,9 @@
 import pg from 'pg';
+import { testDatabaseUrl } from '../tests/database-url';
 import { ADMIN } from './global-setup';
 import { expect, settle, test, signIn } from './helpers';
 
-const URL = process.env.DATABASE_URL ?? 'postgresql://mockmate:mockmate@127.0.0.1:55432/mockmate';
+const URL = testDatabaseUrl();
 
 async function withDb<T>(run: (c: pg.Client) => Promise<T>): Promise<T> {
   const client = new pg.Client({ connectionString: URL });
