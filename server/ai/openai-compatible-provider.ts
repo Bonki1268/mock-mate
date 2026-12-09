@@ -98,6 +98,22 @@ export class OpenAiCompatibleProvider implements LLMProvider {
     }
   }
 
+  private async post(form: FormData, responseFormat: string, timeoutMs: number) {
+    form.set('response_format', responseFormat);
+    // 讓 Response 幫忙產生 multipart 的內容與邊界。
+    const encoded = new Response(form);
+    const body = new Uint8Array(await encoded.arrayBuffer());
+    try {
+      return await this.request(
+        '/audio/transcriptions',
+        { method: 'POST', body, headers: { 'content-type': encoded.headers.get('content-type')! } },
+        timeoutMs,
+      );
+    } catch (error) {
+      throw toProviderError(error);
+    }
+  }
+
   async transcribe(req: TranscribeRequest): Promise<TranscribeResult> {
     if (this.missingKey()) throw new ProviderError('error', MISSING_KEY);
     const extension = EXTENSIONS.find(([prefix]) => req.mimeType.startsWith(prefix))?.[1] ?? 'bin';
@@ -109,21 +125,10 @@ export class OpenAiCompatibleProvider implements LLMProvider {
     );
     form.set('model', req.model);
     form.set('language', 'zh');
-    form.set('response_format', 'verbose_json');
-    // 讓 Response 幫忙產生 multipart 的內容與邊界。
-    const encoded = new Response(form);
-    const body = new Uint8Array(await encoded.arrayBuffer());
 
-    let res;
-    try {
-      res = await this.request(
-        '/audio/transcriptions',
-        { method: 'POST', body, headers: { 'content-type': encoded.headers.get('content-type')! } },
-        req.timeoutMs,
-      );
-    } catch (error) {
-      throw toProviderError(error);
-    }
+    // verbose_json 才有 duration；OpenAI 的 gpt-4o-transcribe 系列只收 json，被拒絕時退回 json。
+    let res = await this.post(form, 'verbose_json', req.timeoutMs);
+    if (res.status === 400) res = await this.post(form, 'json', req.timeoutMs);
     if (res.status < 200 || res.status >= 300) {
       throw new ProviderError(res.status === 408 ? 'timeout' : 'error', describeStatus(res.status));
     }

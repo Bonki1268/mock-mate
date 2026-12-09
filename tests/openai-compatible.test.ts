@@ -120,6 +120,30 @@ describe('openai_compatible：語音轉寫', () => {
     expect(await provider().transcribe!(request)).toEqual({ text: '好' });
   });
 
+  it('只接受 json 的服務對 verbose_json 回 400 時，改用 json 重送一次，沒有回報秒數', async () => {
+    respond = () =>
+      seen.length === 1
+        ? { status: 400, body: '{"error":"response_format verbose_json is not compatible"}' }
+        : { status: 200, body: '{"text":"好"}' };
+    expect(await provider().transcribe!(request)).toEqual({ text: '好' });
+    expect(seen).toHaveLength(2);
+    expect(seen[0]!.body.toString('latin1')).toContain(
+      'name="response_format"\r\n\r\nverbose_json',
+    );
+    expect(seen[1]!.body.toString('latin1')).toContain('name="response_format"\r\n\r\njson');
+    expect(seen[1]!.body.includes(Buffer.from([1, 2, 3, 4]))).toBe(true);
+  });
+
+  it('json 也回 400 就失敗，不再重試；其他狀態碼不重試', async () => {
+    respond = () => ({ status: 400, body: 'bad' });
+    await expect(provider().transcribe!(request)).rejects.toBeInstanceOf(ProviderError);
+    expect(seen).toHaveLength(2);
+    seen.length = 0;
+    respond = () => ({ status: 500, body: 'bad' });
+    await expect(provider().transcribe!(request)).rejects.toBeInstanceOf(ProviderError);
+    expect(seen).toHaveLength(1);
+  });
+
   it('失敗時丟出固定訊息的 ProviderError，不含對方的內容', async () => {
     respond = () => ({ status: 404, body: 'model whisper-local not found at /srv/secret' });
     const error = await provider().transcribe!(request).catch((e: unknown) => e);
