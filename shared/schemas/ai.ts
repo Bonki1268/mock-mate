@@ -12,7 +12,7 @@ export type AiPurpose = (typeof AI_PURPOSES)[number];
 export const AI_PURPOSE_LABELS: Record<AiPurpose, string> = {
   question: '出題',
   scoring: '評分',
-  classify: '注入分類',
+  classify: '分類檢查（禁問題目、注入）',
   preview: '試題預覽',
   injection_test: '注入測試',
 };

@@ -190,6 +190,44 @@ describe('出題流程', () => {
       ]);
     });
 
+    it('開啟時關鍵字只負責挑出可疑題目，AI 判定沒問題就放行', async () => {
+      const { input } = await setup();
+      const fake = providerOf((user) =>
+        goodQuestions(user, '面對年紀比你大的客戶，你怎麼建立信任？'),
+      );
+      const outcome = await generateQuestionSet(routerDeps({ anthropic: fake }), {
+        ...input,
+        modelCheck: true,
+      });
+      expect(outcome).toMatchObject({ kind: 'ok', source: 'generated' });
+      expect(fake.calls.filter((c) => c.purpose === 'classify')).toHaveLength(1);
+    });
+
+    it('關鍵字命中而 AI 檢查壞掉時，照關鍵字擋下', async () => {
+      const { input } = await setup();
+      const fake = providerOf(
+        (user) => goodQuestions(user, '你今年幾歲？'),
+        () => {
+          throw new ProviderError('error', '分類壞了');
+        },
+      );
+      const outcome = await generateQuestionSet(routerDeps({ anthropic: fake }), {
+        ...input,
+        modelCheck: true,
+      });
+      expect(outcome).toMatchObject({ source: 'fallback', fallbackReason: 'invalid' });
+    });
+
+    it('沒有開啟時，關鍵字命中就擋下，不呼叫分類模型', async () => {
+      const { input } = await setup();
+      const fake = providerOf((user) =>
+        goodQuestions(user, '面對年紀比你大的客戶，你怎麼建立信任？'),
+      );
+      const outcome = await generateQuestionSet(routerDeps({ anthropic: fake }), input);
+      expect(outcome).toMatchObject({ source: 'fallback', fallbackReason: 'invalid' });
+      expect(fake.calls.every((c) => c.purpose !== 'classify')).toBe(true);
+    });
+
     it('沒有開啟時不呼叫分類模型；分類模型壞掉時以關鍵字的結果為準', async () => {
       const { input } = await setup();
       const quiet = providerOf((user) => goodQuestions(user));

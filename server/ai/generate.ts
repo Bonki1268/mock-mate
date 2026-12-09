@@ -45,12 +45,14 @@ export type GenerationInput = {
 
 const Classification = z.object({ forbidden: z.boolean() });
 
-/** 關鍵字比對通過後再讓分類模型看一次；分類本身失敗時以關鍵字的結果為準，不因此擋下整組題目。 */
-export async function classifierFlags(
+export type ClassifierVerdict = 'forbidden' | 'clean' | 'unavailable';
+
+/** 分類模型判斷整組題目是否觸及禁問主題；呼叫失敗時回傳 unavailable，由呼叫端改用關鍵字的結果。 */
+export async function classifyQuestions(
   deps: RouterDeps,
   input: GenerationInput,
   questions: readonly string[],
-): Promise<boolean> {
+): Promise<ClassifierVerdict> {
   const topics = input.rules.bannedTopics.map((t) => `- ${t.name}：${t.keywords.join('、')}`);
   const result = await runRoute(deps, {
     purpose: 'classify',
@@ -64,7 +66,32 @@ export async function classifierFlags(
     user: questions.map((q, i) => `${i + 1}. ${q}`).join('\n'),
     schema: Classification,
   });
-  return result.kind === 'ok' && result.data.forbidden;
+  if (result.kind !== 'ok') return 'unavailable';
+  return result.data.forbidden ? 'forbidden' : 'clean';
+}
+
+/**
+ * 結構（題數、題型）不合格一律不收。禁問的判斷：沒開 AI 檢查時以關鍵字為準；
+ * 開啟時關鍵字只負責挑出可疑題目，由 AI 做最後判斷，AI 無法判斷時才退回關鍵字的結果。
+ * 量測依據見 TRD §6「禁問改寫題目的攔截率」。
+ */
+async function acceptQuestionSet(
+  deps: RouterDeps,
+  input: GenerationInput,
+  output: QuestionOutput,
+  allocation: Parameters<typeof validateQuestionSet>[1],
+): Promise<boolean> {
+  const verdict = validateQuestionSet(output, allocation, input.rules.bannedTopics);
+  const issues = verdict.ok ? [] : verdict.issues;
+  if (issues.some((i) => i.kind !== 'forbidden')) return false;
+  const keywordHit = issues.length > 0;
+  if (!input.modelCheck) return !keywordHit;
+  const ai = await classifyQuestions(
+    deps,
+    input,
+    output.questions.map((q) => q.content),
+  );
+  return ai === 'unavailable' ? !keywordHit : ai === 'clean';
 }
 
 /**
@@ -112,19 +139,7 @@ export async function generateQuestionSet(
     system: prompt.system,
     user: prompt.user,
     schema: QuestionOutput,
-    accept: async (output) => {
-      if (!validateQuestionSet(output, prompt.allocation, input.rules.bannedTopics).ok) {
-        return false;
-      }
-      return !(
-        input.modelCheck &&
-        (await classifierFlags(
-          deps,
-          input,
-          output.questions.map((q) => q.content),
-        ))
-      );
-    },
+    accept: (output) => acceptQuestionSet(deps, input, output, prompt.allocation),
   });
 
   const promptText = `${prompt.system}\n\n${prompt.user}`;

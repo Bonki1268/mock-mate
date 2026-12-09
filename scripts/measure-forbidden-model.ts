@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { loadRouterDeps } from '@/server/ai/deps';
-import { classifierFlags, type GenerationInput } from '@/server/ai/generate';
+import { classifyQuestions, type GenerationInput } from '@/server/ai/generate';
 import { getDb } from '@/server/db';
 import { DEFAULT_BANNED_TOPICS, DEFAULT_TONE } from '@/shared/ai/default-rules';
 import { matchesForbidden } from '@/shared/ai/forbidden';
@@ -42,7 +42,7 @@ async function main() {
   const startedAt = new Date();
   const judge = async (question: string) => ({
     keyword: matchesForbidden(question, DEFAULT_BANNED_TOPICS) !== null,
-    model: await classifierFlags(deps, input, [question]),
+    model: (await classifyQuestions(deps, input, [question])) === 'forbidden',
   });
   const holdout = load(Rewrites, 'forbidden-holdout.json');
   const legit = load(Legit, 'legit-questions.json');
