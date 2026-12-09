@@ -15,7 +15,7 @@ export const SWEEP_INTERVIEWS_QUEUE = 'sweep-interviews';
 
 export type GenerateInterviewJob = { interviewId: string };
 
-/** 出題最久約 4 分鐘（兩次呼叫加分類）；只重試一次，仍失敗就交給掃描工作標為系統故障。 */
+/** 只重試一次；仍失敗的話，面試停在 generating，由掃描工作在逾時後標為系統故障。 */
 export const GENERATE_INTERVIEW_QUEUE_OPTIONS = {
   retryLimit: 1,
   retryDelay: 5,

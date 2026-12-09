@@ -33,7 +33,6 @@ async function withInterview<T>(
   });
 }
 
-/** 目前題目 = 第一個還沒送出的題目。 */
 function findCurrent(tx: Tx, interviewId: string) {
   return tx.interviewQuestion.findFirst({
     where: { interviewId, OR: [{ answer: null }, { answer: { submittedAt: null } }] },
@@ -180,7 +179,6 @@ async function syncOpenInterviews(studentId: string, now: Date) {
   for (const { id } of open) await withInterview(studentId, id, now, async () => undefined);
 }
 
-/** 尚未完成的那一場（出題中或作答中），沒有就是 null。 */
 export async function findUnfinishedInterview(studentId: string, now = new Date()) {
   await syncOpenInterviews(studentId, now);
   const row = await getDb().interview.findFirst({
@@ -191,7 +189,6 @@ export async function findUnfinishedInterview(studentId: string, now = new Date(
   return { id: row.id, status: row.status, positionName: row.positionVersion.name };
 }
 
-/** 我的紀錄。 */
 export async function listInterviews(studentId: string, now = new Date()) {
   await syncOpenInterviews(studentId, now);
   const rows = await getDb().interview.findMany({

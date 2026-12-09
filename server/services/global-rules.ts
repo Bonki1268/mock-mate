@@ -29,7 +29,6 @@ export type RuleVersionView = {
 
 type Row = Prisma.GlobalRuleVersionGetPayload<object>;
 
-/** 版本列裡的規則內容；jsonb 欄位在這裡解析成型別。 */
 export function rulesContent(row: Row) {
   return { tone: row.tone, bannedTopics: StoredTopics.parse(row.bannedTopics) };
 }

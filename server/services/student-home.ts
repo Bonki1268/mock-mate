@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import type { Prisma } from '@/server/generated/prisma/client';
 import { getDb } from '@/server/db';
 import { monthlySpend } from '@/server/ai/budget';
 import { studentPositionScope } from '@/server/repos/scope';
@@ -6,25 +8,29 @@ import { getSetting } from '@/server/settings/service';
 import type { PositionCard } from '@/shared/interviews/view';
 import { hasLocalStep } from '@/shared/schemas/ai';
 
+const withCard = { category: true, currentVersion: true } as const;
+
+function toCard(p: Prisma.PositionGetPayload<{ include: typeof withCard }>): PositionCard[] {
+  return p.currentVersion
+    ? [
+        {
+          id: p.id,
+          name: p.currentVersion.name,
+          categoryName: p.category.name,
+          description: p.currentVersion.description,
+          questionCount: p.currentVersion.questionCount,
+        },
+      ]
+    : [];
+}
+
 async function visiblePositions(departmentId: string | null): Promise<PositionCard[]> {
   const rows = await getDb().position.findMany({
     where: studentPositionScope(departmentId),
-    include: { category: true, currentVersion: true },
+    include: withCard,
   });
   return rows
-    .flatMap((p) =>
-      p.currentVersion
-        ? [
-            {
-              id: p.id,
-              name: p.currentVersion.name,
-              categoryName: p.category.name,
-              description: p.currentVersion.description,
-              questionCount: p.currentVersion.questionCount,
-            },
-          ]
-        : [],
-    )
+    .flatMap(toCard)
     .sort(
       (a, b) =>
         a.categoryName.localeCompare(b.categoryName, 'zh-TW') ||
@@ -37,7 +43,12 @@ export async function getPositionCard(
   departmentId: string,
   positionId: string,
 ): Promise<PositionCard | null> {
-  return (await visiblePositions(departmentId)).find((p) => p.id === positionId) ?? null;
+  if (!z.uuid().safeParse(positionId).success) return null;
+  const row = await getDb().position.findFirst({
+    where: { id: positionId, ...studentPositionScope(departmentId) },
+    include: withCard,
+  });
+  return row ? (toCard(row)[0] ?? null) : null;
 }
 
 /** 首頁（JOB-04、INT-11、INT-12）：可選職位、剩餘次數、預算是否暫停，以及尚未完成的那一場。 */
