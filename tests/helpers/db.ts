@@ -2,11 +2,24 @@ import { randomUUID } from 'node:crypto';
 import { getDb } from '@/server/db';
 import { hashToken, SESSION_COOKIE } from '@/server/auth/actor';
 import type { Role } from '@/server/generated/prisma/client';
+import { BUILTIN_PII_RULES } from '@/shared/pii/mask';
 
 export async function resetDb() {
   await getDb().$executeRawUnsafe(
     `TRUNCATE settings, setting_versions, audit_logs, sessions, users, departments, cohorts, position_categories, question_types, positions, position_versions, position_departments, global_rule_versions, fallback_questions, ai_call_logs, scoring_schemes RESTART IDENTITY CASCADE`,
   );
+  await resetPiiRules();
+}
+
+/** 個資規則表由 migration 寫入內建規則，不能清空；只刪掉自訂的，並把內建的還原成出廠內容。 */
+export async function resetPiiRules() {
+  const db = getDb();
+  await db.piiRule.deleteMany();
+  for (const [i, rule] of BUILTIN_PII_RULES.entries()) {
+    await db.piiRule.create({
+      data: { ...rule, isBuiltin: true, createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, i)) },
+    });
+  }
 }
 
 export async function seedDepartment(name: string) {
