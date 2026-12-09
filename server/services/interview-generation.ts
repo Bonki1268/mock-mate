@@ -12,22 +12,22 @@ export type GenerationResult = 'in_progress' | 'system_failed' | 'skipped';
 
 /**
  * INT-09：出題失敗的場次退回佔用的次數，並通知每一位啟用中的超級管理員。
- * 只有真的把狀態從 generating 改掉的那一方才寄信，所以出題工作與掃描工作搶著處理也只會寄一次。
+ * 信件工作和狀態變更在同一個交易裡寫入，不會只改狀態卻漏寄；只有真的把狀態從 generating 改掉的那一方才寄信，
+ * 所以出題工作與掃描工作搶著處理也只會寄一次。
  */
 export async function failGeneration(interviewId: string): Promise<boolean> {
-  const db = getDb();
-  const won = await db.$transaction((tx) =>
-    transitionInterview(tx, interviewId, 'generating', 'system_failed', {
+  return getDb().$transaction(async (tx) => {
+    const won = await transitionInterview(tx, interviewId, 'generating', 'system_failed', {
       countsTowardLimit: false,
-    }),
-  );
-  if (!won) return false;
-  const admins = await db.user.findMany({
-    where: { role: 'super_admin', status: 'active', emailVerifiedAt: { not: null } },
-    select: { id: true },
+    });
+    if (!won) return false;
+    const admins = await tx.user.findMany({
+      where: { role: 'super_admin', status: 'active', emailVerifiedAt: { not: null } },
+      select: { id: true },
+    });
+    for (const a of admins) await enqueueEmail({ kind: 'generation_failed', userId: a.id }, tx);
+    return true;
   });
-  await Promise.all(admins.map((a) => enqueueEmail({ kind: 'generation_failed', userId: a.id })));
-  return true;
 }
 
 /**

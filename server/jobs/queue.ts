@@ -1,4 +1,5 @@
-import { PgBoss } from 'pg-boss';
+import { PgBoss, type SendOptions } from 'pg-boss';
+import type { Prisma } from '@/server/generated/prisma/client';
 import { getEnv } from '@/server/env';
 import { logger } from '@/server/logger';
 import { SEND_EMAIL_QUEUE, type SendEmailJob } from '@/server/jobs/send-email';
@@ -44,8 +45,19 @@ function getBoss(): Promise<PgBoss> {
   return bossPromise;
 }
 
-export async function enqueueEmail(job: SendEmailJob): Promise<void> {
-  await (await getBoss()).send(SEND_EMAIL_QUEUE, job);
+/** 讓 pg-boss 在呼叫端的資料庫交易裡寫入工作：交易回滾，工作也不存在。 */
+function inTransaction(tx: Prisma.TransactionClient): NonNullable<SendOptions['db']> {
+  return {
+    executeSql: async (text, values = []) => ({ rows: await tx.$queryRawUnsafe(text, ...values) }),
+  };
+}
+
+/** 傳入 tx 時，工作與呼叫端的變更同生同死，不會出現狀態已改卻沒寄信的情況。 */
+export async function enqueueEmail(
+  job: SendEmailJob,
+  tx?: Prisma.TransactionClient,
+): Promise<void> {
+  await (await getBoss()).send(SEND_EMAIL_QUEUE, job, tx ? { db: inTransaction(tx) } : {});
 }
 
 /** 同一場面試同時間只排一個出題工作，重複送出也只會處理一次。 */
