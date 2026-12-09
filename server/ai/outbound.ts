@@ -69,12 +69,15 @@ function parseV6(text: string): number[] | undefined {
   return words.flatMap((w) => [w >> 8, w & 255]);
 }
 
-function classifyV4([a, b]: number[]): AddressClass {
+function classifyV4([a, b, c, d]: number[]): AddressClass {
+  if (a === 100 && b === 100 && c === 100 && d === 200) return 'always'; // 阿里雲 metadata
   if (a === 0 || (a === 169 && b === 254) || a! >= 224) return 'always';
   if (a === 127 || a === 10 || (a === 172 && b! >= 16 && b! <= 31)) return 'private';
   if ((a === 192 && b === 168) || (a === 100 && b! >= 64 && b! <= 127)) return 'private';
   return 'public';
 }
+
+const AWS_IMDS_V6 = [0xfd, 0x00, 0x0e, 0xc2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x02, 0x54];
 
 function classifyV6(bytes: number[]): AddressClass {
   const zeroUntil = (n: number) => bytes.slice(0, n).every((b) => b === 0);
@@ -82,6 +85,7 @@ function classifyV6(bytes: number[]): AddressClass {
   if (zeroUntil(15) && bytes[15] === 1) return 'private';
   if (bytes[0] === 0xff) return 'always';
   if (bytes[0] === 0xfe && (bytes[1]! & 0xc0) === 0x80) return 'always';
+  if (AWS_IMDS_V6.every((b, i) => bytes[i] === b)) return 'always';
   if ((bytes[0]! & 0xfe) === 0xfc) return 'private';
   const embedded = (from: number) => classifyV4(bytes.slice(from, from + 4));
   if (zeroUntil(10) && bytes[10] === 0xff && bytes[11] === 0xff) return embedded(12);

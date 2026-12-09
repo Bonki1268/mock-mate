@@ -12,6 +12,11 @@ import {
 describe('addressClass', () => {
   it.each([
     ['169.254.169.254', 'always'],
+    ['100.100.100.200', 'always'],
+    ['fd00:ec2::254', 'always'],
+    ['::ffff:100.100.100.200', 'always'],
+    ['100.100.100.201', 'private'],
+    ['fd00:ec2::255', 'private'],
     ['169.254.0.1', 'always'],
     ['0.0.0.0', 'always'],
     ['0.1.2.3', 'always'],
@@ -70,6 +75,8 @@ describe('addressAllowed', () => {
     expect(addressAllowed('10.0.0.5', true)).toBe(true);
     expect(addressAllowed('127.0.0.1', true)).toBe(true);
     expect(addressAllowed('169.254.169.254', true)).toBe(false);
+    expect(addressAllowed('100.100.100.200', true)).toBe(false);
+    expect(addressAllowed('fd00:ec2::254', true)).toBe(false);
     expect(addressAllowed('fe80::1', true)).toBe(false);
   });
 });
