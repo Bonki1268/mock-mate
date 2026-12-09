@@ -17,7 +17,8 @@ export const SCORE_INTERVIEW_QUEUE = 'score-interview';
 export const SWEEP_INTERVIEWS_QUEUE = 'sweep-interviews';
 
 export type GenerateInterviewJob = { interviewId: string };
-export type ScoreInterviewJob = { interviewId: string };
+/** round 是進入 scoring 時的輪次；面試之後重新評分，輪次不符的舊工作就不再算數。 */
+export type ScoreInterviewJob = { interviewId: string; round: number };
 
 /** 只重試一次；仍失敗的話，面試停在 generating，由掃描工作在逾時後標為系統故障。 */
 export const GENERATE_INTERVIEW_QUEUE_OPTIONS = {

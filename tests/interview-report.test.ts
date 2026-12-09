@@ -9,7 +9,7 @@ import { failScoring, scoreForInterview } from '@/server/services/interview-scor
 import { routerDeps } from './helpers/ai';
 import { jsonRequest } from './helpers/app';
 import { requestAs, resetDb, seedDepartment, seedUser } from './helpers/db';
-import { finishInterview, scorer } from './helpers/scoring';
+import { finishInterview, jobOf, scorer } from './helpers/scoring';
 
 afterAll(stopQueue);
 beforeAll(async () => {
@@ -26,7 +26,10 @@ const rate = (cookie: string, id: string, body: unknown) =>
 
 async function scored(answers = ['我做過訂單系統，電話 0912-345-678']) {
   const made = await finishInterview(answers);
-  await scoreForInterview(made.id, routerDeps({ anthropic: scorer((i) => [90, 70][i]!) }));
+  await scoreForInterview(
+    await jobOf(made.id),
+    routerDeps({ anthropic: scorer((i) => [90, 70][i]!) }),
+  );
   return made;
 }
 
@@ -74,7 +77,7 @@ describe('學生的報告', () => {
       positionName: '後端工程師',
       status: 'scoring',
     });
-    await failScoring(id);
+    await failScoring(await jobOf(id));
     expect(await (await reportRoute(get(cookie), params(id))).json()).toEqual({
       id,
       positionName: '後端工程師',
@@ -153,7 +156,7 @@ describe('管理員的面試紀錄', () => {
     const dept = await seedDepartment('資工系');
     const root = await seedUser({ role: 'super_admin' });
     const done = await finishInterview(['答'], { departmentId: dept.id });
-    await scoreForInterview(done.id, routerDeps({ anthropic: scorer(80) }));
+    await scoreForInterview(await jobOf(done.id), routerDeps({ anthropic: scorer(80) }));
     const pending = await finishInterview(['答'], { departmentId: dept.id });
     const cookie = await cookieFor(root.id);
     const call = async (qs: string) =>

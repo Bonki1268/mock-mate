@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { getDb } from '@/server/db';
+import type { ScoreInterviewJob } from '@/server/jobs/queue';
 import { FakeProvider } from '@/server/ai/fake-provider';
 import { readScoringExpectation } from '@/server/ai/scoring-prompt';
 import { getInterview, submitAnswer } from '@/server/services/interviews';
@@ -34,3 +36,12 @@ export const scorer = (score: number | ((i: number) => number) = 80) =>
   });
 export const broken = () =>
   new FakeProvider(() => ({ dimensions: [], questions: [], summary: '', unexpected: true }));
+
+/** 這場面試目前這一輪的評分工作內容。 */
+export async function jobOf(interviewId: string): Promise<ScoreInterviewJob> {
+  const { scoringRound } = await getDb().interview.findUniqueOrThrow({
+    where: { id: interviewId },
+    select: { scoringRound: true },
+  });
+  return { interviewId, round: scoringRound };
+}

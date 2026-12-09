@@ -187,6 +187,7 @@ erDiagram
 | model\_name | text | 出題使用的模型 |
 | scoring\_prompt\_text | text，可空 | 評分提示詞全文（INT-06） |
 | scoring\_model\_name | text，可空 | 評分使用的模型 |
+| scoring\_round | int | 預設 0；每次進入 scoring 加一。評分工作帶著當時的輪次，寫入分數與標為評分失敗都要求輪次相符，所以前一輪遺留的工作不會影響重新評分的面試 |
 | started\_at | timestamptz | 開始時間 |
 | generation\_started\_at | timestamptz，可空 | 出題工作開始處理的時間；還在佇列排隊時為空。掃描工作的出題逾時從這裡起算 |
 | finished\_at | timestamptz，可空 | 完成時間；為空表示未完整完成（INT-09） |

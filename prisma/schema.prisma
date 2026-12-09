@@ -308,6 +308,7 @@ model Interview {
   modelName            String?             @map("model_name")
   scoringPromptText    String?             @map("scoring_prompt_text")
   scoringModelName     String?             @map("scoring_model_name")
+  scoringRound         Int                 @default(0) @map("scoring_round")
   startedAt            DateTime            @default(now()) @map("started_at") @db.Timestamptz
   generationStartedAt  DateTime?           @map("generation_started_at") @db.Timestamptz
   finishedAt           DateTime?           @map("finished_at") @db.Timestamptz

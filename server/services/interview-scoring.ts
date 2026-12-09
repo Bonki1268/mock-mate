@@ -5,7 +5,7 @@ import { loadRouterDeps } from '@/server/ai/deps';
 import { scoreAnswers } from '@/server/ai/score';
 import type { RouterDeps } from '@/server/ai/router';
 import type { Actor } from '@/server/auth/actor';
-import { enqueueEmail, getBoss } from '@/server/jobs/queue';
+import { enqueueEmail, getBoss, type ScoreInterviewJob } from '@/server/jobs/queue';
 import { interviewScope } from '@/server/repos/scope';
 import { requireUuid } from '@/server/services/ids';
 import { lockInterview, transitionInterview } from '@/server/services/interview-state';
@@ -21,12 +21,15 @@ export type ScoringAttempt = 'scored' | 'failed' | 'skipped';
 
 /**
  * SCO-09：評分失敗的面試通知每一位啟用中的超級管理員。
- * 只有真的把狀態從 scoring 改掉的那一方才寄信，所以評分工作與掃描工作搶著處理也只會寄一次。
+ * 只有真的把狀態從 scoring 改掉的那一方才寄信，所以評分工作與掃描工作搶著處理也只會寄一次；
+ * 輪次不符的舊工作改不到已經重新評分的面試。
  */
-export async function failScoring(interviewId: string): Promise<boolean> {
+export async function failScoring({ interviewId, round }: ScoreInterviewJob): Promise<boolean> {
   await getBoss();
   return getDb().$transaction(async (tx) => {
-    const won = await transitionInterview(tx, interviewId, 'scoring', 'score_failed');
+    const won = await transitionInterview(tx, interviewId, 'scoring', 'score_failed', undefined, {
+      scoringRound: round,
+    });
     if (!won) return false;
     const admins = await tx.user.findMany({
       where: { role: 'super_admin', status: 'active', emailVerifiedAt: { not: null } },
@@ -38,12 +41,12 @@ export async function failScoring(interviewId: string): Promise<boolean> {
 }
 
 /**
- * 評分背景工作的一次嘗試：面試不在 scoring 就什麼都不做，所以重複送達、重試或和掃描工作撞在一起都安全。
+ * 評分背景工作的一次嘗試：面試不在 scoring、或已經重新評分（輪次不符）就什麼都不做，所以重複送達、重試或和掃描工作撞在一起都安全。
  * 先遮蔽個資（INT-04），只把遮蔽後的回答交給模型；成功時分數、每題回饋、總評、總分、提示詞與模型
  * 與狀態變更在同一個交易內寫入。
  */
 export async function scoreForInterview(
-  interviewId: string,
+  { interviewId, round }: ScoreInterviewJob,
   deps?: RouterDeps,
 ): Promise<ScoringAttempt> {
   const db = getDb();
@@ -55,7 +58,7 @@ export async function scoreForInterview(
       questions: { orderBy: { seq: 'asc' }, include: { answer: true } },
     },
   });
-  if (interview?.status !== 'scoring') return 'skipped';
+  if (interview?.status !== 'scoring' || interview.scoringRound !== round) return 'skipped';
 
   const rules = await activeMaskRules(db);
   const answers = [];
@@ -89,12 +92,19 @@ export async function scoreForInterview(
   );
 
   return db.$transaction(async (tx) => {
-    const won = await transitionInterview(tx, interviewId, 'scoring', 'scored', {
-      totalScore,
-      feedbackSummary: result.summary,
-      scoringPromptText: outcome.promptText,
-      scoringModelName: outcome.modelName,
-    });
+    const won = await transitionInterview(
+      tx,
+      interviewId,
+      'scoring',
+      'scored',
+      {
+        totalScore,
+        feedbackSummary: result.summary,
+        scoringPromptText: outcome.promptText,
+        scoringModelName: outcome.modelName,
+      },
+      { scoringRound: round },
+    );
     if (!won) return 'skipped';
     await tx.interviewScore.deleteMany({ where: { interviewId } });
     await tx.interviewScore.createMany({

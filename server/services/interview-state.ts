@@ -7,6 +7,7 @@ type Tx = Prisma.TransactionClient;
 /**
  * 面試狀態唯一的寫入口：只在目前狀態仍是 from 時才更新。回傳 false 代表有人先改了，
  * 呼叫端要重新讀取。不在 TRANSITIONS 表上的轉換是程式錯誤，直接丟出例外。
+ * guard 是額外的條件（評分用它要求輪次相符）。
  * 所有通往評分中的路徑（送出最後一題、逾時自動送出、重新評分）都經過這裡，所以評分工作也在這裡排入，
  * 與狀態變更在同一個交易內；呼叫端要先 await getBoss()。
  */
@@ -15,15 +16,22 @@ export async function transitionInterview(
   id: string,
   from: InterviewStatus,
   to: InterviewStatus,
-  data: Omit<Prisma.InterviewUpdateManyMutationInput, 'status'> = {},
+  data: Omit<Prisma.InterviewUpdateManyMutationInput, 'status' | 'scoringRound'> = {},
+  guard: Prisma.InterviewWhereInput = {},
 ): Promise<boolean> {
   if (!canTransition(from, to)) throw new Error(`面試狀態不能從 ${from} 轉成 ${to}`);
   const { count } = await tx.interview.updateMany({
-    where: { id, status: from },
-    data: { ...data, status: to },
+    where: { ...guard, id, status: from },
+    data: { ...data, status: to, ...(to === 'scoring' && { scoringRound: { increment: 1 } }) },
   });
   if (count !== 1) return false;
-  if (to === 'scoring') await enqueueScoring({ interviewId: id }, tx);
+  if (to === 'scoring') {
+    const { scoringRound } = await tx.interview.findUniqueOrThrow({
+      where: { id },
+      select: { scoringRound: true },
+    });
+    await enqueueScoring({ interviewId: id, round: scoringRound }, tx);
+  }
   return true;
 }
 

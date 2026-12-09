@@ -43,7 +43,10 @@ export async function sweepInterviews(now = new Date()) {
       },
       select: { id: true },
     }),
-    db.interview.findMany({ where: { status: 'scoring' }, select: { id: true } }),
+    db.interview.findMany({
+      where: { status: 'scoring' },
+      select: { id: true, scoringRound: true },
+    }),
     db.interview.findMany({
       where: {
         status: 'in_progress',
@@ -68,8 +71,10 @@ export async function sweepInterviews(now = new Date()) {
   for (const { id } of stuck) {
     await failGeneration(id).catch((err) => logger.error({ err, id }, '標記出題失敗時出錯'));
   }
-  for (const { id } of scoringStuck) {
-    await failScoring(id).catch((err) => logger.error({ err, id }, '標記評分失敗時出錯'));
+  for (const { id, scoringRound } of scoringStuck) {
+    await failScoring({ interviewId: id, round: scoringRound }).catch((err) =>
+      logger.error({ err, id }, '標記評分失敗時出錯'),
+    );
   }
   if (overdue.length > 0) await getBoss();
   for (const { id } of overdue) {

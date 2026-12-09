@@ -46,6 +46,17 @@ describe('面試狀態表', () => {
     expect(row.countsTowardLimit).toBe(a);
   });
 
+  it('帶了 guard 的轉換在條件不符時回傳 false，不改資料', async () => {
+    const student = await seedUser({ role: 'student' });
+    const { id } = await createFullInterview(student.id, 'scoring', 1);
+    const db = getDb();
+    const miss = await db.$transaction((tx) =>
+      transitionInterview(tx, id, 'scoring', 'scored', {}, { scoringRound: 99 }),
+    );
+    expect(miss).toBe(false);
+    expect((await db.interview.findUniqueOrThrow({ where: { id } })).status).toBe('scoring');
+  });
+
   it('表外的轉換是程式錯誤，不碰資料庫', async () => {
     const student = await seedUser({ role: 'student' });
     const { id } = await createFullInterview(student.id, 'generating', 0);
