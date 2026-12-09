@@ -2,7 +2,7 @@ import { getDb } from '@/server/db';
 import { loadRouterDeps } from '@/server/ai/deps';
 import { generateQuestionSet } from '@/server/ai/generate';
 import type { RouterDeps } from '@/server/ai/router';
-import { enqueueEmail } from '@/server/jobs/queue';
+import { enqueueEmail, getBoss } from '@/server/jobs/queue';
 import { rulesContent } from '@/server/services/global-rules';
 import { transitionInterview } from '@/server/services/interview-state';
 import { getSetting } from '@/server/settings/service';
@@ -15,6 +15,8 @@ export type GenerationResult = 'in_progress' | 'system_failed' | 'skipped';
  * 只有真的把狀態從 generating 改掉的那一方才寄信，所以出題工作與掃描工作搶著處理也只會寄一次。
  */
 export async function failGeneration(interviewId: string): Promise<boolean> {
+  // 第一次啟動佇列要建立連線與佇列，不能佔用交易的逾時與面試列的鎖。
+  await getBoss();
   return getDb().$transaction(async (tx) => {
     const won = await transitionInterview(tx, interviewId, 'generating', 'system_failed', {
       countsTowardLimit: false,
@@ -43,10 +45,12 @@ export async function generateForInterview(
     include: { positionVersion: { include: { position: true } }, globalRuleVersion: true },
   });
   if (interview?.status !== 'generating') return 'skipped';
-  await db.interview.updateMany({
+  const stamped = await db.interview.updateMany({
     where: { id: interviewId, status: 'generating' },
     data: { generationStartedAt: new Date() },
   });
+  // 讀取之後才被掃描工作判定失敗，就不再花錢出題。
+  if (stamped.count === 0) return 'skipped';
 
   const version = interview.positionVersion;
   const outcome = await generateQuestionSet(deps ?? (await loadRouterDeps({ interviewId })), {

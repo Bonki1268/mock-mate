@@ -26,7 +26,7 @@ export const GENERATE_INTERVIEW_QUEUE_OPTIONS = {
 let bossPromise: Promise<PgBoss> | undefined;
 
 /** web 程序只負責把工作放進佇列，不處理也不排程；工作由 worker 程序處理。 */
-function getBoss(): Promise<PgBoss> {
+export function getBoss(): Promise<PgBoss> {
   bossPromise ??= (async () => {
     const boss = new PgBoss({
       connectionString: getEnv().DATABASE_URL,
