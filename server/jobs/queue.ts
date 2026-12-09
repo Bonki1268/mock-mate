@@ -42,6 +42,12 @@ export const SCORE_INTERVIEW_QUEUE_OPTIONS = {
   expireInSeconds: AI_JOB_EXPIRE_SECONDS,
 } as const;
 
+const QUEUES = [
+  [SEND_EMAIL_QUEUE, SEND_EMAIL_QUEUE_OPTIONS],
+  [GENERATE_INTERVIEW_QUEUE, GENERATE_INTERVIEW_QUEUE_OPTIONS],
+  [SCORE_INTERVIEW_QUEUE, SCORE_INTERVIEW_QUEUE_OPTIONS],
+] as const;
+
 let bossPromise: Promise<PgBoss> | undefined;
 
 /** web 程序只負責把工作放進佇列，不處理也不排程；工作由 worker 程序處理。 */
@@ -54,9 +60,11 @@ export function getBoss(): Promise<PgBoss> {
     });
     boss.on('error', (err) => logger.error({ err }, 'pg-boss error'));
     await boss.start();
-    await boss.createQueue(SEND_EMAIL_QUEUE, SEND_EMAIL_QUEUE_OPTIONS);
-    await boss.createQueue(GENERATE_INTERVIEW_QUEUE, GENERATE_INTERVIEW_QUEUE_OPTIONS);
-    await boss.createQueue(SCORE_INTERVIEW_QUEUE, SCORE_INTERVIEW_QUEUE_OPTIONS);
+    // createQueue 不會改已存在的佇列，所以再套用一次目前的設定；改了選項的新版上線後才會生效。
+    for (const [name, options] of QUEUES) {
+      await boss.createQueue(name, options);
+      await boss.updateQueue(name, options);
+    }
     return boss;
   })().catch((err) => {
     bossPromise = undefined;
