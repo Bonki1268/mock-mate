@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { getDb } from '@/server/db';
 import { startInterview } from '@/server/services/interview-start';
+import { getHomeData } from '@/server/services/student-home';
 import { updateSettings, type SettingsPatch } from '@/server/settings/service';
 import type { UserId } from '@/shared/ids';
 import { aiConfig } from './helpers/ai';
@@ -134,6 +135,36 @@ describe('預算', () => {
       update: { value: aiConfig('local-then-cloud') },
     });
     expect((await startInterview(student.id, position.positionId)).kind).toBe('started');
+  });
+
+  it('只有出題路由有本地步驟、評分路由只有雲端時，超過預算就暫停（PRD §8）', async () => {
+    const { student, position, dept } = await setup();
+    await configure({ monthly_budget: 1 });
+    const other = await seedUser({ role: 'student' });
+    await createFullInterview(other.id, 'generating', 1);
+    const mixed = aiConfig('local-then-cloud');
+    mixed.routes.scoring = aiConfig('cloud').routes.scoring;
+    await getDb().setting.upsert({
+      where: { key: 'ai_config' },
+      create: { key: 'ai_config', value: mixed },
+      update: { value: mixed },
+    });
+    expect((await startInterview(student.id, position.positionId)).kind).toBe('budget_paused');
+    expect((await getHomeData(student.id, dept.id)).budgetPaused).toBe(true);
+  });
+
+  it('出題與評分路由都有本地步驟時，首頁不顯示暫停', async () => {
+    const { student, dept } = await setup();
+    await configure({ monthly_budget: 1 });
+    const other = await seedUser({ role: 'student' });
+    await createFullInterview(other.id, 'generating', 1);
+    const local = aiConfig('local-then-cloud');
+    await getDb().setting.upsert({
+      where: { key: 'ai_config' },
+      create: { key: 'ai_config', value: local },
+      update: { value: local },
+    });
+    expect((await getHomeData(student.id, dept.id)).budgetPaused).toBe(false);
   });
 
   it('多位學生搶最後的預算，只有放得下的人開得成', async () => {

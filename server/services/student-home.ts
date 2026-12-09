@@ -6,7 +6,7 @@ import { studentPositionScope } from '@/server/repos/scope';
 import { findUnfinishedInterview } from '@/server/services/interviews';
 import { getSetting } from '@/server/settings/service';
 import type { PositionCard } from '@/shared/interviews/view';
-import { hasLocalStep } from '@/shared/schemas/ai';
+import { runsWithoutCloud } from '@/shared/schemas/ai';
 
 const withCard = { category: true, currentVersion: true } as const;
 
@@ -68,7 +68,7 @@ export async function getHomeData(studentId: string, departmentId: string, now =
     limit,
     used,
     remaining: Math.max(0, limit - used),
-    budgetPaused: !hasLocalStep(aiConfig, 'question') && spent >= budget,
+    budgetPaused: !runsWithoutCloud(aiConfig) && spent >= budget,
     unfinished,
   };
 }

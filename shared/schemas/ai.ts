@@ -53,6 +53,11 @@ export function hasLocalStep(config: AiConfig, purpose: AiPurpose): boolean {
   });
 }
 
+/** 超過預算時學生仍可開始面試：出題與評分兩條路由都有本地步驟，整場不需要雲端（PRD §8）。 */
+export function runsWithoutCloud(config: AiConfig): boolean {
+  return hasLocalStep(config, 'question') && hasLocalStep(config, 'scoring');
+}
+
 // 路由是依序嘗試的步驟鏈：先試第 1 步，逾時、錯誤、輸出不合格、本地佇列已滿或輸入過長時改試下一步。
 // 鏈中沒有雲端步驟，代表該用途的資料不會離開學校。
 export const AiRouteStep = z.object({
