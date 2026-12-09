@@ -121,7 +121,21 @@ export async function runRoute<T>(deps: RouterDeps, call: RouteCall<T>): Promise
           timeoutMs,
         );
         const usage = { ...result, cost: callCost(price, result) };
-        const accepted = call.accept ? await call.accept(result.data) : true;
+        let accepted: boolean;
+        try {
+          accepted = call.accept ? await call.accept(result.data) : true;
+        } catch (error) {
+          last = failureOf(error);
+          await writeLog({
+            call,
+            step,
+            status: 'error',
+            latencyMs: Date.now() - startedAt,
+            usage,
+            errorMessage: last.message,
+          });
+          break;
+        }
         await writeLog({
           call,
           step,

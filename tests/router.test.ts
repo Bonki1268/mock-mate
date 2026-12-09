@@ -43,6 +43,22 @@ describe('路由執行器', () => {
     expect(Number(row!.cost)).toBeCloseTo(0.0014, 6);
   });
 
+  it('accept 拋出例外時，成功呼叫的 token 與費用仍然記錄', async () => {
+    const result = await runRoute(
+      routerDeps({ anthropic: good() }),
+      call({
+        accept: async () => {
+          throw new Error('資料庫掛了');
+        },
+      }),
+    );
+    expect(result).toMatchObject({ kind: 'failed', attempts: [{ reason: 'error' }] });
+    const rows = await logs();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ status: 'error', inputTokens: 100, outputTokens: 50 });
+    expect(Number(rows[0]!.cost)).toBeCloseTo(0.0014, 6);
+  });
+
   it('第一步失敗就換下一步，失敗的步驟也有紀錄', async () => {
     const result = await runRoute(
       routerDeps({ ollama: failing('error'), anthropic: good() }, { steps: 'local-then-cloud' }),
