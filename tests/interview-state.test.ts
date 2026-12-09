@@ -18,6 +18,9 @@ describe('面試狀態表', () => {
       'generating>system_failed',
       'in_progress>scoring',
       'in_progress>abandoned',
+      'scoring>scored',
+      'scoring>score_failed',
+      'score_failed>scoring',
     ]);
     for (const from of INTERVIEW_STATUSES) {
       for (const to of INTERVIEW_STATUSES) {

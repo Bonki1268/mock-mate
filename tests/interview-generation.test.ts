@@ -177,7 +177,7 @@ describe('掃描工作', () => {
     });
     await configure({ ai_config: aiConfig('cloud') });
 
-    expect(await sweepInterviews(now)).toEqual({ failed: 1, synced: 0 });
+    expect(await sweepInterviews(now)).toEqual({ failed: 1, scoringFailed: 0, synced: 0 });
     expect(await interview(stuck.id)).toMatchObject({
       status: 'system_failed',
       countsTowardLimit: false,
@@ -214,7 +214,7 @@ describe('掃描工作', () => {
       data: { startedAt: ago(MAX_QUEUE_WAIT_MS + 1000) },
     });
 
-    expect(await sweepInterviews(now)).toEqual({ failed: 2, synced: 0 });
+    expect(await sweepInterviews(now)).toEqual({ failed: 2, scoringFailed: 0, synced: 0 });
     expect((await interview(queued.id)).status).toBe('generating');
     expect((await interview(running.id)).status).toBe('generating');
     expect((await interview(slow.id)).status).toBe('system_failed');

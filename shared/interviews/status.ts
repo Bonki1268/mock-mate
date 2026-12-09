@@ -9,13 +9,13 @@ export const INTERVIEW_STATUSES = [
 ] as const;
 export type InterviewStatus = (typeof INTERVIEW_STATUSES)[number];
 
-/** 面試狀態只能照這張表轉換；評分之後的轉換在第 5 階段補上。 */
+/** 面試狀態只能照這張表轉換；評分失敗的面試只能由管理員重新評分（SCO-09）。 */
 export const TRANSITIONS: Record<InterviewStatus, readonly InterviewStatus[]> = {
   generating: ['in_progress', 'system_failed'],
   in_progress: ['scoring', 'abandoned'],
-  scoring: [],
+  scoring: ['scored', 'score_failed'],
   scored: [],
-  score_failed: [],
+  score_failed: ['scoring'],
   abandoned: [],
   system_failed: [],
 };

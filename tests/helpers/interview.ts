@@ -35,7 +35,16 @@ export async function createFullInterview(
     },
   });
   const scheme = await db.scoringScheme.create({
-    data: { versionNo: (await db.scoringScheme.count()) + 1, createdBy },
+    data: {
+      versionNo: (await db.scoringScheme.count()) + 1,
+      createdBy,
+      dimensions: {
+        create: [
+          { name: '專業能力', description: '專業知識是否正確', weight: 60, sortOrder: 0 },
+          { name: '溝通表達', description: '表達是否清楚', weight: 40, sortOrder: 1 },
+        ],
+      },
+    },
   });
   return db.interview.create({
     data: {

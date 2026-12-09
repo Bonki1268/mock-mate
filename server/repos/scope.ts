@@ -54,3 +54,23 @@ export function studentPositionScope(departmentId: string | null): Prisma.Positi
 export function fallbackEditScope(actor: Actor): Prisma.FallbackQuestionWhereInput {
   return actor.role === 'dept_admin' ? { ownerDepartmentId: actor.departmentId } : {};
 }
+
+/**
+ * 面試紀錄的範圍條件：系所管理員只看得到本系學生的面試；學生帳號已刪除的面試（student_id 為空）
+ * 看封存時記下的系所。他系的面試查不到，呼叫端自然回 404。
+ */
+export function interviewScope(actor: Actor): Prisma.InterviewWhereInput {
+  switch (actor.role) {
+    case 'super_admin':
+      return {};
+    case 'dept_admin':
+      return {
+        OR: [
+          { student: studentScope(actor) },
+          { studentId: null, archivedDepartmentId: actor.departmentId },
+        ],
+      };
+    case 'student':
+      return { studentId: actor.userId };
+  }
+}

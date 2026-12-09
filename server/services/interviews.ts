@@ -1,6 +1,7 @@
 import type { Prisma } from '@/server/generated/prisma/client';
 import { getDb } from '@/server/db';
 import { AppError } from '@/server/errors';
+import { getBoss } from '@/server/jobs/queue';
 import { requireUuid } from '@/server/services/ids';
 import { lockInterview, transitionInterview } from '@/server/services/interview-state';
 import { answerDeadline, syncInterview } from '@/server/services/interview-sync';
@@ -30,6 +31,8 @@ async function withInterview<T>(
   action: (tx: Tx, interview: Interview) => Promise<T>,
 ): Promise<T> {
   requireUuid(id, NOT_FOUND);
+  // 推進狀態或送出最後一題時會在交易內排入評分工作；佇列要先啟動好。
+  await getBoss();
   return getDb().$transaction(async (tx) => {
     if (!(await lockInterview(tx, id, studentId))) throw new AppError('not_found', NOT_FOUND);
     return action(tx, await syncInterview(tx, id, now));

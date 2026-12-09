@@ -28,6 +28,8 @@ export async function handleSendEmail({ kind, userId }: SendEmailJob): Promise<v
     link = appLink('/login');
   } else if (kind === 'generation_failed') {
     link = appLink('/admin');
+  } else if (kind === 'scoring_failed') {
+    link = appLink('/admin/interviews', { status: 'score_failed' });
   } else {
     if (kind === 'verify' && user.emailVerifiedAt) return;
     const type = kind === 'verify' ? 'verify' : 'reset';

@@ -1,4 +1,5 @@
 import type { Prisma } from '@/server/generated/prisma/client';
+import { enqueueScoring } from '@/server/jobs/queue';
 import { canTransition, type InterviewStatus } from '@/shared/interviews/status';
 
 type Tx = Prisma.TransactionClient;
@@ -6,6 +7,8 @@ type Tx = Prisma.TransactionClient;
 /**
  * 面試狀態唯一的寫入口：只在目前狀態仍是 from 時才更新。回傳 false 代表有人先改了，
  * 呼叫端要重新讀取。不在 TRANSITIONS 表上的轉換是程式錯誤，直接丟出例外。
+ * 所有通往評分中的路徑（送出最後一題、逾時自動送出、重新評分）都經過這裡，所以評分工作也在這裡排入，
+ * 與狀態變更在同一個交易內；呼叫端要先 await getBoss()。
  */
 export async function transitionInterview(
   tx: Tx,
@@ -19,7 +22,9 @@ export async function transitionInterview(
     where: { id, status: from },
     data: { ...data, status: to },
   });
-  return count === 1;
+  if (count !== 1) return false;
+  if (to === 'scoring') await enqueueScoring({ interviewId: id }, tx);
+  return true;
 }
 
 /** 鎖住面試列直到交易結束；學生端查詢同時帶上 studentId，不是本人就和不存在一樣。 */
