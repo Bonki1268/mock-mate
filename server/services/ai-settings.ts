@@ -4,6 +4,8 @@ import { AppError } from '@/server/errors';
 import type { Actor } from '@/server/auth/actor';
 import { loadRouterDeps } from '@/server/ai/deps';
 import { composeQuestionPrompt } from '@/server/ai/prompt';
+import { SAMPLE_INTERVIEW } from '@/server/ai/fixtures/sample-interview';
+import { scoreAnswers } from '@/server/ai/score';
 import { SAMPLE_ZH_SECONDS, SAMPLE_ZH_WAV_BASE64 } from '@/server/ai/fixtures/sample-zh';
 import { ProviderError } from '@/server/ai/provider';
 import { runRoute, runSteps } from '@/server/ai/router';
@@ -88,6 +90,7 @@ export async function testAiSettings(
 
   const connected = items.every((i) => i.status === 'passed');
   items.push(await trialGeneration(deps, connected));
+  items.push(await trialScoring(deps, connected));
   if (config.routes.transcribe.steps.length > 0) {
     items.push(await trialTranscription(deps, connected));
   }
@@ -143,6 +146,31 @@ async function trialGeneration(
       ? result.attempts.map((a) => `${a.step.model}：${a.message}`).join('；')
       : '已超過月預算。';
   return { ...base, status: 'failed', message: `試出題失敗。${why}` };
+}
+
+/** 把固定的範例面試交給評分路由；輸出通過驗證（每個維度與每一題恰好一次）就算通過，分數與文字不顯示。 */
+async function trialScoring(
+  deps: Awaited<ReturnType<typeof loadRouterDeps>>,
+  connected: boolean,
+): Promise<TestItem> {
+  const base = { id: 'scoring', label: '試評分' };
+  if (!connected) return { ...base, status: 'skipped', message: '連線沒有通過，先不試評分。' };
+
+  const startedAt = Date.now();
+  const outcome = await scoreAnswers(deps, SAMPLE_INTERVIEW, { logPurpose: 'preview' });
+  if (outcome.kind === 'ok') {
+    const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
+    return {
+      ...base,
+      status: 'passed',
+      message: `用範例面試評了 ${outcome.result.dimensions.length} 個維度與 ${outcome.result.questions.length} 題回饋，格式都正確（${outcome.modelName}，${seconds} 秒）。`,
+    };
+  }
+  const why =
+    outcome.kind === 'failed'
+      ? outcome.attempts.map((a) => `${a.step.model}：${a.message}`).join('；')
+      : '已超過月預算。';
+  return { ...base, status: 'failed', message: `試評分失敗。${why}` };
 }
 
 /** 把內建的短音檔交給語音轉寫路由；轉出非空的文字就算通過，文字內容不顯示（來自對方服務）。 */

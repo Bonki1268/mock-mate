@@ -61,6 +61,7 @@ describe('AI 設定：測試通過才能儲存', () => {
     expect(result.items.map((i) => [i.id, i.status])).toEqual([
       ['connection:anthropic', 'passed'],
       ['trial', 'passed'],
+      ['scoring', 'passed'],
     ]);
     expect(result.testToken).toBeTruthy();
 
@@ -79,8 +80,10 @@ describe('AI 設定：測試通過才能儲存', () => {
     expect(JSON.stringify(row.value)).not.toContain('sk-live');
     const audit = JSON.stringify(await getDb().auditLog.findMany());
     expect(audit).not.toContain('sk-live-1234567890');
-    expect(await getDb().aiCallLog.count({ where: { purpose: 'preview', status: 'ok' } })).toBe(1);
-    expect(await getDb().aiCallLog.count({ where: { purpose: 'question' } })).toBe(0);
+    expect(await getDb().aiCallLog.count({ where: { purpose: 'preview', status: 'ok' } })).toBe(2);
+    expect(
+      await getDb().aiCallLog.count({ where: { purpose: { in: ['question', 'scoring'] } } }),
+    ).toBe(0);
   });
 
   it('金鑰留空代表沿用原金鑰，憑證以實際使用的金鑰計算', async () => {

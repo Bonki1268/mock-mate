@@ -236,6 +236,7 @@ export function AiSettingsForm({
       message: '',
     })),
     { id: 'trial', label: '試出題', status: 'skipped', message: '' },
+    { id: 'scoring', label: '試評分', status: 'skipped', message: '' },
     ...(draft.routes.transcribe.length > 0
       ? [{ id: 'transcribe', label: '試轉寫', status: 'skipped' as const, message: '' }]
       : []),
@@ -569,15 +570,6 @@ export function AiSettingsForm({
           {shownItems.map((item) => (
             <TestRow key={item.id} item={item} state={itemState(item)} />
           ))}
-          <TestRow
-            item={{
-              id: 'scoring',
-              label: '試評分',
-              status: 'skipped',
-              message: '評分功能完成後才會加入。',
-            }}
-            state="later"
-          />
           <TestRow
             item={{
               id: 'injection',

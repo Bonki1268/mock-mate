@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PUT as saveAi } from '@/app/api/admin/settings/ai/route';
 import { POST as testAi } from '@/app/api/admin/settings/test-ai/route';
+import { e2eFakeResponder } from '@/server/ai/e2e-fake';
 import { FakeProvider } from '@/server/ai/fake-provider';
 import { getDb } from '@/server/db';
 import { resetRateLimits } from '@/server/http/rate-limit';
@@ -20,14 +21,20 @@ vi.mock('@/server/ai/factory', async (importOriginal) => {
     createProvider: (input: Parameters<typeof real.createProvider>[0]) =>
       input.connection.kind === 'anthropic'
         ? new FakeProvider(
-            () => ({
-              questions: [
-                { typeKey: 't1', content: '請說明一個實際的工作經驗，包含你的角色與做法。' },
-                { typeKey: 't1', content: '請說明另一個實際的工作經驗，包含遇到的困難與結果。' },
-                { typeKey: 't2', content: '請說明你如何設計一個可以長期維護的系統。' },
-                { typeKey: 't2', content: '請說明你如何排查線上服務突然變慢的問題。' },
-              ],
-            }),
+            (req) =>
+              req.purpose === 'scoring'
+                ? e2eFakeResponder(req)
+                : {
+                    questions: [
+                      { typeKey: 't1', content: '請說明一個實際的工作經驗，包含你的角色與做法。' },
+                      {
+                        typeKey: 't1',
+                        content: '請說明另一個實際的工作經驗，包含遇到的困難與結果。',
+                      },
+                      { typeKey: 't2', content: '請說明你如何設計一個可以長期維護的系統。' },
+                      { typeKey: 't2', content: '請說明你如何排查線上服務突然變慢的問題。' },
+                    ],
+                  },
             { ok: true, message: '假' },
           )
         : real.createProvider(input),
@@ -104,10 +111,11 @@ describe('AI 設定測試：語音轉寫', () => {
       ['connection:anthropic', 'passed'],
       ['connection:ollama', 'passed'],
       ['trial', 'passed'],
+      ['scoring', 'passed'],
       ['transcribe', 'passed'],
     ]);
-    expect(result.items[3]).toMatchObject({ label: '試轉寫' });
-    expect(result.items[3]!.message).not.toContain('你好');
+    expect(result.items[4]).toMatchObject({ label: '試轉寫' });
+    expect(result.items[4]!.message).not.toContain('你好');
     expect(result.passed).toBe(true);
     expect(hits.a.map((h) => h.url)).toEqual(['/v1/models', '/v1/audio/transcriptions']);
     const log = await getDb().aiCallLog.findFirstOrThrow({ where: { purpose: 'transcribe' } });
@@ -126,7 +134,7 @@ describe('AI 設定測試：語音轉寫', () => {
   it('沒有轉寫步驟時沒有「試轉寫」', async () => {
     const cookie = await superCookie();
     const result = await test(cookie, config(urlA, []), { anthropic: 'k' });
-    expect(result.items.map((i) => i.id)).toEqual(['connection:anthropic', 'trial']);
+    expect(result.items.map((i) => i.id)).toEqual(['connection:anthropic', 'trial', 'scoring']);
   });
 
   it('連線沒有通過時略過試轉寫', async () => {
