@@ -42,7 +42,7 @@ export async function isOverBudget(
 ): Promise<boolean> {
   const [spent, budget] = await Promise.all([
     monthlySpend(db, now, excludeInterviewId),
-    getSetting('monthly_budget'),
+    getSetting('monthly_budget', db),
   ]);
   return spent >= budget;
 }

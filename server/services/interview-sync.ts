@@ -21,8 +21,8 @@ export async function syncInterview(tx: Tx, id: string, now: Date) {
   if (locked.status !== 'in_progress') return locked;
 
   const [limitSeconds, resumeHours] = await Promise.all([
-    getSetting('answer_time_limit_seconds'),
-    getSetting('interview_resume_hours'),
+    getSetting('answer_time_limit_seconds', tx),
+    getSetting('interview_resume_hours', tx),
   ]);
   const questions = await tx.interviewQuestion.findMany({
     where: { interviewId: id },

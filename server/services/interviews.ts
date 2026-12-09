@@ -62,8 +62,8 @@ export function getInterview(
     const question = await findCurrent(tx, id);
     if (!question) throw new Error(`面試 ${id} 作答中卻沒有未送出的題目`);
     const [limitSeconds, answerMaxChars] = await Promise.all([
-      getSetting('answer_time_limit_seconds'),
-      getSetting('answer_max_chars'),
+      getSetting('answer_time_limit_seconds', tx),
+      getSetting('answer_max_chars', tx),
     ]);
     const shownAt = question.shownAt ?? now;
     if (!question.shownAt) {
@@ -105,7 +105,7 @@ export function saveDraft(
     if (input.seq > current.seq || !current.shownAt) {
       throw new AppError('conflict', WRONG_QUESTION);
     }
-    const rawText = truncateChars(input.text, await getSetting('answer_max_chars'));
+    const rawText = truncateChars(input.text, await getSetting('answer_max_chars', tx));
     await tx.answer.upsert({
       where: { questionId: current.id },
       create: { questionId: current.id, rawText, draftSavedAt: now },
@@ -145,7 +145,7 @@ export function submitAnswer(
       );
     }
 
-    const rawText = truncateChars(input.text, await getSetting('answer_max_chars'));
+    const rawText = truncateChars(input.text, await getSetting('answer_max_chars', tx));
     const data = { rawText, autoSubmitted: false, submittedAt: now };
     await tx.answer.upsert({
       where: { questionId: current.id },

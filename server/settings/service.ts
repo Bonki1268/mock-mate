@@ -34,9 +34,15 @@ async function readAll(db: Db): Promise<{ [K in SettingKey]: SettingValue<K> }> 
   return out as { [K in SettingKey]: SettingValue<K> };
 }
 
-/** 未設定的鍵回傳預設值；機密值已解密。 */
-export async function getSetting<K extends SettingKey>(key: K): Promise<SettingValue<K>> {
-  const row = await getDb().setting.findUnique({ where: { key } });
+/**
+ * 未設定的鍵回傳預設值；機密值已解密。
+ * 在交易內呼叫時要傳入該交易，否則會再佔一條連線，人多時連線池被交易佔滿而全部逾時。
+ */
+export async function getSetting<K extends SettingKey>(
+  key: K,
+  db: Db = getDb(),
+): Promise<SettingValue<K>> {
+  const row = await db.setting.findUnique({ where: { key } });
   return (row ? decode(key, row.value) : SETTINGS[key].default) as SettingValue<K>;
 }
 
