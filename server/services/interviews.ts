@@ -1,0 +1,208 @@
+import type { Prisma } from '@/server/generated/prisma/client';
+import { getDb } from '@/server/db';
+import { AppError } from '@/server/errors';
+import { requireUuid } from '@/server/services/ids';
+import { lockInterview, transitionInterview } from '@/server/services/interview-state';
+import { answerDeadline, syncInterview } from '@/server/services/interview-sync';
+import { getSetting } from '@/server/settings/service';
+import { truncateChars } from '@/shared/interviews/text';
+import type { AnswerResult, DraftResult, InterviewView } from '@/shared/interviews/view';
+import type { AnswerInput, DraftInput } from '@/shared/schemas/interviews';
+
+type Tx = Prisma.TransactionClient;
+type Interview = Prisma.InterviewGetPayload<object>;
+
+const NOT_FOUND = '找不到這場面試。';
+const WRONG_QUESTION = '這一題已經不是目前的題目，請重新整理頁面。';
+
+/**
+ * 學生讀取或寫入面試的每個動作都從這裡進來：不是本人的面試和不存在一樣回 404，
+ * 接著先推進狀態（逾時自動送出、續答期限）才讓動作看到面試。
+ */
+async function withInterview<T>(
+  studentId: string,
+  id: string,
+  now: Date,
+  action: (tx: Tx, interview: Interview) => Promise<T>,
+): Promise<T> {
+  requireUuid(id, NOT_FOUND);
+  return getDb().$transaction(async (tx) => {
+    if (!(await lockInterview(tx, id, studentId))) throw new AppError('not_found', NOT_FOUND);
+    return action(tx, await syncInterview(tx, id, now));
+  });
+}
+
+/** 目前題目 = 第一個還沒送出的題目。 */
+function findCurrent(tx: Tx, interviewId: string) {
+  return tx.interviewQuestion.findFirst({
+    where: { interviewId, OR: [{ answer: null }, { answer: { submittedAt: null } }] },
+    orderBy: { seq: 'asc' },
+    include: { answer: true },
+  });
+}
+
+/** GET：學生的畫面真的要顯示目前題目時，才寫入它的 shown_at，倒數從這一刻開始（INT-08）。 */
+export function getInterview(
+  studentId: string,
+  id: string,
+  now = new Date(),
+): Promise<InterviewView> {
+  return withInterview(studentId, id, now, async (tx, interview) => {
+    const version = await tx.positionVersion.findUniqueOrThrow({
+      where: { id: interview.positionVersionId },
+    });
+    const base = {
+      id: interview.id,
+      now: now.toISOString(),
+      positionName: version.name,
+      questionCount: version.questionCount,
+    };
+    if (interview.status !== 'in_progress') return { ...base, status: interview.status };
+
+    const question = await findCurrent(tx, id);
+    if (!question) throw new Error(`面試 ${id} 作答中卻沒有未送出的題目`);
+    const [limitSeconds, answerMaxChars] = await Promise.all([
+      getSetting('answer_time_limit_seconds'),
+      getSetting('answer_max_chars'),
+    ]);
+    const shownAt = question.shownAt ?? now;
+    if (!question.shownAt) {
+      await tx.interviewQuestion.update({ where: { id: question.id }, data: { shownAt: now } });
+    }
+    return {
+      ...base,
+      status: 'in_progress',
+      answerMaxChars,
+      current: {
+        seq: question.seq,
+        content: question.content,
+        deadline: answerDeadline(shownAt, limitSeconds)!.toISOString(),
+        draft: question.answer?.rawText ?? '',
+      },
+    };
+  });
+}
+
+/** 這題已經被時間到的自動送出處理掉了：遲到的請求不算數，也不是錯誤，畫面重新讀取就會前進。 */
+async function lateRequest(tx: Tx, interview: Interview, seq: number): Promise<boolean> {
+  const question = await tx.interviewQuestion.findUnique({
+    where: { interviewId_seq: { interviewId: interview.id, seq } },
+    include: { answer: true },
+  });
+  return question?.answer?.autoSubmitted === true;
+}
+
+/** PUT draft：只存目前題目的草稿；截止後送達的請求不覆寫內容（INT-08）。 */
+export function saveDraft(
+  studentId: string,
+  id: string,
+  input: DraftInput,
+  now = new Date(),
+): Promise<DraftResult> {
+  return withInterview(studentId, id, now, async (tx, interview) => {
+    const current = interview.status === 'in_progress' ? await findCurrent(tx, id) : null;
+    if (!current || input.seq < current.seq) return { saved: false };
+    if (input.seq > current.seq || !current.shownAt) {
+      throw new AppError('conflict', WRONG_QUESTION);
+    }
+    const rawText = truncateChars(input.text, await getSetting('answer_max_chars'));
+    await tx.answer.upsert({
+      where: { questionId: current.id },
+      create: { questionId: current.id, rawText, draftSavedAt: now },
+      update: { rawText, draftSavedAt: now },
+    });
+    return { saved: true };
+  });
+}
+
+/**
+ * POST answers 與 finish：只接受目前題號。最後一題只能用 finish、其他題只能用 answers。
+ * 截止後才到的請求以截止前的暫存為準，回傳 accepted: false。
+ */
+export function submitAnswer(
+  studentId: string,
+  id: string,
+  input: AnswerInput,
+  mode: 'next' | 'finish',
+  now = new Date(),
+): Promise<AnswerResult> {
+  return withInterview(studentId, id, now, async (tx, interview) => {
+    const current = interview.status === 'in_progress' ? await findCurrent(tx, id) : null;
+    if (!current || input.seq < current.seq) {
+      if (await lateRequest(tx, interview, input.seq)) {
+        return { accepted: false, status: interview.status };
+      }
+      throw new AppError('conflict', WRONG_QUESTION);
+    }
+    if (input.seq > current.seq || !current.shownAt) throw new AppError('conflict', WRONG_QUESTION);
+
+    const isLast =
+      current.seq === (await tx.interviewQuestion.count({ where: { interviewId: id } }));
+    if (isLast !== (mode === 'finish')) {
+      throw new AppError(
+        'validation_error',
+        isLast ? '這是最後一題，請按「完成面試」。' : '還有下一題，請按「下一題」。',
+      );
+    }
+
+    const rawText = truncateChars(input.text, await getSetting('answer_max_chars'));
+    const data = { rawText, autoSubmitted: false, submittedAt: now };
+    await tx.answer.upsert({
+      where: { questionId: current.id },
+      create: { questionId: current.id, ...data },
+      update: data,
+    });
+    if (!isLast) return { accepted: true, status: 'in_progress' };
+    await transitionInterview(tx, id, 'in_progress', 'scoring', { finishedAt: now });
+    return { accepted: true, status: 'scoring' };
+  });
+}
+
+/** 「放棄這場」：計入次數、不評分、不產生完成時間。已經放棄的重複呼叫結果相同。 */
+export function abandonInterview(studentId: string, id: string, now = new Date()) {
+  return withInterview(studentId, id, now, async (tx, interview) => {
+    if (interview.status === 'abandoned') return { status: interview.status };
+    if (interview.status !== 'in_progress') {
+      throw new AppError('conflict', '這場面試現在不能放棄。');
+    }
+    await transitionInterview(tx, id, 'in_progress', 'abandoned');
+    return { status: 'abandoned' as const };
+  });
+}
+
+/** 讀取清單之前，先把還在作答、但已經逾時的面試推進，列出來的狀態才是最新的。 */
+async function syncOpenInterviews(studentId: string, now: Date) {
+  const open = await getDb().interview.findMany({
+    where: { studentId, status: 'in_progress' },
+    select: { id: true },
+  });
+  for (const { id } of open) await withInterview(studentId, id, now, async () => undefined);
+}
+
+/** 尚未完成的那一場（出題中或作答中），沒有就是 null。 */
+export async function findUnfinishedInterview(studentId: string, now = new Date()) {
+  await syncOpenInterviews(studentId, now);
+  const row = await getDb().interview.findFirst({
+    where: { studentId, status: { in: ['generating', 'in_progress'] } },
+    include: { positionVersion: { select: { name: true } } },
+  });
+  return row && { id: row.id, status: row.status, positionName: row.positionVersion.name };
+}
+
+/** 我的紀錄。 */
+export async function listInterviews(studentId: string, now = new Date()) {
+  await syncOpenInterviews(studentId, now);
+  const rows = await getDb().interview.findMany({
+    where: { studentId },
+    orderBy: [{ startedAt: 'desc' }, { id: 'asc' }],
+    include: { positionVersion: { select: { name: true } } },
+  });
+  return rows.map((r) => ({
+    id: r.id,
+    positionName: r.positionVersion.name,
+    status: r.status,
+    countsTowardLimit: r.countsTowardLimit,
+    startedAt: r.startedAt,
+    finishedAt: r.finishedAt,
+  }));
+}

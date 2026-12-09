@@ -1,0 +1,330 @@
+import { randomUUID } from 'node:crypto';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { getDb } from '@/server/db';
+import { AppError } from '@/server/errors';
+import { syncInterview } from '@/server/services/interview-sync';
+import {
+  abandonInterview,
+  getInterview,
+  listInterviews,
+  saveDraft,
+  submitAnswer,
+} from '@/server/services/interviews';
+import { updateSettings, type SettingsPatch } from '@/server/settings/service';
+import type { UserId } from '@/shared/ids';
+import { resetDb, seedUser } from './helpers/db';
+import { seedInProgress, seedOpenPosition } from './helpers/interview';
+
+beforeEach(resetDb);
+
+const T0 = new Date('2026-12-10T08:00:00Z');
+const at = (seconds: number) => new Date(T0.getTime() + seconds * 1000);
+const LIMIT = 300;
+
+const configure = (patch: SettingsPatch) =>
+  updateSettings({ role: 'super_admin', userId: randomUUID() as UserId }, patch, {
+    ip: '127.0.0.1',
+  });
+
+async function setup(questions = 3) {
+  const student = await seedUser({ role: 'student' });
+  const position = await seedOpenPosition({ questionCount: questions });
+  const id = await seedInProgress(student.id, position, { questions, startedAt: T0 });
+  return { student, id };
+}
+
+const sync = (id: string, now: Date) => getDb().$transaction((tx) => syncInterview(tx, id, now));
+const interview = (id: string) => getDb().interview.findUniqueOrThrow({ where: { id } });
+const answerOf = (id: string, seq: number) =>
+  getDb().answer.findFirst({ where: { question: { interviewId: id, seq } } });
+const shownAt = async (id: string, seq: number) =>
+  (
+    await getDb().interviewQuestion.findUniqueOrThrow({
+      where: { interviewId_seq: { interviewId: id, seq } },
+    })
+  ).shownAt;
+
+describe('syncInterview', () => {
+  it('還沒顯示過的題目沒有截止時間，等多久都不會被送出', async () => {
+    const { id } = await setup();
+    await sync(id, at(3600));
+    expect((await interview(id)).status).toBe('in_progress');
+    expect(await answerOf(id, 1)).toBeNull();
+  });
+
+  it('逾時的題目以截止前最後的暫存自動送出，下一題不會自己開始計時', async () => {
+    const { student, id } = await setup();
+    await getInterview(student.id, id, at(0));
+    await saveDraft(student.id, id, { seq: 1, text: '寫到一半' }, at(120));
+    await sync(id, at(LIMIT + 1));
+
+    expect(await answerOf(id, 1)).toMatchObject({
+      rawText: '寫到一半',
+      autoSubmitted: true,
+      submittedAt: at(LIMIT),
+    });
+    expect(await shownAt(id, 2)).toBeNull();
+    expect((await interview(id)).status).toBe('in_progress');
+  });
+
+  it('沒有暫存就是空白；截止之後才存下的內容不採用', async () => {
+    const { student, id } = await setup();
+    await getInterview(student.id, id, at(0));
+    await sync(id, at(LIMIT));
+    expect(await answerOf(id, 1)).toMatchObject({ rawText: '', autoSubmitted: true });
+
+    const other = await setup();
+    await getInterview(other.student.id, other.id, at(0));
+    await saveDraft(other.student.id, other.id, { seq: 1, text: '截止前' }, at(10));
+    await getDb().answer.updateMany({
+      where: { question: { interviewId: other.id } },
+      data: { rawText: '截止後的內容', draftSavedAt: at(LIMIT + 5) },
+    });
+    await sync(other.id, at(LIMIT + 10));
+    expect(await answerOf(other.id, 1)).toMatchObject({ rawText: '', autoSubmitted: true });
+  });
+
+  it('最後一題逾時自動送出，面試進入評分並記下完成時間', async () => {
+    const { student, id } = await setup(1);
+    await getInterview(student.id, id, at(0));
+    await saveDraft(student.id, id, { seq: 1, text: '最後一題' }, at(5));
+    await sync(id, at(LIMIT + 50));
+    expect(await interview(id)).toMatchObject({ status: 'scoring', finishedAt: at(LIMIT) });
+    expect((await answerOf(id, 1))?.autoSubmitted).toBe(true);
+  });
+
+  it('超過續答期限標為中途放棄，沒有完成時間；最後一題的自動送出優先於放棄', async () => {
+    const { student, id } = await setup();
+    await getInterview(student.id, id, at(0));
+    await sync(id, at(24 * 3600 + 1));
+    expect(await interview(id)).toMatchObject({ status: 'abandoned', finishedAt: null });
+
+    const last = await setup(1);
+    await getInterview(last.student.id, last.id, at(0));
+    await sync(last.id, at(48 * 3600));
+    expect((await interview(last.id)).status).toBe('scoring');
+  });
+
+  it('續答期限可以在設定中調整', async () => {
+    const { id } = await setup();
+    await configure({ interview_resume_hours: 2 });
+    await sync(id, at(2 * 3600 - 1));
+    expect((await interview(id)).status).toBe('in_progress');
+    await sync(id, at(2 * 3600));
+    expect((await interview(id)).status).toBe('abandoned');
+  });
+
+  it('重複執行、同時執行的結果都和執行一次相同', async () => {
+    const { student, id } = await setup();
+    await getInterview(student.id, id, at(0));
+    await saveDraft(student.id, id, { seq: 1, text: '草稿' }, at(30));
+    await Promise.all(Array.from({ length: 4 }, () => sync(id, at(LIMIT + 1))));
+    const once = await answerOf(id, 1);
+    await sync(id, at(LIMIT + 1));
+    await sync(id, at(LIMIT + 100));
+    expect(await answerOf(id, 1)).toEqual(once);
+    expect(await getDb().answer.count()).toBe(1);
+    expect((await interview(id)).status).toBe('in_progress');
+  });
+
+  it('不在作答中的面試不受影響', async () => {
+    const { id } = await setup();
+    await getDb().interview.update({ where: { id }, data: { status: 'scoring' } });
+    await sync(id, at(99 * 3600));
+    expect((await interview(id)).status).toBe('scoring');
+  });
+});
+
+describe('顯示題目與倒數', () => {
+  it('第一次顯示才寫入 shown_at，重新整理不會重設截止時間', async () => {
+    const { student, id } = await setup();
+    const first = await getInterview(student.id, id, at(10));
+    const again = await getInterview(student.id, id, at(100));
+    expect(first).toMatchObject({ status: 'in_progress', now: at(10).toISOString() });
+    if (first.status !== 'in_progress' || again.status !== 'in_progress') throw new Error();
+    expect(first.current.deadline).toBe(at(10 + LIMIT).toISOString());
+    expect(again.current.deadline).toBe(first.current.deadline);
+    expect(again.now).toBe(at(100).toISOString());
+    expect(await shownAt(id, 1)).toEqual(at(10));
+  });
+
+  it('離開期間倒數照走，回來時顯示下一題，並從這一刻開始計時', async () => {
+    const { student, id } = await setup();
+    await getInterview(student.id, id, at(0));
+    await saveDraft(student.id, id, { seq: 1, text: '離開前的草稿' }, at(20));
+    const back = await getInterview(student.id, id, at(1000));
+    if (back.status !== 'in_progress') throw new Error();
+    expect(back.current).toMatchObject({
+      seq: 2,
+      deadline: at(1000 + LIMIT).toISOString(),
+      draft: '',
+    });
+    expect((await answerOf(id, 1))?.rawText).toBe('離開前的草稿');
+    expect(await shownAt(id, 2)).toEqual(at(1000));
+  });
+
+  it('回來時帶回目前這題暫存的內容', async () => {
+    const { student, id } = await setup();
+    await getInterview(student.id, id, at(0));
+    await saveDraft(student.id, id, { seq: 1, text: '寫了一半' }, at(30));
+    const back = await getInterview(student.id, id, at(60));
+    if (back.status !== 'in_progress') throw new Error();
+    expect(back.current).toMatchObject({ seq: 1, draft: '寫了一半' });
+  });
+});
+
+describe('作答', () => {
+  it('草稿超過字數上限就截斷；截止後送來的草稿不會覆寫', async () => {
+    const { student, id } = await setup();
+    await configure({ answer_max_chars: 100 });
+    await getInterview(student.id, id, at(0));
+    await saveDraft(student.id, id, { seq: 1, text: '字'.repeat(150) }, at(10));
+    expect(Array.from((await answerOf(id, 1))!.rawText)).toHaveLength(100);
+
+    await saveDraft(student.id, id, { seq: 1, text: '截止前最後' }, at(200));
+    expect(await saveDraft(student.id, id, { seq: 1, text: '太晚了' }, at(LIMIT + 5))).toEqual({
+      saved: false,
+    });
+    expect(await answerOf(id, 1)).toMatchObject({ rawText: '截止前最後', autoSubmitted: true });
+  });
+
+  it('草稿只能存目前的題號：之後的題號被拒絕，前面的題號被忽略', async () => {
+    const { student, id } = await setup();
+    await getInterview(student.id, id, at(0));
+    await expect(saveDraft(student.id, id, { seq: 2, text: 'x' }, at(1))).rejects.toMatchObject({
+      code: 'conflict',
+    });
+    await submitAnswer(student.id, id, { seq: 1, text: '第一題' }, 'next', at(5));
+    await getInterview(student.id, id, at(6));
+    expect(await saveDraft(student.id, id, { seq: 1, text: '改寫前一題' }, at(7))).toEqual({
+      saved: false,
+    });
+    expect((await answerOf(id, 1))?.rawText).toBe('第一題');
+  });
+
+  it('只接受目前的題號：前一題、跳題、還沒顯示的題目都被拒絕', async () => {
+    const { student, id } = await setup();
+    await expect(
+      submitAnswer(student.id, id, { seq: 1, text: 'x' }, 'next', at(0)),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    await getInterview(student.id, id, at(1));
+    await expect(
+      submitAnswer(student.id, id, { seq: 2, text: 'x' }, 'next', at(2)),
+    ).rejects.toMatchObject({ code: 'conflict' });
+
+    expect(await submitAnswer(student.id, id, { seq: 1, text: '第一題' }, 'next', at(3))).toEqual({
+      accepted: true,
+      status: 'in_progress',
+    });
+    await getInterview(student.id, id, at(4));
+    await expect(
+      submitAnswer(student.id, id, { seq: 1, text: '重送' }, 'next', at(5)),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    await expect(
+      submitAnswer(student.id, id, { seq: 3, text: '跳題' }, 'next', at(6)),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    expect(await answerOf(id, 3)).toBeNull();
+    expect((await answerOf(id, 1))?.rawText).toBe('第一題');
+  });
+
+  it('截止後才送達的答案不算，保留截止前的暫存', async () => {
+    const { student, id } = await setup();
+    await getInterview(student.id, id, at(0));
+    await saveDraft(student.id, id, { seq: 1, text: '截止前的草稿' }, at(250));
+    expect(
+      await submitAnswer(student.id, id, { seq: 1, text: '太晚送出' }, 'next', at(LIMIT + 2)),
+    ).toEqual({ accepted: false, status: 'in_progress' });
+    expect(await answerOf(id, 1)).toMatchObject({ rawText: '截止前的草稿', autoSubmitted: true });
+  });
+
+  it('送出時字數也會截斷，最後一題要用完成面試，其他題不能用', async () => {
+    const { student, id } = await setup(2);
+    await configure({ answer_max_chars: 100 });
+    await getInterview(student.id, id, at(0));
+    await expect(
+      submitAnswer(student.id, id, { seq: 1, text: 'x' }, 'finish', at(1)),
+    ).rejects.toMatchObject({ code: 'validation_error' });
+    await submitAnswer(student.id, id, { seq: 1, text: '字'.repeat(150) }, 'next', at(2));
+    expect(Array.from((await answerOf(id, 1))!.rawText)).toHaveLength(100);
+
+    await getInterview(student.id, id, at(3));
+    await expect(
+      submitAnswer(student.id, id, { seq: 2, text: 'x' }, 'next', at(4)),
+    ).rejects.toMatchObject({ code: 'validation_error' });
+    expect(await submitAnswer(student.id, id, { seq: 2, text: '收尾' }, 'finish', at(5))).toEqual({
+      accepted: true,
+      status: 'scoring',
+    });
+    expect(await interview(id)).toMatchObject({ status: 'scoring', finishedAt: at(5) });
+  });
+
+  it('最後一題截止後才按完成，回傳未採用，面試已由自動送出進入評分', async () => {
+    const { student, id } = await setup(1);
+    await getInterview(student.id, id, at(0));
+    expect(
+      await submitAnswer(student.id, id, { seq: 1, text: '遲到' }, 'finish', at(LIMIT + 1)),
+    ).toEqual({ accepted: false, status: 'scoring' });
+    expect(await interview(id)).toMatchObject({ status: 'scoring', finishedAt: at(LIMIT) });
+  });
+
+  it('完成之後不能再送出或存草稿', async () => {
+    const { student, id } = await setup(1);
+    await getInterview(student.id, id, at(0));
+    await submitAnswer(student.id, id, { seq: 1, text: '完成' }, 'finish', at(1));
+    await expect(
+      submitAnswer(student.id, id, { seq: 1, text: '再送' }, 'finish', at(2)),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    expect(await saveDraft(student.id, id, { seq: 1, text: '再存' }, at(3))).toEqual({
+      saved: false,
+    });
+    expect((await answerOf(id, 1))?.rawText).toBe('完成');
+  });
+});
+
+describe('放棄與紀錄', () => {
+  it('放棄後計次、不評分、沒有完成時間，重複放棄結果相同', async () => {
+    const { student, id } = await setup();
+    await getInterview(student.id, id, at(0));
+    expect(await abandonInterview(student.id, id, at(5))).toEqual({ status: 'abandoned' });
+    expect(await abandonInterview(student.id, id, at(6))).toEqual({ status: 'abandoned' });
+    expect(await interview(id)).toMatchObject({
+      status: 'abandoned',
+      finishedAt: null,
+      countsTowardLimit: true,
+    });
+  });
+
+  it('已經進入評分的面試不能放棄', async () => {
+    const { student, id } = await setup(1);
+    await getInterview(student.id, id, at(0));
+    await submitAnswer(student.id, id, { seq: 1, text: 'x' }, 'finish', at(1));
+    await expect(abandonInterview(student.id, id, at(2))).rejects.toBeInstanceOf(AppError);
+  });
+
+  it('我的紀錄先推進逾期的面試再列出', async () => {
+    const { student, id } = await setup();
+    await getInterview(student.id, id, at(0));
+    const list = await listInterviews(student.id, at(25 * 3600));
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ id, status: 'abandoned', positionName: '後端工程師' });
+  });
+});
+
+describe('只有本人能存取', () => {
+  it('別人的面試和不存在一樣，所有動作都是找不到', async () => {
+    const { id } = await setup();
+    const stranger = await seedUser({ role: 'student' });
+    const missing = { code: 'not_found' };
+    await expect(getInterview(stranger.id, id, at(0))).rejects.toMatchObject(missing);
+    await expect(saveDraft(stranger.id, id, { seq: 1, text: 'x' }, at(0))).rejects.toMatchObject(
+      missing,
+    );
+    await expect(
+      submitAnswer(stranger.id, id, { seq: 1, text: 'x' }, 'next', at(0)),
+    ).rejects.toMatchObject(missing);
+    await expect(abandonInterview(stranger.id, id, at(0))).rejects.toMatchObject(missing);
+    await expect(getInterview(stranger.id, 'not-a-uuid', at(0))).rejects.toMatchObject(missing);
+    expect(await listInterviews(stranger.id, at(0))).toEqual([]);
+    expect(await shownAt(id, 1)).toBeNull();
+  });
+});

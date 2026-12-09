@@ -1,0 +1,27 @@
+import type { InterviewStatus } from '@/shared/interviews/status';
+
+export type CurrentQuestion = {
+  seq: number;
+  content: string;
+  /** 截止時間，ISO 格式；倒數以伺服器的 now 與它計算，重新整理不會重設。 */
+  deadline: string;
+  draft: string;
+};
+
+/** GET /interviews/:id 的回應；只有作答中才有題目。 */
+export type InterviewView = {
+  id: string;
+  now: string;
+  positionName: string;
+  questionCount: number;
+} & (
+  | {
+      status: 'in_progress';
+      answerMaxChars: number;
+      current: CurrentQuestion;
+    }
+  | { status: Exclude<InterviewStatus, 'in_progress'> }
+);
+
+export type DraftResult = { saved: boolean };
+export type AnswerResult = { accepted: boolean; status: InterviewStatus };
