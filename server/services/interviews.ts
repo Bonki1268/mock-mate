@@ -5,6 +5,7 @@ import { requireUuid } from '@/server/services/ids';
 import { lockInterview, transitionInterview } from '@/server/services/interview-state';
 import { answerDeadline, syncInterview } from '@/server/services/interview-sync';
 import { getSetting } from '@/server/settings/service';
+import { isUnfinished, UNFINISHED } from '@/shared/interviews/status';
 import { truncateChars } from '@/shared/interviews/text';
 import type { AnswerResult, DraftResult, InterviewView } from '@/shared/interviews/view';
 import type { AnswerInput, DraftInput } from '@/shared/schemas/interviews';
@@ -183,10 +184,11 @@ async function syncOpenInterviews(studentId: string, now: Date) {
 export async function findUnfinishedInterview(studentId: string, now = new Date()) {
   await syncOpenInterviews(studentId, now);
   const row = await getDb().interview.findFirst({
-    where: { studentId, status: { in: ['generating', 'in_progress'] } },
+    where: { studentId, status: { in: [...UNFINISHED] } },
     include: { positionVersion: { select: { name: true } } },
   });
-  return row && { id: row.id, status: row.status, positionName: row.positionVersion.name };
+  if (!row || !isUnfinished(row.status)) return null;
+  return { id: row.id, status: row.status, positionName: row.positionVersion.name };
 }
 
 /** 我的紀錄。 */

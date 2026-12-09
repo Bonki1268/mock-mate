@@ -7,7 +7,7 @@ import { ensureCurrentGlobalRules } from '@/server/services/global-rules';
 import { ensureCurrentScoringScheme } from '@/server/services/scoring-scheme';
 import { syncInterview } from '@/server/services/interview-sync';
 import { getSetting } from '@/server/settings/service';
-import { isUnfinished } from '@/shared/interviews/status';
+import { isUnfinished, UNFINISHED } from '@/shared/interviews/status';
 import { hasLocalStep } from '@/shared/schemas/ai';
 
 export type StartResult =
@@ -42,7 +42,7 @@ export async function startInterview(
     if (locked.length === 0) return { kind: 'position_unavailable' };
 
     const open = await tx.interview.findFirst({
-      where: { studentId, status: { in: ['generating', 'in_progress'] } },
+      where: { studentId, status: { in: [...UNFINISHED] } },
     });
     if (open) {
       const current = open.status === 'in_progress' ? await syncInterview(tx, open.id, now) : open;

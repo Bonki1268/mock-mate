@@ -25,8 +25,9 @@ export function canTransition(from: InterviewStatus, to: InterviewStatus): boole
 }
 
 /** 學生同時只能有一場的「未完成」面試（INT-12）。 */
-export const UNFINISHED: readonly InterviewStatus[] = ['generating', 'in_progress'];
+export const UNFINISHED = ['generating', 'in_progress'] as const;
+export type UnfinishedStatus = (typeof UNFINISHED)[number];
 
-export function isUnfinished(status: InterviewStatus): boolean {
-  return UNFINISHED.includes(status);
+export function isUnfinished(status: InterviewStatus): status is UnfinishedStatus {
+  return (UNFINISHED as readonly InterviewStatus[]).includes(status);
 }

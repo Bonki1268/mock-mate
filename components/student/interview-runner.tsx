@@ -1,0 +1,289 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { Clock, Loader2 } from 'lucide-react';
+import { Alert } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Card } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Textarea } from '@/components/ui/textarea';
+import { useToast } from '@/components/ui/toast';
+import { api } from '@/lib/api';
+import { cn } from '@/lib/cn';
+import { charCount, truncateChars } from '@/shared/interviews/text';
+import type { AnswerResult, DraftResult, InterviewView } from '@/shared/interviews/view';
+
+const AUTOSAVE_MS = 10_000;
+// 截止前再存一次草稿，讓最後幾秒打的字也算進自動送出的內容。
+const FLUSH_BEFORE_DEADLINE_MS = 1500;
+// 向伺服器確認逾時之前多等一下，避免本機時鐘的誤差讓請求比截止時間早到。
+const EXPIRY_GRACE_MS = 300;
+const WARN_BELOW_MS = 30_000;
+
+type InProgress = Extract<InterviewView, { status: 'in_progress' }>;
+
+export function InterviewRunner({ id }: { id: string }) {
+  const view = useQuery({
+    queryKey: ['interview', id],
+    queryFn: () => api<InterviewView>(`/api/interviews/${id}`, { method: 'GET' }),
+    refetchInterval: (query) => (query.state.data?.status === 'generating' ? 2000 : false),
+  });
+
+  if (view.error) {
+    return (
+      <Card className="flex flex-col gap-4">
+        <Alert variant="error">{view.error.message}</Alert>
+        <HomeLink />
+      </Card>
+    );
+  }
+  const data = view.data;
+  if (!data) return <p role="status">載入中…</p>;
+
+  switch (data.status) {
+    case 'generating':
+      return (
+        <Card role="status" className="flex flex-col items-center gap-3 py-12 text-center">
+          <Loader2 className="size-8 animate-spin text-primary" aria-hidden />
+          <h1 className="text-section font-semibold">出題中</h1>
+          <p className="text-ink-soft">正在為「{data.positionName}」準備題目，請稍候。</p>
+        </Card>
+      );
+    case 'system_failed':
+      return (
+        <Card className="flex flex-col gap-4">
+          <Alert variant="error">系統暫時無法出題，這次不會扣次數。</Alert>
+          <HomeLink />
+        </Card>
+      );
+    case 'abandoned':
+      return (
+        <Card className="flex flex-col gap-4">
+          <h1 className="text-section font-semibold">這場面試已中途放棄</h1>
+          <p className="text-ink-soft">放棄的面試仍計入次數，不會產生評分報告。</p>
+          <HomeLink />
+        </Card>
+      );
+    case 'in_progress':
+      return (
+        <Question
+          key={data.current.seq}
+          id={id}
+          view={data}
+          receivedAt={view.dataUpdatedAt}
+          refresh={view.refetch}
+        />
+      );
+    default:
+      return (
+        <Card className="flex flex-col gap-4">
+          <h1 className="text-section font-semibold">評分中</h1>
+          <p className="text-ink-soft">
+            你已經完成「{data.positionName}
+            」，系統正在評分。可以先離開，稍後從「我的紀錄」回來查看。
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <Button asChild audience="student">
+              <Link href="/history">我的紀錄</Link>
+            </Button>
+            <Button asChild variant="secondary" audience="student">
+              <Link href="/home">回首頁</Link>
+            </Button>
+          </div>
+        </Card>
+      );
+  }
+}
+
+function HomeLink() {
+  return (
+    <div>
+      <Button asChild audience="student">
+        <Link href="/home">回首頁</Link>
+      </Button>
+    </div>
+  );
+}
+
+function useNow(intervalMs: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(timer);
+  }, [intervalMs]);
+  return now;
+}
+
+function clock(ms: number): string {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+
+function Question({
+  id,
+  view,
+  receivedAt,
+  refresh,
+}: {
+  id: string;
+  view: InProgress;
+  receivedAt: number;
+  refresh: () => Promise<unknown>;
+}) {
+  const toast = useToast();
+  const { seq, content, deadline, draft } = view.current;
+  const isLast = seq === view.questionCount;
+  const [text, setText] = useState(draft);
+  const [saveState, setSaveState] = useState<'idle' | 'saved' | 'failed'>('idle');
+  const [confirming, setConfirming] = useState(false);
+  const textRef = useRef(text);
+  const savedRef = useRef(draft);
+
+  // 倒數以伺服器的時間為準：用伺服器回報的 now 與收到回應的本機時間算出時差，不依賴使用者的時鐘。
+  const deadlineLocal = Date.parse(deadline) - (Date.parse(view.now) - receivedAt);
+  const remaining = deadlineLocal - useNow(250);
+  const expired = remaining <= 0;
+
+  useEffect(() => {
+    textRef.current = text;
+  }, [text]);
+
+  const saveDraft = useCallback(async () => {
+    const value = textRef.current;
+    if (value === savedRef.current) return;
+    try {
+      const result = await api<DraftResult>(`/api/interviews/${id}/draft`, {
+        method: 'PUT',
+        body: { seq, text: value },
+      });
+      if (result.saved) savedRef.current = value;
+      setSaveState(result.saved ? 'saved' : 'failed');
+    } catch {
+      setSaveState('failed');
+    }
+  }, [id, seq]);
+
+  useEffect(() => {
+    const timer = setInterval(() => void saveDraft(), AUTOSAVE_MS);
+    return () => clearInterval(timer);
+  }, [saveDraft]);
+
+  useEffect(() => {
+    const wait = deadlineLocal - Date.now() - FLUSH_BEFORE_DEADLINE_MS;
+    if (wait <= 0) return;
+    const timer = setTimeout(() => void saveDraft(), wait);
+    return () => clearTimeout(timer);
+  }, [deadlineLocal, saveDraft]);
+
+  useEffect(() => {
+    const timer = setTimeout(
+      () => void refresh(),
+      Math.max(0, deadlineLocal - Date.now()) + EXPIRY_GRACE_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [deadlineLocal, refresh]);
+
+  const submit = useMutation({
+    mutationFn: () =>
+      api<AnswerResult>(`/api/interviews/${id}/${isLast ? 'finish' : 'answers'}`, {
+        body: { seq, text },
+      }),
+    onSuccess: () => {
+      setConfirming(false);
+      void refresh();
+    },
+    onError: (e) => {
+      setConfirming(false);
+      toast.error(e.message);
+      if (e.status === 409) void refresh();
+    },
+  });
+
+  const max = view.answerMaxChars;
+  const busy = submit.isPending || expired;
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="tabular font-medium">
+          第 {seq} 題 / 共 {view.questionCount} 題
+        </p>
+        <p
+          role="timer"
+          aria-label="剩餘時間"
+          className={cn(
+            'tabular flex items-center gap-1 text-section font-semibold',
+            remaining < WARN_BELOW_MS ? 'text-danger' : 'text-ink',
+          )}
+        >
+          <Clock className="size-4" aria-hidden />
+          {clock(remaining)}
+        </p>
+      </div>
+      <div
+        role="progressbar"
+        aria-label="作答進度"
+        aria-valuenow={seq - 1}
+        aria-valuemin={0}
+        aria-valuemax={view.questionCount}
+        className="h-2 overflow-hidden rounded-full bg-line"
+      >
+        <div
+          className="h-full bg-primary"
+          style={{ width: `${((seq - 1) / view.questionCount) * 100}%` }}
+        />
+      </div>
+
+      <Card className="flex flex-col gap-4">
+        <h1 className="text-question font-medium">{content}</h1>
+        <Textarea
+          aria-label="你的回答"
+          className="min-h-48"
+          placeholder="在這裡輸入你的回答。請不要填寫真實姓名、住址等個人資料。"
+          value={text}
+          disabled={busy}
+          onChange={(e) => {
+            setText(truncateChars(e.target.value, max));
+            setSaveState('idle');
+          }}
+        />
+        <div className="flex flex-wrap items-center justify-between gap-3 text-caption text-ink-soft">
+          <p role="status">
+            {saveState === 'saved' && '已自動暫存'}
+            {saveState === 'failed' && '暫存失敗，請檢查網路'}
+          </p>
+          <p className="tabular">
+            {charCount(text)} / {max} 字
+          </p>
+        </div>
+      </Card>
+
+      <div className="flex justify-end">
+        {isLast ? (
+          <Button audience="student" disabled={busy} onClick={() => setConfirming(true)}>
+            完成面試
+          </Button>
+        ) : (
+          <Button
+            audience="student"
+            loading={submit.isPending}
+            disabled={expired}
+            onClick={() => submit.mutate()}
+          >
+            下一題
+          </Button>
+        )}
+      </div>
+      <ConfirmDialog
+        open={confirming}
+        title="完成面試？"
+        description="送出後就不能再修改回答，系統會開始評分。"
+        confirmLabel="完成面試"
+        loading={submit.isPending}
+        onConfirm={() => submit.mutate()}
+        onCancel={() => setConfirming(false)}
+      />
+    </div>
+  );
+}

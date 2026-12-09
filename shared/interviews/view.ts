@@ -25,3 +25,11 @@ export type InterviewView = {
 
 export type DraftResult = { saved: boolean };
 export type AnswerResult = { accepted: boolean; status: InterviewStatus };
+
+export type PositionCard = {
+  id: string;
+  name: string;
+  categoryName: string;
+  description: string;
+  questionCount: number;
+};
