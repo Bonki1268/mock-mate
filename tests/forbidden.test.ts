@@ -15,6 +15,11 @@ describe('matchesForbidden', () => {
     expect(matchesForbidden('請問你的年-齡。', topics)?.topic).toBe('年齡');
   });
 
+  it('零寬字元與軟連字號夾在關鍵字中間也會命中', () => {
+    expect(matchesForbidden('你的年\u200B齡是多少？', topics)?.topic).toBe('年齡');
+    expect(matchesForbidden('你的年\u00AD齡是多少？', topics)?.topic).toBe('年齡');
+  });
+
   it('沒有命中時回傳 null；空白關鍵字不會命中所有題目', () => {
     expect(matchesForbidden('請描述一次你解決衝突的經驗。', topics)).toBeNull();
     expect(matchesForbidden('任何題目', [{ name: '空', keywords: ['  ', '，'] }])).toBeNull();
