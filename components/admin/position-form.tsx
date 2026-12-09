@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
 import { CheckCircle2, ChevronLeft, Plus, TriangleAlert, X } from 'lucide-react';
+import { PositionPreview } from '@/components/admin/position-preview';
 import { useUnsavedWarning } from '@/components/admin/use-unsaved-warning';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -556,7 +557,7 @@ export function PositionForm({
           </div>
         </form>
 
-        <aside aria-label="題數與備用題" className="lg:sticky lg:top-6">
+        <aside aria-label="題數與備用題" className="flex flex-col gap-6">
           <Card className="flex flex-col gap-3">
             <CardTitle>題數與備用題</CardTitle>
             {!values.categoryId ? (
@@ -615,6 +616,7 @@ export function PositionForm({
               </>
             )}
           </Card>
+          <PositionPreview input={parsed.success ? parsed.data : null} />
         </aside>
       </div>
 

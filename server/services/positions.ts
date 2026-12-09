@@ -142,7 +142,7 @@ type Draft = { categoryId: string; content: StoredContent };
  * 儲存、還原與上架共用：類別與題型都要是啟用中、適用系所都要存在；系所管理員只能設定本系。
  * restoring 為 true 時訊息改成還原的說法，因為使用者不是在改欄位。
  */
-async function assertDraftUsable(
+export async function assertDraftUsable(
   tx: Tx,
   actor: LibraryActor,
   draft: Draft,
