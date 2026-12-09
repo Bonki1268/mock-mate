@@ -1,0 +1,151 @@
+import { ADMIN } from './global-setup';
+import {
+  disableAllPositions,
+  expect,
+  seedDeptAdmin,
+  seedDepartment,
+  seedPosition,
+  seedStudent,
+  setInterviewStatus,
+  signIn,
+  signOut,
+  test,
+} from './helpers';
+
+const PASSWORD = 'student password 9';
+const OTHER_DEPARTMENT = `企業管理系-${Date.now()}`;
+
+test.afterAll(disableAllPositions);
+
+// 這幾個測試共用同一場面試：學生答完、看報告並評價，管理員查看紀錄、重新評分，他系的管理員查不到。
+test.describe.serial('評分與報告', () => {
+  const position = `評分職位-${Date.now()}`;
+  let studentEmail = '';
+  let interviewId = '';
+
+  test('答完面試後看到報告：總分、各維度、每題回饋與總評，評價後可以修改', async ({ page }) => {
+    await seedPosition(position, 2);
+    studentEmail = await seedStudent(PASSWORD);
+    await signIn(page, studentEmail, PASSWORD);
+    await page.getByLabel('搜尋職位').fill(position);
+    await page.getByRole('link', { name: new RegExp(position) }).click();
+    await page.getByRole('button', { name: '開始面試' }).click();
+
+    await expect(page.getByText('第 1 題 / 共 2 題')).toBeVisible();
+    await page.getByLabel('你的回答').fill('我的電話是 0912-345-678，我做過訂單系統。');
+    await page.getByRole('button', { name: '下一題' }).click();
+    await expect(page.getByText('第 2 題 / 共 2 題')).toBeVisible();
+    await page.getByLabel('你的回答').fill('我會先聽對方的想法 <b>再</b>用數據討論。');
+    await page.getByRole('button', { name: '完成面試' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '完成面試' }).click();
+
+    await expect(page).toHaveURL(/\/interviews\/[^/]+\/report$/);
+    interviewId = /interviews\/([^/]+)\/report/.exec(page.url())![1]!;
+
+    await expect(page.getByTestId('total-score')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('heading', { name: '各維度表現' })).toBeVisible();
+    await expect(page.getByRole('meter')).toHaveCount(4);
+    await expect(page.getByText('假評語：維度 d1 表現穩定。')).toBeVisible();
+    await expect(page.getByText('假回饋：第 1 題回答清楚。')).toBeVisible();
+    await expect(page.getByText('假回饋：第 2 題回答清楚。')).toBeVisible();
+    await expect(page.getByText('假總評：整體表現不錯')).toBeVisible();
+    // 學生看到自己寫的原始回答；內容當成純文字顯示，標籤不會被執行。
+    await expect(page.getByText('我的電話是 0912-345-678，我做過訂單系統。')).toBeVisible();
+    await expect(page.getByText('我會先聽對方的想法 <b>再</b>用數據討論。')).toBeVisible();
+
+    await page.getByRole('button', { name: '4 分' }).click();
+    await page.getByLabel('想補充的意見（選填）').fill('回饋很具體');
+    await page.getByRole('button', { name: '送出評價' }).click();
+    await expect(page.getByText('已送出評價，謝謝你的回饋。')).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByRole('button', { name: '4 分' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(page.getByLabel('想補充的意見（選填）')).toHaveValue('回饋很具體');
+    await page.getByRole('button', { name: '5 分' }).click();
+    await page.getByRole('button', { name: '更新評價' }).click();
+    await expect(page.getByText('已送出評價，謝謝你的回饋。')).toBeVisible();
+
+    await expect(page.getByRole('link', { name: '再練一次' })).toBeVisible();
+    await expect(page.getByRole('link', { name: '回首頁' })).toBeVisible();
+
+    // 我的紀錄連到報告；從面試頁進來也會轉到報告。
+    await page.getByRole('link', { name: '我的紀錄' }).first().click();
+    await page.getByRole('link', { name: '查看報告' }).click();
+    await expect(page).toHaveURL(new RegExp(`/interviews/${interviewId}/report$`));
+    await page.goto(`/interviews/${interviewId}`);
+    await expect(page).toHaveURL(new RegExp(`/interviews/${interviewId}/report$`));
+  });
+
+  test('別的學生打開這份報告看到找不到', async ({ page }) => {
+    const other = await seedStudent(PASSWORD);
+    await signIn(page, other, PASSWORD);
+    await page.goto(`/interviews/${interviewId}/report`);
+    await expect(page.getByText('找不到這場面試。')).toBeVisible();
+  });
+
+  test('超級管理員在面試紀錄看到這場面試：原始與遮蔽後的回答、分數、提示詞；評分失敗時可以重新評分', async ({
+    page,
+  }) => {
+    await signIn(page, ADMIN.email, ADMIN.password);
+    await page.goto('/admin/interviews');
+    await expect(page.getByRole('heading', { name: '面試紀錄' })).toBeVisible();
+    const row = page.getByRole('row', { name: new RegExp(studentEmail) });
+    await expect(row).toContainText(position);
+    await expect(row.getByText('已完成')).toBeVisible();
+    await expect(row.getByText('資訊工程系')).toBeVisible();
+
+    await page.getByLabel('狀態').selectOption('score_failed');
+    await page.getByRole('button', { name: '篩選' }).click();
+    await expect(page.getByText('沒有符合條件的面試紀錄。')).toBeVisible();
+    await page.getByRole('link', { name: '清除條件' }).first().click();
+
+    await page
+      .getByRole('row', { name: new RegExp(studentEmail) })
+      .getByRole('link', { name: '查看' })
+      .click();
+    await expect(page).toHaveURL(new RegExp(`/admin/interviews/${interviewId}$`));
+    await expect(
+      page.getByText('我的電話是 0912-345-678，我做過訂單系統。', { exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText('我的電話是 [電話]，我做過訂單系統。', { exact: true }),
+    ).toBeVisible();
+    // 送給模型的提示詞也是遮蔽後的版本。
+    await page.getByText('評分提示詞').click();
+    const prompt = page.locator('pre').last();
+    await expect(prompt).toContainText('我的電話是 [電話]，我做過訂單系統。');
+    await expect(prompt).not.toContainText('0912-345-678');
+    await expect(page.getByRole('button', { name: '重新評分' })).toHaveCount(0);
+
+    // 模擬重試用完仍然失敗：改成評分失敗後，由管理員重新評分，背景工作評完就回到已完成。
+    await setInterviewStatus(interviewId, 'score_failed');
+    await page.reload();
+    await expect(page.getByText('評分失敗')).toBeVisible();
+    await page.getByRole('button', { name: '重新評分' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '重新評分' }).click();
+    await expect(page.getByText('已重新排入評分')).toBeVisible();
+    await expect(async () => {
+      await page.reload();
+      await expect(page.getByRole('main').getByText('已完成')).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 30_000 });
+    await signOut(page);
+  });
+
+  test('他系的系所管理員看不到這場面試，用網址打開也是找不到', async ({ page }) => {
+    await seedDepartment(OTHER_DEPARTMENT);
+    const adminEmail = await seedDeptAdmin(OTHER_DEPARTMENT, PASSWORD);
+    await signIn(page, adminEmail, PASSWORD);
+    await page.goto('/admin/interviews');
+    await expect(page.getByRole('heading', { name: '面試紀錄' })).toBeVisible();
+    await expect(page.getByText(studentEmail)).toHaveCount(0);
+    await expect(page.getByText('還沒有面試紀錄。')).toBeVisible();
+
+    await page.goto(`/admin/interviews/${interviewId}`);
+    await expect(page.getByText(position)).toHaveCount(0);
+    await expect(page.getByText(studentEmail)).toHaveCount(0);
+    expect((await page.request.get(`/api/admin/interviews/${interviewId}`)).status()).toBe(404);
+  });
+});

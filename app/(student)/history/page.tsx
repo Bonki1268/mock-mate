@@ -47,6 +47,11 @@ export default async function HistoryPage() {
                       <Link href={`/interviews/${item.id}`}>繼續作答</Link>
                     </Button>
                   )}
+                  {item.status === 'scored' && (
+                    <Button asChild audience="student">
+                      <Link href={`/interviews/${item.id}/report`}>查看報告</Link>
+                    </Button>
+                  )}
                 </div>
               </Card>
             </li>

@@ -1,0 +1,220 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { Loader2 } from 'lucide-react';
+import { Alert } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Card, CardTitle } from '@/components/ui/card';
+import { Textarea } from '@/components/ui/textarea';
+import { useToast } from '@/components/ui/toast';
+import { api } from '@/lib/api';
+import type { ReportView } from '@/shared/interviews/report';
+import { RATING_COMMENT_MAX } from '@/shared/schemas/interviews';
+
+const POLL_MS = 3000;
+type Scored = Extract<ReportView, { status: 'scored' }>;
+
+/** 回饋報告（SCO-03）：所有文字都以純文字顯示（SCO-06），不使用 dangerouslySetInnerHTML。 */
+export function Report({ id }: { id: string }) {
+  const router = useRouter();
+  const report = useQuery({
+    queryKey: ['report', id],
+    queryFn: () => api<ReportView>(`/api/interviews/${id}/report`, { method: 'GET' }),
+    refetchInterval: (query) => (query.state.data?.status === 'scoring' ? POLL_MS : false),
+  });
+
+  const status = report.data?.status;
+  // 還在作答、已放棄或出題失敗的面試沒有報告，回到面試頁，由它依狀態顯示。
+  const hasReport = status === undefined || ['scored', 'scoring', 'score_failed'].includes(status);
+  useEffect(() => {
+    if (!hasReport) router.replace(`/interviews/${id}`);
+  }, [hasReport, router, id]);
+
+  if (report.error) {
+    return (
+      <Card className="flex flex-col gap-4">
+        <Alert variant="error">{report.error.message}</Alert>
+        <Actions />
+      </Card>
+    );
+  }
+  const data = report.data;
+  if (!data) return <p role="status">載入中…</p>;
+
+  switch (data.status) {
+    case 'scored':
+      return <ScoredReport id={id} report={data} />;
+    case 'scoring':
+      return (
+        <Card role="status" className="flex flex-col items-center gap-3 py-12 text-center">
+          <Loader2 className="size-8 animate-spin text-primary" aria-hidden />
+          <h1 className="text-section font-semibold">評分中</h1>
+          <p className="text-ink-soft">
+            正在為「{data.positionName}
+            」評分，通常不用多久。你可以留在這裡等，也可以先離開，之後從「我的紀錄」回來查看。
+          </p>
+          <Actions />
+        </Card>
+      );
+    case 'score_failed':
+      return (
+        <Card className="flex flex-col gap-4">
+          <h1 className="text-section font-semibold">報告產生中，請稍後再回來</h1>
+          <p className="text-ink-soft">
+            「{data.positionName}
+            」的報告還沒有準備好，我們已經通知管理員處理。完成後可以從「我的紀錄」查看。
+          </p>
+          <Actions />
+        </Card>
+      );
+    default:
+      return <p role="status">載入中…</p>;
+  }
+}
+
+function Actions() {
+  return (
+    <div className="flex flex-wrap gap-3">
+      <Button asChild audience="student">
+        <Link href="/home">再練一次</Link>
+      </Button>
+      <Button asChild variant="secondary" audience="student">
+        <Link href="/home">回首頁</Link>
+      </Button>
+    </div>
+  );
+}
+
+function ScoredReport({ id, report }: { id: string; report: Scored }) {
+  return (
+    <div className="flex flex-col gap-6">
+      <Card className="flex flex-col gap-2">
+        <p className="text-caption text-ink-soft">{report.positionName}・面試報告</p>
+        <h1 className="text-title font-semibold">
+          總分{' '}
+          <span className="tabular" data-testid="total-score">
+            {report.totalScore}
+          </span>
+          <span className="text-section text-ink-soft"> / 100</span>
+        </h1>
+        {report.summary && <p className="whitespace-pre-wrap">{report.summary}</p>}
+      </Card>
+
+      <Card className="flex flex-col gap-4">
+        <CardTitle>各維度表現</CardTitle>
+        <ul className="flex flex-col gap-4">
+          {report.dimensions.map((d) => (
+            <li key={d.name} className="flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="font-medium">
+                  {d.name}
+                  <span className="ml-2 text-caption text-ink-soft">權重 {d.weight}%</span>
+                </h3>
+                <p className="tabular font-semibold">{d.score} 分</p>
+              </div>
+              <div
+                role="meter"
+                aria-label={`${d.name}分數`}
+                aria-valuenow={d.score}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                className="h-2 overflow-hidden rounded-full bg-line"
+              >
+                <div className="h-full bg-primary" style={{ width: `${d.score}%` }} />
+              </div>
+              {d.comment && <p className="whitespace-pre-wrap text-ink-soft">{d.comment}</p>}
+            </li>
+          ))}
+        </ul>
+      </Card>
+
+      <Card className="flex flex-col gap-4">
+        <CardTitle>每一題的回饋</CardTitle>
+        <ol className="flex flex-col gap-6">
+          {report.questions.map((q) => (
+            <li key={q.seq} className="flex flex-col gap-2">
+              <h3 className="font-medium">
+                第 {q.seq} 題：{q.content}
+              </h3>
+              <div>
+                <p className="text-caption text-ink-soft">你的回答</p>
+                <p className="whitespace-pre-wrap break-words">{q.answer || '（沒有回答）'}</p>
+              </div>
+              <div className="rounded-control bg-primary-soft p-3">
+                <p className="text-caption text-ink-soft">回饋</p>
+                <p className="whitespace-pre-wrap break-words">{q.feedback || '（沒有回饋）'}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </Card>
+
+      <Rating id={id} rating={report.rating} comment={report.ratingComment} />
+      <Actions />
+    </div>
+  );
+}
+
+/** SCO-07：1–5 分與選填意見，可以改了再送。 */
+function Rating({
+  id,
+  rating: savedRating,
+  comment: savedComment,
+}: {
+  id: string;
+  rating: number | null;
+  comment: string | null;
+}) {
+  const toast = useToast();
+  const [rating, setRating] = useState(savedRating ?? 0);
+  const [comment, setComment] = useState(savedComment ?? '');
+  const submit = useMutation({
+    mutationFn: () => api(`/api/interviews/${id}/rating`, { body: { rating, comment } }),
+    onSuccess: () => toast.success('已送出評價，謝謝你的回饋。'),
+  });
+
+  return (
+    <Card className="flex flex-col gap-4">
+      <CardTitle>這份報告對你有幫助嗎？</CardTitle>
+      <div role="group" aria-label="報告實用度評分" className="flex flex-wrap gap-2">
+        {[1, 2, 3, 4, 5].map((n) => (
+          <Button
+            key={n}
+            type="button"
+            audience="student"
+            variant={rating === n ? 'primary' : 'secondary'}
+            aria-pressed={rating === n}
+            aria-label={`${n} 分`}
+            className="min-w-12 px-0"
+            onClick={() => setRating(n)}
+          >
+            {n}
+          </Button>
+        ))}
+      </div>
+      <p className="text-caption text-ink-soft">1 分是完全沒幫助，5 分是非常有幫助。</p>
+      <label className="flex flex-col gap-1.5">
+        <span className="font-medium">想補充的意見（選填）</span>
+        <Textarea
+          value={comment}
+          maxLength={RATING_COMMENT_MAX}
+          onChange={(e) => setComment(e.target.value)}
+        />
+      </label>
+      {submit.error && <Alert variant="error">{submit.error.message}</Alert>}
+      <div>
+        <Button
+          audience="student"
+          loading={submit.isPending}
+          disabled={rating === 0}
+          onClick={() => submit.mutate()}
+        >
+          {savedRating === null && !submit.isSuccess ? '送出評價' : '更新評價'}
+        </Button>
+      </div>
+    </Card>
+  );
+}

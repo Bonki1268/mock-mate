@@ -239,3 +239,31 @@ export async function resetAiConfig(): Promise<void> {
     await client.end();
   }
 }
+
+/** 直接在資料庫建立一個系所，給「他系」的測試用。 */
+export async function seedDepartment(name: string): Promise<void> {
+  const client = dbClient();
+  await client.connect();
+  try {
+    await client.query(
+      'INSERT INTO departments (id, name, updated_at) VALUES (gen_random_uuid(), $1, now())',
+      [name],
+    );
+  } finally {
+    await client.end();
+  }
+}
+
+/** 直接改面試的狀態，模擬背景工作用完重試仍然失敗等難以等到的情況。 */
+export async function setInterviewStatus(id: string, status: string): Promise<void> {
+  const client = dbClient();
+  await client.connect();
+  try {
+    await client.query(
+      'UPDATE interviews SET status = $1::"InterviewStatus", updated_at = now() WHERE id = $2::uuid',
+      [status, id],
+    );
+  } finally {
+    await client.end();
+  }
+}

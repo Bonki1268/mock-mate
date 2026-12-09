@@ -1,8 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { POST as rescoreRoute } from '@/app/api/admin/interviews/[id]/rescore/route';
 import { getDb } from '@/server/db';
-import { FakeProvider } from '@/server/ai/fake-provider';
-import { readScoringExpectation } from '@/server/ai/scoring-prompt';
 import { handleScoreInterview } from '@/server/jobs/score-interview';
 import { SCORE_INTERVIEW_QUEUE_OPTIONS } from '@/server/jobs/queue';
 import {
@@ -11,13 +9,14 @@ import {
   scoringTimeoutMs,
 } from '@/server/services/interview-scoring';
 import { sweepInterviews } from '@/server/services/interview-sweep';
-import { getInterview, submitAnswer } from '@/server/services/interviews';
+import { getInterview } from '@/server/services/interviews';
 import { updateSettings } from '@/server/settings/service';
 import { aiConfig, routerDeps } from './helpers/ai';
 import { configureMail, startMailWorker, stopMailWorker } from './helpers/app';
 import { jsonRequest } from './helpers/app';
 import { requestAs, resetDb, seedDepartment, seedUser } from './helpers/db';
 import { seedInProgress, seedOpenPosition } from './helpers/interview';
+import { broken, finishInterview, scorer } from './helpers/scoring';
 import { mailCount, waitForMail } from './helpers/mailpit';
 import type { UserId } from '@/shared/ids';
 
@@ -36,19 +35,6 @@ const queuedScoring = async () =>
     )
   ).map((r) => r.data.interviewId);
 
-/** 走真正的作答流程把面試答完；最後一題送出時面試進入評分。 */
-async function finishInterview(answers: string[], opts: { departmentId?: string } = {}) {
-  const student = await seedUser({ role: 'student', departmentId: opts.departmentId });
-  const position = await seedOpenPosition({ questionCount: answers.length });
-  const id = await seedInProgress(student.id, position, { questions: answers.length });
-  for (const [i, text] of answers.entries()) {
-    await getInterview(student.id, id);
-    const last = i === answers.length - 1;
-    await submitAnswer(student.id, id, { seq: i + 1, text }, last ? 'finish' : 'next');
-  }
-  return { student, id };
-}
-
 const interview = (id: string) =>
   getDb().interview.findUniqueOrThrow({
     where: { id },
@@ -57,23 +43,6 @@ const interview = (id: string) =>
       questions: { orderBy: { seq: 'asc' }, include: { answer: true } },
     },
   });
-
-/** 依提示詞裡的維度與題號回傳符合格式的評分；score 決定每個維度的分數。 */
-const scorer = (score: number | ((i: number) => number) = 80) =>
-  new FakeProvider((req) => {
-    const { dimensionKeys, questionSeqs } = readScoringExpectation(req);
-    return {
-      dimensions: dimensionKeys.map((key, i) => ({
-        key,
-        score: typeof score === 'function' ? score(i) : score,
-        comment: `評語 ${key}`,
-      })),
-      questions: questionSeqs.map((seq) => ({ seq, feedback: `回饋 ${seq}` })),
-      summary: '整體總評與建議',
-    };
-  });
-const broken = () =>
-  new FakeProvider(() => ({ dimensions: [], questions: [], summary: '', unexpected: true }));
 
 describe('進入評分的每條路徑都在同一個交易內排入評分工作', () => {
   it('學生送出最後一題', async () => {

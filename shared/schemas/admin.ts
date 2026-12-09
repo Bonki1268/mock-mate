@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { INTERVIEW_STATUSES } from '@/shared/interviews/status';
 import { Email } from '@/shared/schemas/auth';
 
 const Name = z.string().trim().min(1, '請填寫名稱。').max(50, '名稱最多 50 個字。');
@@ -73,6 +74,14 @@ export const StudentListQuery = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
 export type StudentListQuery = z.infer<typeof StudentListQuery>;
+
+export const InterviewListQuery = z.object({
+  status: z.enum(INTERVIEW_STATUSES).optional(),
+  positionId: z.uuid().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+export type InterviewListQuery = z.infer<typeof InterviewListQuery>;
 
 export const TestEmailInput = z.object({ to: Email });
 export type TestEmailInput = z.infer<typeof TestEmailInput>;

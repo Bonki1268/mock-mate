@@ -19,3 +19,18 @@ export const TranscriptionFields = z.object({
   duration: z.coerce.number().positive().max(3600),
 });
 export type TranscriptionFields = z.infer<typeof TranscriptionFields>;
+
+export const RATING_COMMENT_MAX = 500;
+export const RatingInput = z.object({
+  rating: z
+    .number()
+    .int('請選擇 1 到 5 分。')
+    .min(1, '請選擇 1 到 5 分。')
+    .max(5, '請選擇 1 到 5 分。'),
+  comment: z
+    .string()
+    .trim()
+    .max(RATING_COMMENT_MAX, `意見最多 ${RATING_COMMENT_MAX} 個字。`)
+    .optional(),
+});
+export type RatingInput = z.infer<typeof RatingInput>;

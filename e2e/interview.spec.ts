@@ -55,11 +55,12 @@ test('選職位、開始面試、答完每一題，最後進入評分中，紀�
   await answer.fill('第三題的回答');
   await page.getByRole('button', { name: '完成面試' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '完成面試' }).click();
-  await expect(page.getByRole('heading', { name: '評分中' })).toBeVisible();
+  // 送出最後一題後進入報告頁；背景工作很快就評完，所以評分中與報告都可能先出現。
+  await expect(page).toHaveURL(/\/interviews\/[^/]+\/report$/);
 
   await page.getByRole('link', { name: '我的紀錄' }).first().click();
   await expect(page.getByRole('heading', { name: position })).toBeVisible();
-  await expect(page.getByText('評分中', { exact: true })).toBeVisible();
+  await expect(page.getByText(/^(評分中|已完成)$/)).toBeVisible();
   await expect(page.getByRole('link', { name: '繼續作答' })).toHaveCount(0);
 
   await page.getByRole('link', { name: '職位' }).click();

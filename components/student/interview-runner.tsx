@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Clock, Loader2 } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
@@ -31,6 +32,14 @@ export function InterviewRunner({ id }: { id: string }) {
     queryFn: () => api<InterviewView>(`/api/interviews/${id}`, { method: 'GET' }),
     refetchInterval: (query) => (query.state.data?.status === 'generating' ? 2000 : false),
   });
+
+  const router = useRouter();
+  const status = view.data?.status;
+  // 送出最後一題之後（或回來時已經評分）直接看報告頁，它負責顯示評分中、失敗與完成的樣子。
+  const reportReady = status === 'scoring' || status === 'scored' || status === 'score_failed';
+  useEffect(() => {
+    if (reportReady) router.replace(`/interviews/${id}/report`);
+  }, [reportReady, router, id]);
 
   if (view.error) {
     return (
@@ -78,23 +87,7 @@ export function InterviewRunner({ id }: { id: string }) {
         />
       );
     default:
-      return (
-        <Card className="flex flex-col gap-4">
-          <h1 className="text-section font-semibold">評分中</h1>
-          <p className="text-ink-soft">
-            你已經完成「{data.positionName}
-            」，系統正在評分。可以先離開，稍後從「我的紀錄」回來查看。
-          </p>
-          <div className="flex flex-wrap gap-3">
-            <Button asChild audience="student">
-              <Link href="/history">我的紀錄</Link>
-            </Button>
-            <Button asChild variant="secondary" audience="student">
-              <Link href="/home">回首頁</Link>
-            </Button>
-          </div>
-        </Card>
-      );
+      return <p role="status">載入中…</p>;
   }
 }
 
