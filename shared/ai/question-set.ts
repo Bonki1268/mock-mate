@@ -6,11 +6,9 @@ export const GeneratedQuestion = z.object({
   content: z.string().trim().min(1).max(600),
 });
 
-/** 模型出題的固定回傳格式（TRD §6）。 */
 export const QuestionOutput = z.object({ questions: z.array(GeneratedQuestion).min(1).max(40) });
 export type QuestionOutput = z.infer<typeof QuestionOutput>;
 
-/** 提示詞中列出的題型代號與該題型要出的題數。 */
 export type TypeAllocation = { typeKey: string; count: number };
 
 export type QuestionIssue =

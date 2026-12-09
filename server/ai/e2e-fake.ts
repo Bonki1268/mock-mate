@@ -1,5 +1,3 @@
-import { z } from 'zod';
-import { QuestionOutput } from '@/shared/ai/question-set';
 import { ProviderError, type GenerateRequest } from './provider';
 import { readAllocation } from './prompt';
 
@@ -13,8 +11,8 @@ export function e2eFakeResponder(req: GenerateRequest<unknown>): unknown {
   const questions = readAllocation(req.user).flatMap(({ typeKey, count }) =>
     Array.from({ length: count }, (_, i) => ({
       typeKey,
-      content: `請說明你處理${typeKey === 't1' ? '第一類' : '這類'}工作的第 ${i + 1} 個實際經驗。`,
+      content: `請說明一個和題型 ${typeKey} 相關的實際工作經驗（第 ${i + 1} 題）。`,
     })),
   );
-  return z.parse(QuestionOutput, { questions });
+  return { questions };
 }

@@ -24,7 +24,6 @@ export class ProviderError extends Error {
   }
 }
 
-/** 所有模型呼叫的唯一介面。 */
 export interface LLMProvider {
   generate<T>(req: GenerateRequest<T>): Promise<GenerateResult<T>>;
   testConnection(): Promise<ConnectionCheck>;
