@@ -59,6 +59,21 @@ export const SETTINGS = {
     label: '可註冊的信箱網域',
     help: '只有這些網域的信箱能註冊，例如 school.edu.tw。留空代表暫不開放註冊。',
   }),
+  student_id_pattern: def({
+    schema: z.string().refine((v) => {
+      try {
+        new RegExp(v);
+        return true;
+      } catch {
+        return false;
+      }
+    }, '格式寫法不正確'),
+    default: '',
+    secret: false,
+    tab: 'general',
+    label: '學號格式',
+    help: '信箱 @ 前面必須符合的格式，不分大小寫。例如 b\\d{8} 代表 b 開頭加 8 位數字。留空代表不檢查。',
+  }),
   token_ttl_minutes: def({
     schema: posInt.max(10080),
     default: 60,

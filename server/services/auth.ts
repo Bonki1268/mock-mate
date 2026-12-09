@@ -28,7 +28,7 @@ function normalizeDomain(d: string): string {
   return d.trim().replace(/^@/, '').toLowerCase();
 }
 
-async function assertAllowedDomain(email: string): Promise<void> {
+async function assertAllowedEmail(email: string): Promise<void> {
   const allowed = (await getSetting('allowed_email_domains')).map(normalizeDomain);
   if (allowed.length === 0) {
     throw new AppError('validation_error', '目前還沒有開放註冊。請聯絡系辦。');
@@ -40,6 +40,10 @@ async function assertAllowedDomain(email: string): Promise<void> {
       `這個信箱不能用來註冊，請使用學校信箱（${allowed.map((d) => `@${d}`).join('、')}）。`,
     );
   }
+  const pattern = await getSetting('student_id_pattern');
+  if (pattern && !new RegExp(`^(?:${pattern})$`, 'i').test(email.split('@')[0] ?? '')) {
+    throw new AppError('validation_error', '請用你的學號信箱註冊，@ 前面要是你的學號。');
+  }
 }
 
 /**
@@ -47,7 +51,7 @@ async function assertAllowedDomain(email: string): Promise<void> {
  * 沒驗證的重寄驗證信，驗證過的寄「你已經有帳號」，不透露信箱是否存在。
  */
 export async function register(input: RegisterInput): Promise<void> {
-  await assertAllowedDomain(input.email);
+  await assertAllowedEmail(input.email);
   const db = getDb();
   const [department, cohort] = await Promise.all([
     db.department.findFirst({ where: { id: input.departmentId, isActive: true } }),

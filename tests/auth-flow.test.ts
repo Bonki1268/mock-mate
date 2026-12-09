@@ -92,6 +92,26 @@ describe('註冊', () => {
     expect(await getDb().user.count()).toBe(0);
   });
 
+  it('設定學號格式後，只有符合格式的信箱能註冊，大小寫視為相同', async () => {
+    await getDb().setting.create({
+      data: { key: 'student_id_pattern', value: 'b\\d{8}', isSecret: false },
+    });
+    for (const email of [
+      'teacher@school.edu.tw',
+      'm11305012@school.edu.tw',
+      'b1130501@school.edu.tw',
+    ]) {
+      const res = await register(post('/api/auth/register', registration({ email })));
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.message).toContain('學號');
+    }
+    expect(await getDb().user.count()).toBe(0);
+    const ok = await register(
+      post('/api/auth/register', registration({ email: 'B11305012@school.edu.tw' })),
+    );
+    expect(ok.status).toBe(200);
+  });
+
   it('尚未設定任何網域時不開放註冊', async () => {
     await getDb().setting.deleteMany({ where: { key: 'allowed_email_domains' } });
     const res = await register(post('/api/auth/register', registration()));
