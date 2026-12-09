@@ -155,10 +155,10 @@ export async function runSteps<T>(
           status: accepted ? 'ok' : 'invalid',
           latencyMs: Date.now() - startedAt,
           usage,
-          errorMessage: accepted ? undefined : '輸出未通過題數、題型或禁問檢查。',
+          errorMessage: accepted ? undefined : '輸出未通過內容檢查（題數、題型、禁問或評分維度）。',
         });
         if (accepted) return { kind: 'ok', data: result.data, step, overBudget };
-        last = { reason: 'invalid', message: '輸出未通過題數、題型或禁問檢查。' };
+        last = { reason: 'invalid', message: '輸出未通過內容檢查（題數、題型、禁問或評分維度）。' };
       } catch (error) {
         const failure = failureOf(error);
         last = failure;
