@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { type Page } from '@playwright/test';
 import { ADMIN } from './global-setup';
-import { expect, test, linkInMail, login, signIn, uniqueEmail } from './helpers';
+import { expect, test, linkInMail, login, signIn, uniqueEmail, signOut } from './helpers';
 
 async function setPasswordFromMail(page: Page, email: string, password: string) {
   await page.goto(await linkInMail(email, '設定密碼'));
@@ -23,7 +23,7 @@ test('超級管理員新增系所管理員；對方設好密碼後只看得到�
     page.getByRole('row', { name: new RegExp(email) }).getByText('待設定密碼'),
   ).toBeVisible();
 
-  await page.getByRole('button', { name: '登出' }).click();
+  await signOut(page);
   await expect(page).toHaveURL(/\/login$/);
   await setPasswordFromMail(page, email, 'dept admin pass 1');
   await signIn(page, email, 'dept admin pass 1');
@@ -61,7 +61,7 @@ test('只有一位超級管理員時每頁都有提醒，第二位設好密碼�
   await page.getByRole('dialog').getByRole('button', { name: '停用' }).click();
   await expect(page.getByText('這是最後一位可以登入的超級管理員')).toBeVisible();
 
-  await page.getByRole('button', { name: '登出' }).click();
+  await signOut(page);
   await setPasswordFromMail(page, second, 'second root pass 1');
   await signIn(page, ADMIN.email, ADMIN.password);
   await page.goto('/admin');

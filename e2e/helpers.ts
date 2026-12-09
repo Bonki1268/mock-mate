@@ -74,6 +74,12 @@ export async function signIn(page: Page, email: string, password: string) {
   await page.waitForURL((url) => !url.pathname.startsWith('/login'));
 }
 
+/** 登出並等到回到登入頁；還沒登出完就開 /login，會因為仍在登入狀態被導回首頁。 */
+export async function signOut(page: Page) {
+  await page.getByRole('button', { name: '登出' }).click();
+  await page.waitForURL(/\/login/);
+}
+
 /** 直接在資料庫建立一位系所管理員（已驗證、已設好密碼），省去寄信與設定密碼的步驟。 */
 export async function seedDeptAdmin(departmentName: string, password: string): Promise<string> {
   const email = uniqueEmail('deptadmin');

@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { ADMIN } from './global-setup';
-import { expect, test, linkInMail, login, register, signIn, uniqueEmail } from './helpers';
+import { expect, test, linkInMail, login, register, signIn, uniqueEmail, signOut } from './helpers';
 
 const OTHER_DEPT = '外語系';
 
@@ -34,7 +34,7 @@ test('系所管理員只看得到本系學生，可以停用、啟用、寄重�
   await page.goto('/admin/students');
   await expect(page.getByRole('cell', { name: mine })).toBeVisible();
   await expect(page.getByRole('cell', { name: theirs })).toBeVisible();
-  await page.getByRole('button', { name: '登出' }).click();
+  await signOut(page);
 
   // 系所管理員
   await page.goto(await linkInMail(adminEmail, '設定密碼'));

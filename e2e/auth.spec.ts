@@ -1,5 +1,5 @@
 import { ADMIN } from './global-setup';
-import { expect, test, linkInMail, login, register, uniqueEmail } from './helpers';
+import { expect, test, linkInMail, login, register, uniqueEmail, signOut } from './helpers';
 
 test('未登入開啟後台會先到登入頁，登入後回到原本的頁面', async ({ page }) => {
   await page.goto('/admin');
@@ -29,7 +29,7 @@ test('學生註冊、收信驗證、登入後到首頁，在帳號頁看得到�
   await expect(page.getByText('資訊工程系')).toBeVisible();
   await expect(page.getByText('115 屆')).toBeVisible();
 
-  await page.getByRole('button', { name: '登出' }).click();
+  await signOut(page);
   await expect(page).toHaveURL(/\/login$/);
   await page.goto('/home');
   await expect(page).toHaveURL(/\/login\?next=%2Fhome$/);

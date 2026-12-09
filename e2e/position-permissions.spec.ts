@@ -1,5 +1,5 @@
 import { ADMIN, DEPARTMENT } from './global-setup';
-import { expect, test, seedDeptAdmin, signIn } from './helpers';
+import { expect, test, seedDeptAdmin, signIn, signOut } from './helpers';
 
 test('系所管理員在 sAdmin 開放前看不到職位庫，開放後可以為本系新增職位', async ({ page }) => {
   const password = 'dept admin pass 1';
@@ -18,7 +18,7 @@ test('系所管理員在 sAdmin 開放前看不到職位庫，開放後可以為
   await page.getByLabel('新增職位類別').fill(category);
   await page.getByRole('button', { name: '新增', exact: true }).click();
   await expect(page.getByRole('cell', { name: category }).first()).toBeVisible();
-  await page.getByRole('button', { name: '登出' }).click();
+  await signOut(page);
 
   // 預設關閉：選單沒有職位庫與備用題庫，直接開網址是 403 頁面
   await signIn(page, email, password);
@@ -34,7 +34,7 @@ test('系所管理員在 sAdmin 開放前看不到職位庫，開放後可以為
   const api = await page.request.get('/api/admin/positions');
   expect(api.status()).toBe(404);
   await page.goto('/admin');
-  await page.getByRole('button', { name: '登出' }).click();
+  await signOut(page);
 
   // sAdmin 開放這個系所
   await signIn(page, ADMIN.email, ADMIN.password);
@@ -48,7 +48,7 @@ test('系所管理員在 sAdmin 開放前看不到職位庫，開放後可以為
   ).toBeVisible();
   await grant.getByRole('button', { name: '開放權限' }).click();
   await expect(page.getByText(`已開放${DEPARTMENT}維護職位庫。`)).toBeVisible();
-  await page.getByRole('button', { name: '登出' }).click();
+  await signOut(page);
 
   // 開放後：看得到職位庫與備用題庫，新增的職位固定是本系
   await signIn(page, email, password);
