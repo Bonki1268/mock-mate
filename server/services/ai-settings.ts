@@ -9,7 +9,7 @@ import { checkTestToken, issueTestToken, settingsDigest } from '@/server/ai/test
 import { getSetting, updateSettings } from '@/server/settings/service';
 import { DEFAULT_BANNED_TOPICS, DEFAULT_TONE } from '@/shared/ai/default-rules';
 import { QuestionOutput, validateQuestionSet } from '@/shared/ai/question-set';
-import type { AiConfig, AiSettingsInput, AiSettingsSave } from '@/shared/schemas/ai';
+import type { AiConfig, AiConnection, AiSettingsInput, AiSettingsSave } from '@/shared/schemas/ai';
 
 type SuperAdmin = Extract<Actor, { role: 'super_admin' }>;
 type Ctx = { ip: string };
@@ -34,12 +34,25 @@ const SAMPLE_TYPES = [
   { typeKey: 't2', name: '專業知識', description: null, count: 2 },
 ];
 
-/** 沒帶新金鑰的連線沿用已儲存的金鑰；只留下設定中還存在的連線。 */
+/**
+ * 金鑰綁定它被送去的地方：同一個代號、同一種類，openai_compatible 還要是同一個網址，才能沿用。
+ * 否則留空就能把原金鑰帶到管理員改指的任意網址（issue #2）。
+ */
+export function keyStillBound(stored: AiConnection | undefined, next: AiConnection): boolean {
+  if (!stored || stored.id !== next.id || stored.kind !== next.kind) return false;
+  return stored.kind !== 'openai_compatible' || stored.baseUrl === (next as typeof stored).baseUrl;
+}
+
+/** 沒帶新金鑰的連線，只在仍綁定同一個目的地時沿用已儲存的金鑰；只留下設定中還存在的連線。 */
 async function effectiveKeys(config: AiConfig, replacements: Record<string, string>) {
-  const stored: Record<string, string | undefined> = await getSetting('ai_api_keys');
+  const [stored, storedConfig] = await Promise.all([
+    getSetting('ai_api_keys') as Promise<Record<string, string | undefined>>,
+    getSetting('ai_config'),
+  ]);
   return Object.fromEntries(
     config.connections.flatMap((c) => {
-      const key = replacements[c.id] || stored[c.id];
+      const previous = storedConfig.connections.find((s) => s.id === c.id);
+      const key = replacements[c.id] || (keyStillBound(previous, c) ? stored[c.id] : undefined);
       return key ? [[c.id, key]] : [];
     }),
   );
@@ -143,7 +156,7 @@ const EXPIRED_TEST = '測試結果已超過 30 分鐘，請重新測試。';
 export async function saveAiSettings(actor: SuperAdmin, input: AiSettingsSave, ctx: Ctx) {
   const [storedConfig, storedKeys] = await Promise.all([
     getSetting('ai_config'),
-    effectiveKeys(input.config, {}),
+    getSetting('ai_api_keys'),
   ]);
   const keys = await effectiveKeys(input.config, input.apiKeys);
   const next = settingsDigest(input.config, keys);
@@ -157,7 +170,7 @@ export async function saveAiSettings(actor: SuperAdmin, input: AiSettingsSave, c
       );
     }
   }
-  const keysChanged = !sameKeys(keys, await getSetting('ai_api_keys'));
+  const keysChanged = !sameKeys(keys, storedKeys);
   await updateSettings(
     actor,
     {
