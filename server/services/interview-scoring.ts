@@ -10,6 +10,7 @@ import { interviewScope } from '@/server/repos/scope';
 import { requireUuid } from '@/server/services/ids';
 import { lockInterview, transitionInterview } from '@/server/services/interview-state';
 import { normalizeAnswer } from '@/shared/security/normalize';
+import { detectInjectionFlags, detectScoreAnomalies } from '@/server/services/interview-flags';
 import { activeMaskRules } from '@/server/services/pii-rules';
 import { getSetting } from '@/server/settings/service';
 import { computeTotal } from '@/shared/ai/scoring';
@@ -44,8 +45,8 @@ export async function failScoring({ interviewId, round }: ScoreInterviewJob): Pr
 
 /**
  * 評分背景工作的一次嘗試：面試不在 scoring、或已經重新評分（輪次不符）就什麼都不做，所以重複送達、重試或和掃描工作撞在一起都安全。
- * 先正規化（SEC-02）再遮蔽個資（INT-04），只把遮蔽後的回答交給模型；成功時分數、每題回饋、總評、總分、提示詞與模型
- * 與狀態變更在同一個交易內寫入。
+ * 先正規化（SEC-02）再遮蔽個資（INT-04），接著偵測注入（SEC-03），只把遮蔽後的回答交給模型；成功時分數、每題回饋、總評、總分、提示詞與模型
+ * 與狀態變更在同一個交易內寫入；有任何標記原因（注入、分數異常）時，同一個交易內把面試標為待檢視並寫入操作日誌（SEC-04）。
  */
 export async function scoreForInterview(
   { interviewId, round }: ScoreInterviewJob,
@@ -55,6 +56,7 @@ export async function scoreForInterview(
   const interview = await db.interview.findUnique({
     where: { id: interviewId },
     include: {
+      student: { select: { departmentId: true } },
       positionVersion: { include: { position: { include: { category: true } } } },
       scoringScheme: { include: { dimensions: true } },
       questions: { orderBy: { seq: 'asc' }, include: { answer: true } },
@@ -64,14 +66,26 @@ export async function scoreForInterview(
 
   const rules = await activeMaskRules(db);
   const maxChars = await getSetting('answer_max_chars', db);
+  // 儲存時已經正規化過；這裡再做一次，讓舊資料與設定上限被調低之後的回答也一樣，且遮蔽比對到的是正規化後的文字（SEC-02）。
+  const normalized = interview.questions.map((q) => ({
+    seq: q.seq,
+    text: normalizeAnswer(q.answer?.rawText ?? '', maxChars),
+  }));
+  const masked = normalized.map((a) => ({ seq: a.seq, text: maskText(a.text, rules) }));
+
+  const routerDeps = deps ?? (await loadRouterDeps({ interviewId }));
+  // SEC-03：偵測只標記，不改變也不阻擋評分；偵測用的是送給模型的那份文字。
+  const injection = await detectInjectionFlags(db, routerDeps, masked, { interviewId });
   const answers = [];
   for (const q of interview.questions) {
-    // 儲存時已經正規化過；這裡再做一次，讓舊資料與設定上限被調低之後的回答也一樣，且遮蔽比對到的是正規化後的文字（SEC-02）。
-    const masked = maskText(normalizeAnswer(q.answer?.rawText ?? '', maxChars), rules);
+    const text = masked.find((a) => a.seq === q.seq)!.text;
     if (q.answer) {
-      await db.answer.update({ where: { id: q.answer.id }, data: { maskedText: masked } });
+      await db.answer.update({
+        where: { id: q.answer.id },
+        data: { maskedText: text, injectionRisk: injection.risks.get(q.seq) ?? null },
+      });
     }
-    answers.push({ seq: q.seq, question: q.content, answer: masked });
+    answers.push({ seq: q.seq, question: q.content, answer: text });
   }
 
   const dimensions = interview.scoringScheme.dimensions.toSorted(
@@ -79,7 +93,7 @@ export async function scoreForInterview(
   );
   const version = interview.positionVersion;
   const outcome = await scoreAnswers(
-    deps ?? (await loadRouterDeps({ interviewId })),
+    routerDeps,
     {
       dimensions,
       position: { ...contentFromRow(version), categoryName: version.position.category.name },
@@ -95,6 +109,16 @@ export async function scoreForInterview(
     scored.map((s) => ({ score: s.score, weight: Number(s.dimension.weight) })),
   );
 
+  const reasons = [
+    ...injection.reasons,
+    ...(await detectScoreAnomalies(db, {
+      interviewId,
+      positionId: version.positionId,
+      totalScore,
+      answers: normalized,
+    })),
+  ];
+
   return db.$transaction(async (tx) => {
     const won = await transitionInterview(
       tx,
@@ -106,10 +130,24 @@ export async function scoreForInterview(
         feedbackSummary: result.summary,
         scoringPromptText: outcome.promptText,
         scoringModelName: outcome.modelName,
+        flagReasons: reasons,
+        ...(reasons.length > 0 && { reviewStatus: 'pending' }),
       },
       { scoringRound: round },
     );
     if (!won) return 'skipped';
+    if (reasons.length > 0) {
+      await writeAudit(tx, {
+        actorId: null,
+        action: 'interview.flag',
+        targetType: 'interview',
+        targetId: interviewId,
+        departmentId:
+          interview.student?.departmentId ?? interview.archivedDepartmentId ?? undefined,
+        after: { kinds: reasons.map((r) => r.kind) },
+        ip: 'system',
+      });
+    }
     await tx.interviewScore.deleteMany({ where: { interviewId } });
     await tx.interviewScore.createMany({
       data: scored.map((s) => ({

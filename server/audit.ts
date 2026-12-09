@@ -1,7 +1,8 @@
 import type { Prisma } from '@/server/generated/prisma/client';
 
 export type AuditEntry = {
-  actorId: string;
+  /** 系統自己做的事（評分時的標記）沒有操作者。 */
+  actorId: string | null;
   action: string; // 例如 settings.update
   targetType: string;
   targetId?: string;

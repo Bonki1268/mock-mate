@@ -7,11 +7,14 @@ import { getInterview, submitAnswer } from '@/server/services/interviews';
 import { seedDepartment, seedUser } from './db';
 import { seedInProgress, seedOpenPosition } from './interview';
 
-export async function finishInterview(answers: string[], opts: { departmentId?: string } = {}) {
+export async function finishInterview(
+  answers: string[],
+  opts: { departmentId?: string; position?: Awaited<ReturnType<typeof seedOpenPosition>> } = {},
+) {
   // 沒有系所的學生帳號無法登入，所以預設給一個新的系所。
   const departmentId = opts.departmentId ?? (await seedDepartment(`系所 ${randomUUID()}`)).id;
   const student = await seedUser({ role: 'student', departmentId });
-  const position = await seedOpenPosition({ questionCount: answers.length });
+  const position = opts.position ?? (await seedOpenPosition({ questionCount: answers.length }));
   const id = await seedInProgress(student.id, position, { questions: answers.length });
   for (const [i, text] of answers.entries()) {
     await getInterview(student.id, id);

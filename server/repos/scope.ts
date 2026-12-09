@@ -74,3 +74,12 @@ export function interviewScope(actor: Actor): Prisma.InterviewWhereInput {
       return { studentId: actor.userId };
   }
 }
+
+/**
+ * 列入統計的面試：已評分、而且管理員沒有把它排除在統計之外（SCO-08）。
+ * 分數異常的職位平均與之後的儀表板都用這一個條件。
+ */
+export const countedInStats = {
+  status: 'scored',
+  excludedFromStats: false,
+} as const satisfies Prisma.InterviewWhereInput;
