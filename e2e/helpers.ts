@@ -2,6 +2,7 @@ import argon2 from 'argon2';
 import pg from 'pg';
 import { test as base, expect, type Page } from '@playwright/test';
 import { testDatabaseUrl } from '../tests/database-url';
+import { COHORT, DEPARTMENT } from './global-setup';
 
 const MAILPIT = 'http://127.0.0.1:8025/api/v1';
 
@@ -107,4 +108,65 @@ export async function seedDeptAdmin(departmentName: string, password: string): P
 export async function settle(page: Page, url: RegExp) {
   await page.waitForURL(url);
   await page.waitForTimeout(300);
+}
+
+function dbClient() {
+  return new pg.Client({
+    connectionString:
+      process.env.DATABASE_URL ?? 'postgresql://mockmate:mockmate@127.0.0.1:55432/mockmate',
+  });
+}
+
+/** 直接在資料庫建立一位已驗證的學生（資訊工程系、115 屆），省去註冊與收信。 */
+export async function seedStudent(password: string): Promise<string> {
+  const email = uniqueEmail('student');
+  const client = dbClient();
+  await client.connect();
+  try {
+    await client.query(
+      `INSERT INTO users (id, email, password_hash, role, department_id, cohort_id, email_verified_at, consent_at, updated_at)
+       SELECT gen_random_uuid(), $1, $2, 'student', d.id, c.id, now(), now(), now()
+       FROM departments d, cohorts c WHERE d.name = $3 AND c.label = $4`,
+      [email, await argon2.hash(password, { type: argon2.argon2id }), DEPARTMENT, COHORT],
+    );
+  } finally {
+    await client.end();
+  }
+  return email;
+}
+
+/**
+ * 直接在資料庫建立一個上架、適用全部系所的職位（一個題型、一個類別，不建備用題）。
+ * 出題由 MOCKMATE_FAKE_AI 的假服務商回答；職位名稱含 FAKE_FAIL 時假服務商會失敗，因為沒有備用題，整場出題失敗。
+ */
+export async function seedPosition(name: string, questionCount = 3): Promise<void> {
+  const client = dbClient();
+  await client.connect();
+  try {
+    const { rows } = await client.query<{ type_id: string; category_id: string }>(
+      `WITH t AS (INSERT INTO question_types (id, name, sort_order, updated_at) VALUES (gen_random_uuid(), $1, 0, now()) RETURNING id),
+            c AS (INSERT INTO position_categories (id, name, updated_at) VALUES (gen_random_uuid(), $1, now()) RETURNING id)
+       SELECT t.id AS type_id, c.id AS category_id FROM t, c`,
+      [`${name}-類`],
+    );
+    const { type_id: typeId, category_id: categoryId } = rows[0]!;
+    const creator = '00000000-0000-0000-0000-000000000000';
+    const position = await client.query<{ id: string }>(
+      `INSERT INTO positions (id, category_id, status, all_departments, created_by, updated_at)
+       VALUES (gen_random_uuid(), $1, 'active', true, $2, now()) RETURNING id`,
+      [categoryId, creator],
+    );
+    const positionId = position.rows[0]!.id;
+    const version = await client.query<{ id: string }>(
+      `INSERT INTO position_versions (id, position_id, version_no, name, description, question_count, type_ratio, difficulty, scoring_focus, department_ids, created_by, updated_at)
+       VALUES (gen_random_uuid(), $1, 1, $2, '負責後端服務的設計與維護。', $3, $4, 'medium', '["問題分析"]', '{"all":true,"ids":[]}', $5, now()) RETURNING id`,
+      [positionId, name, questionCount, JSON.stringify({ [typeId]: 100 }), creator],
+    );
+    await client.query('UPDATE positions SET current_version_id = $1 WHERE id = $2', [
+      version.rows[0]!.id,
+      positionId,
+    ]);
+  } finally {
+    await client.end();
+  }
 }
