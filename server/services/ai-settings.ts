@@ -148,7 +148,6 @@ async function trialGeneration(
   return { ...base, status: 'failed', message: `試出題失敗。${why}` };
 }
 
-/** 把固定的範例面試交給評分路由；輸出通過驗證（每個維度與每一題恰好一次）就算通過，分數與文字不顯示。 */
 async function trialScoring(
   deps: Awaited<ReturnType<typeof loadRouterDeps>>,
   connected: boolean,

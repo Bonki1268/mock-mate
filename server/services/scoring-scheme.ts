@@ -50,14 +50,12 @@ export type SchemeVersionView = {
   dimensions: DimensionInput[];
 };
 
-/** 維度一律依 sort_order 排序；面試評分時 d1..dn 也是這個順序。 */
 export function sortedDimensions(scheme: SchemeRow): DimensionInput[] {
   return scheme.dimensions
     .toSorted((a, b) => a.sortOrder - b.sortOrder)
     .map((d) => ({ name: d.name, description: d.description, weight: Number(d.weight) }));
 }
 
-/** 全部版本（新的在前）與目前版本；還沒有任何版本時 current 是 null。 */
 export async function getScoringSchemes(): Promise<{
   current: SchemeVersionView | null;
   versions: SchemeVersionView[];
@@ -135,7 +133,6 @@ export async function saveScoringScheme(actor: SuperAdmin, input: ScoringSave, c
   });
 }
 
-/** 還原：把舊版本的維度複製成一個新的版本，舊版本本身不會被改動。 */
 export async function restoreScoringScheme(actor: SuperAdmin, input: ScoringRestore, ctx: Ctx) {
   const notFound = '找不到這個版本，請重新整理頁面。';
   requireUuid(input.versionId, notFound);

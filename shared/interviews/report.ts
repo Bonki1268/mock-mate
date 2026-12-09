@@ -9,7 +9,6 @@ export type ReportDimension = {
 };
 export type ReportQuestion = { seq: number; content: string; answer: string; feedback: string };
 
-/** GET /interviews/:id/report 的回應；只有評分完成（scored）才有內容。 */
 export type ReportView = {
   id: string;
   positionName: string;

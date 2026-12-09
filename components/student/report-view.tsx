@@ -27,7 +27,6 @@ export function Report({ id }: { id: string }) {
   });
 
   const status = report.data?.status;
-  // 還在作答、已放棄或出題失敗的面試沒有報告，回到面試頁，由它依狀態顯示。
   const hasReport = status === undefined || ['scored', 'scoring', 'score_failed'].includes(status);
   useEffect(() => {
     if (!hasReport) router.replace(`/interviews/${id}`);

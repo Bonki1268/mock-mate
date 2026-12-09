@@ -2,10 +2,9 @@ import { ProviderError, type GenerateRequest, type TranscribeRequest } from './p
 import { readAllocation } from './prompt';
 import { readScoringExpectation } from './scoring-prompt';
 
-/** 職位名稱含這個字串時，假服務商的出題呼叫會失敗，端對端測試用來走備用題流程。 */
+/** 出題呼叫的職位名稱或評分呼叫的回答含這個字串時，假服務商會失敗，端對端測試用來走備用題與評分失敗流程。 */
 export const FAKE_FAIL_MARKER = 'FAKE_FAIL';
 
-/** 端對端測試的假回覆：出題照提示詞裡的題型配置回題目，評分照提示詞裡的維度與題號回分數；回答含 FAKE_FAIL 時評分失敗。 */
 export function e2eFakeResponder(req: GenerateRequest<unknown>): unknown {
   if (req.purpose === 'classify') return { forbidden: false };
   if (req.purpose === 'scoring') {

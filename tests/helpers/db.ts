@@ -11,7 +11,6 @@ export async function resetDb() {
   await resetPiiRules();
 }
 
-/** 個資規則表由 migration 寫入內建規則，不能清空；只刪掉自訂的，並把內建的還原成出廠內容。 */
 export async function resetPiiRules() {
   const db = getDb();
   await db.piiRule.deleteMany();

@@ -37,7 +37,6 @@ export async function startInterview(
     getSetting('ai_config'),
   ]);
 
-  // 開著的面試若已逾時，推進時會在這個交易內排入評分工作；佇列要先啟動好。
   await getBoss();
   return getDb().$transaction(async (tx) => {
     const locked = await tx.$queryRaw<{ id: string }[]>`

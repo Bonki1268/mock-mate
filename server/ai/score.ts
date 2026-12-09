@@ -14,10 +14,6 @@ export type ScoringOutcome =
   | { kind: 'failed'; attempts: Attempt[] }
   | { kind: 'budget_exceeded' };
 
-/**
- * 呼叫評分路由：輸出不合格（缺維度、缺題、代號重複）由路由重生一次，仍不合格再換下一步。
- * 不處理失敗的後續，是否重試由呼叫端（背景工作）決定。
- */
 export async function scoreAnswers(
   deps: RouterDeps,
   input: ScoringPromptInput,

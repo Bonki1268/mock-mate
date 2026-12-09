@@ -36,7 +36,6 @@ export function PiiRulesManager({ rules }: { rules: PiiRuleItem[] }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [deleting, setDeleting] = useState<PiiRuleItem | null>(null);
   const [sample, setSample] = useState('我的電話是 0912-345-678，信箱 student@example.com。');
-  const [masked, setMasked] = useState<string | null>(null);
 
   const done = (message: string) => {
     toast.success(message);
@@ -70,22 +69,20 @@ export function PiiRulesManager({ rules }: { rules: PiiRuleItem[] }) {
       done('已刪除規則。');
     },
   });
-  const test = useMutation({
-    mutationFn: (rule?: Draft) =>
-      api<{ masked: string }>('/api/admin/pii-rules/test', {
-        body: {
-          text: sample,
-          rule: rule && { id: rule.id, pattern: rule.pattern, replacement: rule.replacement },
-        },
-      }),
-    onSuccess: (r) => setMasked(r.masked),
-  });
+  const runTest = (rule?: Draft) =>
+    api<{ masked: string }>('/api/admin/pii-rules/test', {
+      body: {
+        text: sample,
+        rule: rule && { id: rule.id, pattern: rule.pattern, replacement: rule.replacement },
+      },
+    });
+  const pageTest = useMutation({ mutationFn: () => runTest() });
+  const draftTest = useMutation({ mutationFn: (rule: Draft) => runTest(rule) });
 
-  // 對話框裡的測試結果與頁面上的測試框共用 masked，開關對話框時清掉，避免互相顯示對方的結果。
   const open = (next: Draft | null) => {
     save.reset();
-    test.reset();
-    setMasked(null);
+    pageTest.reset();
+    draftTest.reset();
     setDraft(next);
   };
 
@@ -175,16 +172,16 @@ export function PiiRulesManager({ rules }: { rules: PiiRuleItem[] }) {
           />
         </Field>
         <div>
-          <Button loading={test.isPending && !draft} onClick={() => test.mutate(undefined)}>
+          <Button loading={pageTest.isPending} onClick={() => pageTest.mutate()}>
             測試遮蔽
           </Button>
         </div>
-        {test.error && !draft && <Alert variant="error">{test.error.message}</Alert>}
-        {masked !== null && !draft && (
+        {pageTest.error && <Alert variant="error">{pageTest.error.message}</Alert>}
+        {pageTest.data && (
           <section aria-label="遮蔽後的文字" className="flex flex-col gap-1.5">
             <h3 className="font-medium">遮蔽後的文字</h3>
             <p className="whitespace-pre-wrap break-words rounded-control border border-line bg-surface p-3">
-              {masked || '（空白）'}
+              {pageTest.data.masked || '（空白）'}
             </p>
           </section>
         )}
@@ -227,23 +224,23 @@ export function PiiRulesManager({ rules }: { rules: PiiRuleItem[] }) {
             <div>
               <Button
                 variant="secondary"
-                loading={test.isPending}
+                loading={draftTest.isPending}
                 disabled={!draft.pattern || !draft.replacement}
-                onClick={() => test.mutate(draft)}
+                onClick={() => draftTest.mutate(draft)}
               >
                 用範例文字測試這條規則
               </Button>
             </div>
-            {masked !== null && test.isSuccess && (
+            {draftTest.data && (
               <p
                 aria-label="這條規則的測試結果"
                 className="whitespace-pre-wrap break-words rounded-control border border-line p-3"
               >
-                {masked || '（空白）'}
+                {draftTest.data?.masked || '（空白）'}
               </p>
             )}
-            {(save.error ?? test.error) && (
-              <Alert variant="error">{(save.error ?? test.error)!.message}</Alert>
+            {(save.error ?? draftTest.error) && (
+              <Alert variant="error">{(save.error ?? draftTest.error)!.message}</Alert>
             )}
           </div>
         )}

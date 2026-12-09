@@ -28,7 +28,6 @@ export const PiiRuleUpdate = z
   .refine((v) => Object.keys(v).length > 0, '沒有要修改的內容。');
 export type PiiRuleUpdate = z.infer<typeof PiiRuleUpdate>;
 
-/** 測試遮蔽：貼上的文字，加上正在編輯、尚未儲存的規則（帶 id 就取代那一條，沒有 id 就接在最後）。 */
 export const PiiRuleTest = z.object({
   text: z.string().max(PII_LIMITS.testTextMax, `測試文字最多 ${PII_LIMITS.testTextMax} 個字。`),
   rule: z

@@ -10,7 +10,6 @@ import { resetDb } from './helpers/db';
 
 let scoringOutput: unknown;
 
-// 出題與連線測試用正常的假回覆，評分回傳測試指定的內容。
 vi.mock('@/server/ai/factory', () => ({
   createProvider: () =>
     new FakeProvider((req) => (req.purpose === 'scoring' ? scoringOutput : e2eFakeResponder(req)), {

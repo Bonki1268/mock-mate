@@ -10,7 +10,6 @@ type Admin = Extract<Actor, { role: 'dept_admin' | 'super_admin' }>;
 
 const NOT_FOUND = '找不到這場面試。';
 
-/** 所有面試紀錄的查詢都從這裡開始：範圍條件一律套上 interviewScope，他系的面試查不到就是 404。 */
 const scoped = (actor: Admin, extra: Prisma.InterviewWhereInput): Prisma.InterviewWhereInput => ({
   AND: [interviewScope(actor), extra],
 });
@@ -53,7 +52,6 @@ export async function listAdminInterviews(actor: Admin, query: InterviewListQuer
   };
 }
 
-/** 篩選用的職位清單：範圍內有面試紀錄的職位，名稱取最新的版本。 */
 export async function listInterviewPositions(actor: Admin) {
   const versions = await getDb().positionVersion.findMany({
     where: { interviews: { some: interviewScope(actor) } },
@@ -67,7 +65,6 @@ export async function listInterviewPositions(actor: Admin) {
     .sort((a, b) => a.name.localeCompare(b.name, 'zh-TW'));
 }
 
-/** 面試詳情：題目、原始與遮蔽後的回答、各維度分數、回饋、總評、兩份提示詞與模型名稱。 */
 export async function getAdminInterview(actor: Admin, id: string) {
   requireUuid(id, NOT_FOUND);
   const row = await getDb().interview.findFirst({

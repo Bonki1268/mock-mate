@@ -5,7 +5,6 @@ import { getInterview, submitAnswer } from '@/server/services/interviews';
 import { seedDepartment, seedUser } from './db';
 import { seedInProgress, seedOpenPosition } from './interview';
 
-/** 走真正的作答流程把面試答完；最後一題送出時面試進入評分。 */
 export async function finishInterview(answers: string[], opts: { departmentId?: string } = {}) {
   // 沒有系所的學生帳號無法登入，所以預設給一個新的系所。
   const departmentId = opts.departmentId ?? (await seedDepartment(`系所 ${randomUUID()}`)).id;
@@ -20,7 +19,6 @@ export async function finishInterview(answers: string[], opts: { departmentId?: 
   return { student, id };
 }
 
-/** 依提示詞裡的維度與題號回傳符合格式的評分；score 決定每個維度的分數。 */
 export const scorer = (score: number | ((i: number) => number) = 80) =>
   new FakeProvider((req) => {
     const { dimensionKeys, questionSeqs } = readScoringExpectation(req);

@@ -16,7 +16,6 @@ import type { UserId } from '@/shared/ids';
 import { resetDb, seedUser } from './helpers/db';
 import { seedInProgress, seedOpenPosition } from './helpers/interview';
 
-// syncInterview 直接在交易內呼叫，進入評分時會在交易內排入工作；佇列先啟動好。
 beforeAll(async () => {
   await getBoss();
 });

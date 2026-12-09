@@ -87,7 +87,6 @@ describe('評分設定版本', () => {
       expect(res.status, label).toBe(400);
     }
     expect(await getDb().scoringScheme.count()).toBe(0);
-    // 十個、合計 100 是允許的上限。
     const ten = Array.from({ length: 10 }, (_, i) => dim(`d${i}`, 10));
     expect((await save(cookie, { dimensions: ten, baseVersionId: null })).status).toBe(201);
   });
@@ -151,7 +150,6 @@ describe('評分設定版本', () => {
     expect(audit.actorId).toBe(userId);
     expect(audit.after).toMatchObject({ versionNo: 3, restoredFromVersionNo: 1 });
 
-    // 還原目前的版本、版本不存在、基準版本過期都被拒絕。
     const again = await restoreRoute(
       jsonRequest('/x', { versionId: current.id, baseVersionId: current.id }, { cookie }),
     );

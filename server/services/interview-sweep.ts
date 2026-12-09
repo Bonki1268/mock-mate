@@ -74,7 +74,6 @@ export async function sweepInterviews(now = new Date()) {
   for (const { id } of scoringStuck) {
     await failScoring(id).catch((err) => logger.error({ err, id }, '標記評分失敗時出錯'));
   }
-  // 推進逾期的面試時，最後一題送出會在交易內排入評分工作；佇列要先啟動好。
   if (overdue.length > 0) await getBoss();
   for (const { id } of overdue) {
     await db

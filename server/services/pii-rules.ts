@@ -20,7 +20,6 @@ export function listPiiRules(db: Db = getDb()) {
   return db.piiRule.findMany({ orderBy: [...ORDER] });
 }
 
-/** 評分前遮蔽回答用：啟用中的規則，依套用順序。 */
 export async function activeMaskRules(db: Db = getDb()): Promise<MaskRule[]> {
   return db.piiRule.findMany({
     where: { isActive: true },

@@ -75,10 +75,6 @@ export async function enqueueGeneration(job: GenerateInterviewJob): Promise<void
   await (await getBoss()).send(GENERATE_INTERVIEW_QUEUE, job, { singletonKey: job.interviewId });
 }
 
-/**
- * 面試轉成評分中的同一個交易內排入評分工作，兩者同生同死。
- * 呼叫端要先 await getBoss()：第一次啟動佇列要建立連線與資料表，不能佔用交易的逾時與面試列的鎖。
- */
 export async function enqueueScoring(job: ScoreInterviewJob, tx: Prisma.TransactionClient) {
   await (await getBoss()).send(SCORE_INTERVIEW_QUEUE, job, { db: inTransaction(tx) });
 }

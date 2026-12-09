@@ -5,7 +5,7 @@ import { loadRouterDeps } from '@/server/ai/deps';
 import { scoreAnswers } from '@/server/ai/score';
 import type { RouterDeps } from '@/server/ai/router';
 import type { Actor } from '@/server/auth/actor';
-import { enqueueEmail, getBoss } from '@/server/jobs/queue';
+import { enqueueEmail, getBoss, SCORE_INTERVIEW_QUEUE_OPTIONS } from '@/server/jobs/queue';
 import { interviewScope } from '@/server/repos/scope';
 import { requireUuid } from '@/server/services/ids';
 import { lockInterview, transitionInterview } from '@/server/services/interview-state';
@@ -21,13 +21,16 @@ type Admin = Extract<Actor, { role: 'dept_admin' | 'super_admin' }>;
 export type ScoringAttempt = 'scored' | 'failed' | 'skipped';
 
 const MARGIN_MS = 60_000;
-// 工作本身最多嘗試 4 次（第一次加 3 次重試），每次嘗試最壞要把每一步各跑兩輪（不合格會重生一次）。
-const ATTEMPTS = 4;
+const ATTEMPTS = SCORE_INTERVIEW_QUEUE_OPTIONS.retryLimit + 1;
+const ROUNDS_PER_STEP = 2;
+const RETRY_WAIT_MS =
+  SCORE_INTERVIEW_QUEUE_OPTIONS.retryDelay *
+  (2 ** SCORE_INTERVIEW_QUEUE_OPTIONS.retryLimit - 1) *
+  1000;
 
-/** 評分逾時：評分路由每一步的逾時秒數加總 × 4 次嘗試 × 2，再加一分鐘的餘裕；超過就視同評分失敗。 */
 export function scoringTimeoutMs(config: AiConfig): number {
   const seconds = config.routes.scoring.steps.reduce((sum, s) => sum + s.timeoutSeconds, 0);
-  return seconds * ATTEMPTS * 2 * 1000 + MARGIN_MS;
+  return seconds * ATTEMPTS * ROUNDS_PER_STEP * 1000 + RETRY_WAIT_MS + MARGIN_MS;
 }
 
 /**

@@ -41,7 +41,6 @@ describe('內建的遮蔽規則', () => {
   it('不是個資的數字與文字原樣保留', () => {
     const text = '我在 2024 年帶領 12 人團隊，把回應時間從 1200 ms 降到 300 ms，提升 35.5%。';
     expect(mask(text)).toBe(text);
-    // 太長的數字串不是電話，字母開頭但後面不是 8 碼的也不是身分證字號。
     expect(mask('訂單 0912345678901')).toBe('訂單 0912345678901');
     expect(mask('代碼 A12345678')).toBe('代碼 A12345678');
   });
@@ -171,7 +170,6 @@ describe('個資遮蔽規則 API', () => {
     await getDb().piiRule.update({ where: { id: email.id }, data: { isActive: false } });
     expect(await run({ text })).toBe('電話 [電話]，信箱 a@b.com，學號 b11012345');
 
-    // 新規則（沒有 id）接在最後。
     expect(await run({ text, rule: { pattern: 'b\\d{8}', replacement: '[學號]' } })).toBe(
       '電話 [電話]，信箱 a@b.com，學號 [學號]',
     );
@@ -179,7 +177,6 @@ describe('個資遮蔽規則 API', () => {
     expect(
       await run({ text, rule: { id: email.id, pattern: '\\S+@\\S+\\.com', replacement: '[信]' } }),
     ).toBe('電話 [電話]，信箱 [信]，學號 b11012345');
-    // 草稿不會被存起來。
     expect((await getDb().piiRule.findUniqueOrThrow({ where: { id: email.id } })).pattern).toBe(
       BUILTIN_PII_RULES[1].pattern,
     );

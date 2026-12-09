@@ -20,7 +20,6 @@ export default async function InterviewsPage({ searchParams }: { searchParams: P
   const raw = Object.fromEntries(
     Object.entries(await searchParams).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]),
   );
-  // 網址被改壞時退回預設值，不顯示錯誤頁。
   const query =
     InterviewListQuery.safeParse(Object.fromEntries(Object.entries(raw).filter(([, v]) => v)))
       .data ?? InterviewListQuery.parse({});

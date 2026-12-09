@@ -13,7 +13,6 @@ import { finishInterview, scorer } from './helpers/scoring';
 
 afterAll(stopQueue);
 beforeAll(async () => {
-  // 讓第一次排入工作的佇列啟動不佔用測試的交易。
   const { getBoss } = await import('@/server/jobs/queue');
   await getBoss();
 });
@@ -162,7 +161,6 @@ describe('管理員的面試紀錄', () => {
 
     const all = await call('');
     expect(all.total).toBe(2);
-    // 新的在前。
     expect(all.items.map((i: { id: string }) => i.id)).toEqual([pending.id, done.id]);
     const row = all.items.find((i: { id: string }) => i.id === done.id);
     expect(row).toMatchObject({

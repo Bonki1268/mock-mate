@@ -7,7 +7,6 @@ test('評分設定：權重合計不是 100 不能儲存，儲存後出現新版
   await expect(page.getByRole('heading', { name: '評分設定' })).toBeVisible();
   await expect(page.getByText('權重合計 100（必須是 100）')).toBeVisible();
 
-  // 還沒有任何版本時，第一次儲存就是第 1 版；要有兩個版本才能比對。
   const stamp = Date.now();
   const first = `維度甲-${stamp}`;
   const weight = page.getByLabel('維度 1 的權重（%）');

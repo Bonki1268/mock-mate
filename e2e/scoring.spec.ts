@@ -17,7 +17,6 @@ const OTHER_DEPARTMENT = `企業管理系-${Date.now()}`;
 
 test.afterAll(disableAllPositions);
 
-// 這幾個測試共用同一場面試：學生答完、看報告並評價，管理員查看紀錄、重新評分，他系的管理員查不到。
 test.describe.serial('評分與報告', () => {
   const position = `評分職位-${Date.now()}`;
   let studentEmail = '';
@@ -71,7 +70,6 @@ test.describe.serial('評分與報告', () => {
     await expect(page.getByRole('link', { name: '再練一次' })).toBeVisible();
     await expect(page.getByRole('link', { name: '回首頁' })).toBeVisible();
 
-    // 我的紀錄連到報告；從面試頁進來也會轉到報告。
     await page.getByRole('link', { name: '我的紀錄' }).first().click();
     await page.getByRole('link', { name: '查看報告' }).click();
     await expect(page).toHaveURL(new RegExp(`/interviews/${interviewId}/report$`));
@@ -113,14 +111,12 @@ test.describe.serial('評分與報告', () => {
     await expect(
       page.getByText('我的電話是 [電話]，我做過訂單系統。', { exact: true }),
     ).toBeVisible();
-    // 送給模型的提示詞也是遮蔽後的版本。
     await page.getByText('評分提示詞').click();
     const prompt = page.locator('pre').last();
     await expect(prompt).toContainText('我的電話是 [電話]，我做過訂單系統。');
     await expect(prompt).not.toContainText('0912-345-678');
     await expect(page.getByRole('button', { name: '重新評分' })).toHaveCount(0);
 
-    // 模擬重試用完仍然失敗：改成評分失敗後，由管理員重新評分，背景工作評完就回到已完成。
     await setInterviewStatus(interviewId, 'score_failed');
     await page.reload();
     await expect(page.getByText('評分失敗')).toBeVisible();

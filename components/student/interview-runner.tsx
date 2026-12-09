@@ -35,7 +35,6 @@ export function InterviewRunner({ id }: { id: string }) {
 
   const router = useRouter();
   const status = view.data?.status;
-  // 送出最後一題之後（或回來時已經評分）直接看報告頁，它負責顯示評分中、失敗與完成的樣子。
   const reportReady = status === 'scoring' || status === 'scored' || status === 'score_failed';
   useEffect(() => {
     if (reportReady) router.replace(`/interviews/${id}/report`);

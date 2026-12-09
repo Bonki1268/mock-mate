@@ -117,7 +117,6 @@ describe('評分', () => {
       `${provider.calls[0]!.system}\n\n${provider.calls[0]!.user}`,
     );
 
-    // 原始回答與遮蔽後的版本都保存；送出去的只有遮蔽後的。
     expect(row.questions.map((q) => [q.answer?.rawText, q.answer?.maskedText])).toEqual([
       ['我的電話是 0912-345-678', '我的電話是 [電話]'],
       ['信箱 a@b.com，身分證 A123456789', '信箱 [電子郵件]，身分證 [身分證字號]'],
@@ -252,7 +251,6 @@ describe('評分工作與失敗通知', () => {
     expect(await mailCount(disabled.email)).toBe(0);
     expect(await mailCount(bystander.email)).toBe(0);
 
-    // 輸的一方不寄信。
     expect(await failScoring(id)).toBe(false);
     await handleScoreInterview({ interviewId: id }, SCORE_INTERVIEW_QUEUE_OPTIONS.retryLimit);
     await new Promise((r) => setTimeout(r, 600));
@@ -262,8 +260,10 @@ describe('評分工作與失敗通知', () => {
 
 describe('掃描工作：卡在評分中的面試', () => {
   it('逾時門檻 = 評分路由各步驟逾時秒數總和 × 4 次嘗試 × 2 + 60 秒', () => {
-    expect(scoringTimeoutMs(aiConfig('cloud'))).toBe(30 * 4 * 2 * 1000 + 60_000);
-    expect(scoringTimeoutMs(aiConfig('local-then-cloud'))).toBe(60 * 4 * 2 * 1000 + 60_000);
+    expect(scoringTimeoutMs(aiConfig('cloud'))).toBe(30 * 4 * 2 * 1000 + 70_000 + 60_000);
+    expect(scoringTimeoutMs(aiConfig('local-then-cloud'))).toBe(
+      60 * 4 * 2 * 1000 + 70_000 + 60_000,
+    );
   });
 
   it('超過門檻的標為評分失敗並通知一次，還沒到的不動', async () => {

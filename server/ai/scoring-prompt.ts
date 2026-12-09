@@ -87,7 +87,6 @@ export function composeScoringPrompt(
 const DIMENSION_LINE = /^- (d\d+)｜/;
 const QUESTION_LINE = /^第 (\d+) 題：/;
 
-/** 假服務商用：從提示詞讀回維度代號與題號，產生符合格式的評分。 */
 export function readScoringExpectation(prompt: {
   system: string;
   user: string;

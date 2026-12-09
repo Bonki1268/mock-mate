@@ -17,7 +17,6 @@ export const ScoringOutput = z.object({
 export type ScoringOutput = z.infer<typeof ScoringOutput>;
 
 export type ScoringExpectation = {
-  /** 提示詞列出的維度代號，依維度排序（d1..dn）。 */
   dimensionKeys: readonly string[];
   questionSeqs: readonly number[];
 };
@@ -32,7 +31,6 @@ export type ScoringResult = {
 
 const truncate = (text: string, max: number) => Array.from(text.trim()).slice(0, max).join('');
 
-/** 分數取整數並截回 0–100。 */
 export function clampScore(score: number): number {
   return Math.min(SCORE_MAX, Math.max(SCORE_MIN, Math.round(score)));
 }
