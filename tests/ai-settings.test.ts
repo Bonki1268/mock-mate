@@ -93,6 +93,27 @@ describe('AI 設定：測試通過才能儲存', () => {
     expect(await getSetting('ai_api_keys')).toEqual({ anthropic: 'key-one' });
   });
 
+  it('操作日誌只在金鑰真的變了時才列出金鑰', async () => {
+    const cookie = await superCookie();
+    const keyed = (log: { before: unknown; after: unknown }) =>
+      JSON.stringify(log).includes('ai_api_keys');
+    const audits = async () =>
+      (await getDb().auditLog.findMany({ where: { action: 'settings.update' } })).filter(keyed);
+
+    const first = await pass(cookie, { config: config(), apiKeys: { anthropic: 'key-one' } });
+    await put(cookie, {
+      config: config(),
+      apiKeys: { anthropic: 'key-one' },
+      bannedCheckWithModel: false,
+      testToken: first.testToken,
+    });
+    expect(await audits()).toHaveLength(1);
+
+    await put(cookie, { config: config(), apiKeys: {}, bannedCheckWithModel: true });
+    expect(await getSetting('banned_check_with_model')).toBe(true);
+    expect(await audits()).toHaveLength(1);
+  });
+
   it('憑證綁定測試時的內容：測試後改了設定或換了金鑰就不能用', async () => {
     const cookie = await superCookie();
     const tested = await pass(cookie, { config: config(), apiKeys: { anthropic: 'key-a' } });

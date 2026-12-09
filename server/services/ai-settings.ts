@@ -45,6 +45,11 @@ async function effectiveKeys(config: AiConfig, replacements: Record<string, stri
   );
 }
 
+function sameKeys(a: Record<string, string | undefined>, b: Record<string, string | undefined>) {
+  const ids = Object.keys(a);
+  return ids.length === Object.keys(b).length && ids.every((id) => a[id] === b[id]);
+}
+
 function usedConnectionIds(config: AiConfig): string[] {
   return [
     ...new Set(Object.values(config.routes).flatMap((r) => r.steps.map((s) => s.connectionId))),
@@ -152,11 +157,12 @@ export async function saveAiSettings(actor: SuperAdmin, input: AiSettingsSave, c
       );
     }
   }
+  const keysChanged = !sameKeys(keys, await getSetting('ai_api_keys'));
   await updateSettings(
     actor,
     {
       ai_config: input.config,
-      ai_api_keys: keys,
+      ...(keysChanged ? { ai_api_keys: keys } : {}),
       banned_check_with_model: input.bannedCheckWithModel,
     },
     ctx,
