@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { type Page } from '@playwright/test';
 import { ADMIN } from './global-setup';
+import { testDatabaseUrl } from '../tests/database-url';
 import { expect, test, linkInMail, login, signIn, uniqueEmail, signOut } from './helpers';
 
 async function setPasswordFromMail(page: Page, email: string, password: string) {
@@ -73,7 +74,7 @@ test('create-admin 指令印出的網址可以設定密碼並登入', async ({ p
   const email = uniqueEmail('cli-root');
   const out = execFileSync('npm', ['run', '--silent', 'create-admin', '--', '--email', email], {
     encoding: 'utf8',
-    env: { ...process.env, APP_URL: 'http://localhost:3100' },
+    env: { ...process.env, APP_URL: 'http://localhost:3100', DATABASE_URL: testDatabaseUrl() },
   });
   const url = /https?:\/\/\S+/.exec(out)?.[0];
   expect(url).toContain('/reset-password?token=');
