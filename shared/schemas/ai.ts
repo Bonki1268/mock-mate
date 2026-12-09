@@ -6,8 +6,11 @@ export const AI_PURPOSES = [
   'classify',
   'preview',
   'injection_test',
+  'transcribe',
 ] as const;
 export type AiPurpose = (typeof AI_PURPOSES)[number];
+/** 文字對話型的用途；transcribe 是語音轉寫，輸入是音檔。 */
+export type AiChatPurpose = Exclude<AiPurpose, 'transcribe'>;
 
 export const AI_PURPOSE_LABELS: Record<AiPurpose, string> = {
   question: '出題',
@@ -15,6 +18,7 @@ export const AI_PURPOSE_LABELS: Record<AiPurpose, string> = {
   classify: '分類檢查（禁問題目、注入）',
   preview: '試題預覽',
   injection_test: '注入測試',
+  transcribe: '語音轉寫',
 };
 
 export const AiConnectionId = z
@@ -70,11 +74,16 @@ export type AiRouteStep = z.infer<typeof AiRouteStep>;
 export const AiRoute = z.object({ steps: z.array(AiRouteStep).min(1).max(3) });
 export type AiRoute = z.infer<typeof AiRoute>;
 
+/** 語音轉寫的路由可以沒有步驟，沒有步驟代表關閉語音作答（INT-13）。 */
+export const AiVoiceRoute = z.object({ steps: z.array(AiRouteStep).max(3) });
+
 export const AiPrice = z.object({
   connectionId: AiConnectionId,
   model: z.string().min(1),
   inputPerMillion: z.number().min(0), // 本地端模型為 0
   outputPerMillion: z.number().min(0),
+  /** 語音轉寫的每分鐘單價（美元）；只有轉寫模型需要。 */
+  perAudioMinute: z.number().min(0).optional(),
 });
 export type AiPrice = z.infer<typeof AiPrice>;
 
@@ -87,6 +96,8 @@ export const AiConfig = z
       classify: AiRoute,
       preview: AiRoute,
       injection_test: AiRoute,
+      // 舊的設定沒有這個用途，讀進來視為沒有步驟。
+      transcribe: AiVoiceRoute.default({ steps: [] }),
     }),
     prices: z.array(AiPrice),
   })
@@ -102,29 +113,42 @@ export const AiConfig = z
       }
       ids.add(c.id);
     });
-    const priced = new Set(cfg.prices.map((p) => `${p.connectionId}\u0000${p.model}`));
+    const priced = new Map(cfg.prices.map((p) => [`${p.connectionId}\u0000${p.model}`, p]));
     for (const purpose of AI_PURPOSES) {
       const seen = new Set<string>();
       cfg.routes[purpose].steps.forEach((step, i) => {
         const path = ['routes', purpose, 'steps', i];
         const connection = cfg.connections.find((c) => c.id === step.connectionId);
+        const pair = `${step.connectionId}\u0000${step.model}`;
+        const price = priced.get(pair);
         if (!connection) {
           ctx.addIssue({
             code: 'custom',
             path: [...path, 'connectionId'],
             message: `找不到連線「${step.connectionId}」`,
           });
-        } else if (
-          isCloudConnection(connection) &&
-          !priced.has(`${step.connectionId}\u0000${step.model}`)
-        ) {
+        } else if (purpose === 'transcribe') {
+          if (connection.kind !== 'openai_compatible') {
+            ctx.addIssue({
+              code: 'custom',
+              path: [...path, 'connectionId'],
+              message:
+                '語音轉寫只能使用 openai_compatible 連線（OpenAI 或校內的 Whisper 伺服器），Anthropic 沒有語音轉寫',
+            });
+          } else if (isCloudConnection(connection) && price?.perAudioMinute === undefined) {
+            ctx.addIssue({
+              code: 'custom',
+              path: [...path, 'model'],
+              message: `雲端語音轉寫模型「${step.model}」還沒有每分鐘單價，請填寫單價，費用與預算才算得準`,
+            });
+          }
+        } else if (isCloudConnection(connection) && !price) {
           ctx.addIssue({
             code: 'custom',
             path: [...path, 'model'],
             message: `雲端模型「${step.model}」還沒有單價，請填寫單價，費用與預算才算得準`,
           });
         }
-        const pair = `${step.connectionId}\u0000${step.model}`;
         if (seen.has(pair)) {
           ctx.addIssue({ code: 'custom', path, message: '同一條路由不能重複使用相同的連線與模型' });
         }
@@ -134,9 +158,29 @@ export const AiConfig = z
   });
 export type AiConfig = z.infer<typeof AiConfig>;
 
+/**
+ * 第一版 openai_compatible 只實作語音轉寫，文字對話的 generate 還沒支援；
+ * 儲存時擋下把它放進出題、評分等用途，免得設定存得進去卻在運作時失敗。
+ */
+export const SavableAiConfig = AiConfig.superRefine((cfg, ctx) => {
+  for (const purpose of AI_PURPOSES) {
+    if (purpose === 'transcribe') continue;
+    cfg.routes[purpose].steps.forEach((step, i) => {
+      const connection = cfg.connections.find((c) => c.id === step.connectionId);
+      if (connection?.kind === 'openai_compatible') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['routes', purpose, 'steps', i, 'connectionId'],
+          message: `${AI_PURPOSE_LABELS[purpose]}目前只能使用 Anthropic 連線，openai_compatible 連線第一版只支援語音轉寫`,
+        });
+      }
+    });
+  }
+});
+
 // 設定頁送出的內容：金鑰只帶有更換的連線，沒帶的沿用原金鑰（空白代表沿用）。
 export const AiSettingsInput = z.object({
-  config: AiConfig,
+  config: SavableAiConfig,
   apiKeys: z.record(AiConnectionId, z.string().trim()).default({}),
 });
 export type AiSettingsInput = z.infer<typeof AiSettingsInput>;

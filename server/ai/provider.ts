@@ -1,8 +1,8 @@
 import type { z } from 'zod';
-import type { AiPurpose } from '@/shared/schemas/ai';
+import type { AiChatPurpose } from '@/shared/schemas/ai';
 
 export type GenerateRequest<T> = {
-  purpose: AiPurpose;
+  purpose: AiChatPurpose;
   model: string;
   system: string;
   user: string;
@@ -11,6 +11,18 @@ export type GenerateRequest<T> = {
 };
 
 export type GenerateResult<T> = { data: T; inputTokens: number; outputTokens: number };
+
+export type TranscribeRequest = {
+  model: string;
+  /** 音檔只存在記憶體，轉寫完就丟棄。 */
+  audio: Uint8Array;
+  mimeType: string;
+  /** 呼叫端知道的錄音秒數；服務沒有回報長度時用它計費。 */
+  durationSeconds: number;
+  timeoutMs: number;
+};
+
+export type TranscribeResult = { text: string; audioSeconds: number };
 
 export type ConnectionCheck = { ok: boolean; message: string };
 
@@ -26,5 +38,7 @@ export class ProviderError extends Error {
 
 export interface LLMProvider {
   generate<T>(req: GenerateRequest<T>): Promise<GenerateResult<T>>;
+  /** 只有支援語音轉寫的服務商（openai_compatible）實作。 */
+  transcribe?(req: TranscribeRequest): Promise<TranscribeResult>;
   testConnection(): Promise<ConnectionCheck>;
 }

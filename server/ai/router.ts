@@ -1,9 +1,15 @@
 import { ZodError, type z } from 'zod';
 import { getDb } from '@/server/db';
 import type { AiCallStatus } from '@/server/generated/prisma/client';
-import type { AiConfig, AiConnection, AiPurpose, AiRouteStep } from '@/shared/schemas/ai';
+import type {
+  AiChatPurpose,
+  AiConfig,
+  AiConnection,
+  AiPurpose,
+  AiRouteStep,
+} from '@/shared/schemas/ai';
 import { isCloudConnection } from '@/shared/schemas/ai';
-import { callCost, priceFor } from './budget';
+import { callCost, priceFor, type Usage } from './budget';
 import { ProviderError, type LLMProvider } from './provider';
 
 export type FailureReason = 'timeout' | 'error' | 'invalid';
@@ -14,15 +20,28 @@ export type RouterResult<T> =
   | { kind: 'failed'; attempts: Attempt[] }
   | { kind: 'budget_exceeded' };
 
-export type RouteCall<T> = {
+/** 路由執行器每一步要做的事；執行器負責依序嘗試、預算、逾時與記錄，每一步實際呼叫什麼由 invoke 決定。 */
+export type RouteOperation<T> = {
   purpose: AiPurpose;
   /** 只決定 ai_call_logs 的用途欄位；路由與預算仍依 purpose。 */
+  logPurpose?: AiPurpose;
+  interviewId?: string;
+  invoke: (
+    provider: LLMProvider,
+    step: AiRouteStep,
+    timeoutMs: number,
+  ) => Promise<{ data: T; usage: Usage }>;
+  /** invoke 成功之後的第二道檢查（題數、禁問）；回傳 false 代表不合格。 */
+  accept?: (data: T) => Promise<boolean>;
+};
+
+export type RouteCall<T> = {
+  purpose: AiChatPurpose;
   logPurpose?: AiPurpose;
   system: string;
   user: string;
   schema: z.ZodType<T>;
   interviewId?: string;
-  /** 模型輸出通過 Zod 之後的第二道檢查（題數、禁問）；回傳 false 代表不合格。 */
   accept?: (data: T) => Promise<boolean>;
 };
 
@@ -34,8 +53,8 @@ export type RouterDeps = {
   timeoutMs?: (step: AiRouteStep) => number;
 };
 
-// 出題與評分是學生正在使用的功能，超過預算就停用雲端步驟；預覽與注入測試是管理員的操作，照常呼叫。
-const STOPS_AT_BUDGET: ReadonlySet<AiPurpose> = new Set(['question', 'scoring']);
+// 出題、評分與語音轉寫是學生正在使用的功能，超過預算就停用雲端步驟；預覽與注入測試是管理員的操作，照常呼叫。
+const STOPS_AT_BUDGET: ReadonlySet<AiPurpose> = new Set(['question', 'scoring', 'transcribe']);
 const REGENERATIONS = 1;
 
 class StepTimeout extends Error {}
@@ -60,7 +79,7 @@ type LogEntry = {
   step: AiRouteStep;
   status: AiCallStatus;
   latencyMs: number;
-  usage?: { inputTokens: number; outputTokens: number; cost: number };
+  usage?: Usage & { cost: number };
   errorMessage?: string;
 };
 
@@ -71,8 +90,9 @@ async function writeLog(e: LogEntry) {
       interviewId: e.call.interviewId,
       provider: e.step.connectionId,
       model: e.step.model,
-      inputTokens: e.usage?.inputTokens ?? 0,
-      outputTokens: e.usage?.outputTokens ?? 0,
+      inputTokens: e.usage && 'inputTokens' in e.usage ? e.usage.inputTokens : 0,
+      outputTokens: e.usage && 'outputTokens' in e.usage ? e.usage.outputTokens : 0,
+      audioSeconds: e.usage && 'audioSeconds' in e.usage ? e.usage.audioSeconds : undefined,
       cost: e.usage?.cost ?? 0,
       latencyMs: e.latencyMs,
       status: e.status,
@@ -85,7 +105,10 @@ async function writeLog(e: LogEntry) {
  * 依序嘗試路由的每一步（TRD §6）。每次實際呼叫都寫一筆 ai_call_logs，包含失敗的；
  * 被預算跳過的步驟不呼叫也不記錄。輸出不合格時同一步重生一次，仍不合格才換下一步。
  */
-export async function runRoute<T>(deps: RouterDeps, call: RouteCall<T>): Promise<RouterResult<T>> {
+export async function runSteps<T>(
+  deps: RouterDeps,
+  call: RouteOperation<T>,
+): Promise<RouterResult<T>> {
   const overBudget = await deps.isOverBudget();
   const attempts: Attempt[] = [];
   let skipped = 0;
@@ -109,18 +132,8 @@ export async function runRoute<T>(deps: RouterDeps, call: RouteCall<T>): Promise
     for (let round = 0; round <= REGENERATIONS; round += 1) {
       const startedAt = Date.now();
       try {
-        const result = await withTimeout(
-          provider.generate({
-            purpose: call.purpose,
-            model: step.model,
-            system: call.system,
-            user: call.user,
-            schema: call.schema,
-            timeoutMs,
-          }),
-          timeoutMs,
-        );
-        const usage = { ...result, cost: callCost(price, result) };
+        const result = await withTimeout(call.invoke(provider, step, timeoutMs), timeoutMs);
+        const usage = { ...result.usage, cost: callCost(price, result.usage) };
         let accepted: boolean;
         try {
           accepted = call.accept ? await call.accept(result.data) : true;
@@ -165,4 +178,23 @@ export async function runRoute<T>(deps: RouterDeps, call: RouteCall<T>): Promise
   return attempts.length === 0 && skipped > 0
     ? { kind: 'budget_exceeded' }
     : { kind: 'failed', attempts };
+}
+
+/** 文字對話用途（出題、評分、分類）：每一步呼叫 provider.generate，輸出經 schema 驗證。 */
+export function runRoute<T>(deps: RouterDeps, call: RouteCall<T>): Promise<RouterResult<T>> {
+  const { system, user, schema, ...operation } = call;
+  return runSteps(deps, {
+    ...operation,
+    invoke: async (provider, step, timeoutMs) => {
+      const { data, inputTokens, outputTokens } = await provider.generate({
+        purpose: call.purpose,
+        model: step.model,
+        system,
+        user,
+        schema,
+        timeoutMs,
+      });
+      return { data, usage: { inputTokens, outputTokens } };
+    },
+  });
 }

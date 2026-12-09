@@ -73,6 +73,7 @@ enum AiPurpose {
   classify
   preview
   injection_test
+  transcribe
 }
 
 enum AiCallStatus {
@@ -482,6 +483,7 @@ model AiCallLog {
   model        String
   inputTokens  Int          @map("input_tokens")
   outputTokens Int          @map("output_tokens")
+  audioSeconds Decimal?     @map("audio_seconds") @db.Decimal(10, 3)
   cost         Decimal      @db.Decimal(12, 6)
   latencyMs    Int          @map("latency_ms")
   status       AiCallStatus

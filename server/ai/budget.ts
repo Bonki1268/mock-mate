@@ -1,7 +1,7 @@
 import type { Prisma } from '@/server/generated/prisma/client';
 import { getDb } from '@/server/db';
 import { getSetting } from '@/server/settings/service';
-import type { AiConfig } from '@/shared/schemas/ai';
+import type { AiConfig, AiPrice } from '@/shared/schemas/ai';
 
 type Db = Prisma.TransactionClient | ReturnType<typeof getDb>;
 
@@ -48,12 +48,16 @@ export function priceFor(config: AiConfig, connectionId: string, model: string) 
   return config.prices.find((p) => p.connectionId === connectionId && p.model === model);
 }
 
-/** 金額 = 輸入 token × 輸入單價 + 輸出 token × 輸出單價；單價是每百萬 token 的美元。 */
-export function callCost(
-  price: { inputPerMillion: number; outputPerMillion: number } | undefined,
-  usage: { inputTokens: number; outputTokens: number },
-): number {
+export type Usage = { inputTokens: number; outputTokens: number } | { audioSeconds: number };
+type Price = Pick<AiPrice, 'inputPerMillion' | 'outputPerMillion' | 'perAudioMinute'>;
+
+/**
+ * 文字用途：金額 = 輸入 token × 輸入單價 + 輸出 token × 輸出單價（每百萬 token 的美元）。
+ * 語音轉寫：金額 = 音檔秒數 ÷ 60 × 每分鐘單價。
+ */
+export function callCost(price: Price | undefined, usage: Usage): number {
   if (!price) return 0;
+  if ('audioSeconds' in usage) return (usage.audioSeconds / 60) * (price.perAudioMinute ?? 0);
   return (
     (usage.inputTokens * price.inputPerMillion + usage.outputTokens * price.outputPerMillion) /
     1_000_000

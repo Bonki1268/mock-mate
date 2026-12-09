@@ -6,7 +6,7 @@ import { SETTINGS } from '@/server/settings/registry';
 import { updateSettings } from '@/server/settings/service';
 import type { Actor } from '@/server/auth/actor';
 import type { UserId } from '@/shared/ids';
-import { AiConfig, AI_PURPOSES } from '@/shared/schemas/ai';
+import { AiConfig, AI_PURPOSES, SavableAiConfig } from '@/shared/schemas/ai';
 import { resetDb } from './helpers/db';
 
 const cloud = { id: 'anthropic', label: 'Anthropic', kind: 'anthropic' };
@@ -26,7 +26,9 @@ const localStep = { connectionId: 'ollama', model: 'qwen3:8b', timeoutSeconds: 1
 function config(steps: unknown[], extra: Record<string, unknown> = {}) {
   return {
     connections: [cloud, local],
-    routes: Object.fromEntries(AI_PURPOSES.map((p) => [p, { steps }])),
+    routes: Object.fromEntries(
+      AI_PURPOSES.map((p) => [p, { steps: p === 'transcribe' ? [] : steps }]),
+    ),
     prices: [
       {
         connectionId: 'anthropic',
@@ -77,6 +79,93 @@ describe('ai_config', () => {
     expect(AiConfig.safeParse(config([cloudStep], { connections: [cloud, cloud] })).success).toBe(
       false,
     );
+  });
+
+  describe('語音轉寫路由', () => {
+    const whisperLocal = { ...local, id: 'whisper', label: '校內 Whisper' };
+    const whisperCloud = {
+      ...local,
+      id: 'openai',
+      baseUrl: 'https://api.openai.com/v1',
+      isLocal: false,
+    };
+    const voice = (
+      steps: unknown[],
+      prices: unknown[] = [],
+      connections = [cloud, whisperLocal, whisperCloud],
+    ) => {
+      const base = config([cloudStep]) as { routes: Record<string, unknown>; prices: unknown[] };
+      return {
+        ...base,
+        connections,
+        routes: { ...base.routes, transcribe: { steps } },
+        prices: [...base.prices, ...prices],
+      };
+    };
+    const localVoice = { connectionId: 'whisper', model: 'whisper-local', timeoutSeconds: 30 };
+    const cloudVoice = { connectionId: 'openai', model: 'whisper-1', timeoutSeconds: 30 };
+    const issue = (r: { error?: { issues: { message: string }[] } }) =>
+      r.error?.issues.map((i) => i.message).join('；') ?? '';
+
+    it('可以沒有步驟（關閉語音作答），其他用途仍至少要有一步', () => {
+      expect(AiConfig.safeParse(voice([])).success).toBe(true);
+      expect(AiConfig.safeParse(config([])).success).toBe(false);
+    });
+
+    it('預設設定與沒有這個用途的舊設定，語音轉寫都是沒有步驟', () => {
+      expect(SETTINGS.ai_config.default.routes.transcribe.steps).toEqual([]);
+      const old = config([cloudStep]) as { routes: Record<string, unknown> };
+      delete old.routes.transcribe;
+      expect(AiConfig.parse(old).routes.transcribe.steps).toEqual([]);
+    });
+
+    it('校內的 openai_compatible 連線不需要單價，最多 3 步', () => {
+      expect(AiConfig.safeParse(voice([localVoice])).success).toBe(true);
+      const four = [1, 2, 3, 4].map((n) => ({ ...localVoice, model: `w${n}` }));
+      expect(AiConfig.safeParse(voice(four)).success).toBe(false);
+    });
+
+    it('只能用 openai_compatible 連線', () => {
+      const result = AiConfig.safeParse(voice([{ ...cloudStep, model: 'whisper' }]));
+      expect(result.success).toBe(false);
+      expect(issue(result)).toContain('語音轉寫只能使用 openai_compatible 連線');
+    });
+
+    it('雲端的轉寫步驟要有每分鐘單價', () => {
+      const missing = AiConfig.safeParse(voice([cloudVoice]));
+      expect(issue(missing)).toContain('每分鐘單價');
+      const noMinute = AiConfig.safeParse(
+        voice(
+          [cloudVoice],
+          [{ connectionId: 'openai', model: 'whisper-1', inputPerMillion: 0, outputPerMillion: 0 }],
+        ),
+      );
+      expect(noMinute.success).toBe(false);
+      const priced = AiConfig.safeParse(
+        voice(
+          [cloudVoice],
+          [
+            {
+              connectionId: 'openai',
+              model: 'whisper-1',
+              inputPerMillion: 0,
+              outputPerMillion: 0,
+              perAudioMinute: 0.006,
+            },
+          ],
+        ),
+      );
+      expect(priced.success).toBe(true);
+    });
+
+    it('儲存時，出題與評分等用途不能用 openai_compatible（第一版只支援語音轉寫）', () => {
+      const chatOnLocal = voice([localVoice]) as { routes: Record<string, { steps: unknown[] }> };
+      expect(SavableAiConfig.safeParse(chatOnLocal).success).toBe(true);
+      chatOnLocal.routes.question = { steps: [{ ...localStep, connectionId: 'whisper' }] };
+      const result = SavableAiConfig.safeParse(chatOnLocal);
+      expect(result.success).toBe(false);
+      expect(issue(result)).toContain('出題目前只能使用 Anthropic 連線');
+    });
   });
 
   it('透過設定服務儲存時同樣擋下錯誤的路由，且不寫入', async () => {

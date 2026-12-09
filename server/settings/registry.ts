@@ -26,20 +26,24 @@ const QUESTION_PURPOSES: ReadonlySet<string> = new Set(['question', 'preview']);
 // 預設只有一個雲端連線與每個用途一步；本地端伺服器上線後再在後台新增連線與步驟。
 const DEFAULT_AI_CONFIG: AiConfig = AiConfig.parse({
   connections: [{ id: 'anthropic', label: 'Anthropic', kind: 'anthropic' }],
-  routes: Object.fromEntries(
-    AI_PURPOSES.map((p) => [
-      p,
-      {
-        steps: [
-          {
-            connectionId: 'anthropic',
-            model: QUESTION_PURPOSES.has(p) ? 'claude-sonnet-5-5' : 'claude-opus-5-5',
-            timeoutSeconds: p === 'scoring' ? 120 : 60,
-          },
-        ],
-      },
-    ]),
-  ),
+  routes: {
+    ...Object.fromEntries(
+      AI_PURPOSES.filter((p) => p !== 'transcribe').map((p) => [
+        p,
+        {
+          steps: [
+            {
+              connectionId: 'anthropic',
+              model: QUESTION_PURPOSES.has(p) ? 'claude-sonnet-5-5' : 'claude-opus-5-5',
+              timeoutSeconds: p === 'scoring' ? 120 : 60,
+            },
+          ],
+        },
+      ]),
+    ),
+    // 語音作答預設關閉；有校內的 Whisper 伺服器或 OpenAI 連線後再加步驟。
+    transcribe: { steps: [] },
+  },
   // Anthropic 官方價格（2026-11），服務商調價時由 sAdmin 在後台修改。
   prices: [
     {
@@ -114,6 +118,14 @@ export const SETTINGS = {
     tab: 'general',
     label: '每題回答時間（秒）',
     help: '建議 300 秒。',
+  }),
+  voice_max_seconds: def({
+    schema: z.number().int().min(10).max(600),
+    default: 120,
+    secret: false,
+    tab: 'general',
+    label: '單次錄音上限（秒）',
+    help: '語音作答時每次錄音的最長秒數，也不會超過該題剩餘的作答時間。建議 120 秒。',
   }),
   answer_max_chars: def({
     schema: z.number().int().min(100).max(20000),

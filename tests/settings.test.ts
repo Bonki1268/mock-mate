@@ -83,9 +83,11 @@ describe('settings', () => {
     expect(snapshot.answer_time_limit_seconds).toBe(300);
   });
 
-  it('預設的 ai_config 本身合格，每個用途只有一個雲端步驟', () => {
+  it('預設的 ai_config 本身合格，文字用途各一個雲端步驟，語音轉寫關閉', () => {
     const cfg = SETTINGS.ai_config.default;
     expect(AiConfig.safeParse(cfg).success).toBe(true);
-    for (const route of Object.values(cfg.routes)) expect(route.steps).toHaveLength(1);
+    const { transcribe, ...chat } = cfg.routes;
+    for (const route of Object.values(chat)) expect(route.steps).toHaveLength(1);
+    expect(transcribe.steps).toHaveLength(0);
   });
 });

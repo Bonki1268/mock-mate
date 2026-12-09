@@ -171,13 +171,15 @@ describe('AI 設定：測試通過才能儲存', () => {
     expect(result.items[1]).toMatchObject({ id: 'trial', status: 'skipped' });
   });
 
-  it('openai_compatible 連線可以填，但測試固定回報第一版尚未支援，所以存不進去', async () => {
+  it('出題等文字用途不能使用 openai_compatible 連線（第一版只支援語音轉寫），測試與儲存都擋下', async () => {
     const cookie = await superCookie();
     const local = config('local');
-    const result = await pass(cookie, { config: local, apiKeys: {} });
-    expect(result.passed).toBe(false);
-    expect(result.items[0]!.message).toBe('第一版尚未支援這種連線');
     expect(LOCAL.kind).toBe('openai_compatible');
+    const tested = await post(cookie, { config: local, apiKeys: {} });
+    expect(tested.status).toBe(400);
+    expect((await tested.json()).error.details).toContainEqual(
+      expect.objectContaining({ message: expect.stringContaining('目前只能使用 Anthropic 連線') }),
+    );
     const res = await put(cookie, { config: local, apiKeys: {}, bannedCheckWithModel: false });
     expect(res.status).toBe(400);
   });
