@@ -1,5 +1,6 @@
 import { AiConfig, AI_PURPOSES, type AiConnection } from '@/shared/schemas/ai';
 import { FakeProvider } from '@/server/ai/fake-provider';
+import type { LLMProvider } from '@/server/ai/provider';
 import type { RouterDeps } from '@/server/ai/router';
 
 export const CLOUD = { id: 'anthropic', label: 'Anthropic', kind: 'anthropic' } as const;
@@ -49,4 +50,11 @@ export function routerDeps(
     timeoutMs: () => 50,
     ...rest,
   };
+}
+
+/** 直接控制 generate 的行為（永不回應、拒絕等），其餘都是成功。 */
+export function stubProvider(generate: () => Promise<never>): FakeProvider {
+  const fake = new FakeProvider(() => ({}));
+  fake.generate = generate as LLMProvider['generate'];
+  return fake;
 }

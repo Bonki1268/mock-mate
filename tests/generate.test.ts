@@ -1,0 +1,188 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { getDb } from '@/server/db';
+import { FakeProvider } from '@/server/ai/fake-provider';
+import { generateQuestionSet, type GenerationInput } from '@/server/ai/generate';
+import { readAllocation } from '@/server/ai/prompt';
+import { ProviderError } from '@/server/ai/provider';
+import { DEFAULT_BANNED_TOPICS } from '@/shared/ai/default-rules';
+import { resetDb } from './helpers/db';
+import { routerDeps, stubProvider } from './helpers/ai';
+import { seedCategory, seedFallback, seedType } from './helpers/library';
+
+beforeEach(resetDb);
+
+async function setup(fallbackPerType = 2) {
+  const category = await seedCategory();
+  const behavior = await seedType('行為題', 1);
+  const situation = await seedType('情境題', 2);
+  for (const t of [behavior, situation]) {
+    await seedFallback({ categoryId: category.id, typeId: t.id, count: fallbackPerType });
+  }
+  const input: GenerationInput = {
+    purpose: 'question',
+    categoryId: category.id,
+    position: {
+      name: '後端工程師',
+      description: '負責訂單服務。',
+      questionCount: 4,
+      typeRatio: { [behavior.id]: 50, [situation.id]: 50 },
+      difficulty: 'medium',
+      scoringFocus: ['問題分析'],
+    },
+    rules: { tone: '友善', bannedTopics: DEFAULT_BANNED_TOPICS },
+    modelCheck: false,
+  };
+  return { category, behavior, situation, input };
+}
+
+type Question = { typeKey: string; content: string };
+const goodQuestions = (user: string, prefix = '題'): Question[] =>
+  readAllocation(user).flatMap(({ typeKey, count }) =>
+    Array.from({ length: count }, (_, i) => ({ typeKey, content: `${prefix}${typeKey}-${i}` })),
+  );
+
+const providerOf = (
+  questions: (user: string, call: number) => unknown,
+  classify?: () => unknown,
+) => {
+  let calls = 0;
+  return new FakeProvider((req) => {
+    if (req.purpose === 'classify') return classify?.() ?? { forbidden: false };
+    return { questions: questions(req.user, calls++) };
+  });
+};
+
+describe('出題流程', () => {
+  it('一次呼叫產生整場題目，題型代號換回題型 ID', async () => {
+    const { input, behavior, situation } = await setup();
+    const fake = providerOf((user) => goodQuestions(user));
+    const outcome = await generateQuestionSet(routerDeps({ anthropic: fake }), input);
+    expect(fake.calls).toHaveLength(1);
+    expect(outcome).toMatchObject({ kind: 'ok', source: 'generated', overBudget: false });
+    if (outcome.kind !== 'ok') return;
+    expect(outcome.fallbackReason).toBeUndefined();
+    expect(outcome.questions.map((q) => q.questionTypeId)).toEqual([
+      behavior.id,
+      behavior.id,
+      situation.id,
+      situation.id,
+    ]);
+    expect(fake.calls[0]!.system).toContain('總共出 4 題');
+    expect(fake.calls[0]!.user).toContain('職位名稱：後端工程師');
+  });
+
+  it('第一次命中禁問就重生一次，第二次合格則用 AI 題', async () => {
+    const { input } = await setup();
+    const fake = providerOf((user, n) =>
+      n === 0
+        ? goodQuestions(user).map((q, i) => (i === 0 ? { ...q, content: '你今年幾歲？' } : q))
+        : goodQuestions(user, '新'),
+    );
+    const outcome = await generateQuestionSet(routerDeps({ anthropic: fake }), input);
+    expect(fake.calls).toHaveLength(2);
+    expect(outcome).toMatchObject({ kind: 'ok', source: 'generated' });
+    const statuses = (await getDb().aiCallLog.findMany({ orderBy: { createdAt: 'asc' } })).map(
+      (l) => l.status,
+    );
+    expect(statuses).toEqual(['invalid', 'ok']);
+  });
+
+  it('題數不對、題型比例不對都算不合格，重生仍不合格就整組改用備用題', async () => {
+    const { input } = await setup();
+    const fake = providerOf((user) => goodQuestions(user).slice(1));
+    const outcome = await generateQuestionSet(routerDeps({ anthropic: fake }), input);
+    expect(fake.calls).toHaveLength(2);
+    expect(outcome).toMatchObject({ kind: 'ok', source: 'fallback', fallbackReason: 'invalid' });
+    if (outcome.kind !== 'ok') return;
+    expect(outcome.questions).toHaveLength(4);
+    expect(outcome.questions.every((q) => q.content.startsWith('備用題'))).toBe(true);
+  });
+
+  it.each([
+    ['timeout', () => new Promise<never>(() => {})],
+    ['error', () => Promise.reject(new ProviderError('error', '壞了'))],
+  ] as const)('呼叫%s時整場改用備用題，並記錄原因', async (reason, generate) => {
+    const { input } = await setup();
+    const outcome = await generateQuestionSet(
+      routerDeps({ anthropic: stubProvider(generate) }),
+      input,
+    );
+    expect(outcome).toMatchObject({ kind: 'ok', source: 'fallback', fallbackReason: reason });
+  });
+
+  it('超過月預算時不呼叫雲端，直接用備用題', async () => {
+    const { input } = await setup();
+    const fake = providerOf((user) => goodQuestions(user));
+    const outcome = await generateQuestionSet(
+      routerDeps({ anthropic: fake }, { isOverBudget: async () => true }),
+      input,
+    );
+    expect(fake.calls).toHaveLength(0);
+    expect(outcome).toMatchObject({
+      kind: 'ok',
+      source: 'fallback',
+      fallbackReason: 'budget_exceeded',
+      overBudget: true,
+    });
+  });
+
+  it('預覽超過預算照常呼叫 AI，並標示超出預算', async () => {
+    const { input } = await setup();
+    const fake = providerOf((user) => goodQuestions(user));
+    const outcome = await generateQuestionSet(
+      routerDeps({ anthropic: fake }, { isOverBudget: async () => true }),
+      { ...input, purpose: 'preview' },
+    );
+    expect(outcome).toMatchObject({ kind: 'ok', source: 'generated', overBudget: true });
+  });
+
+  it('備用題也湊不齊時回報系統故障與缺的題數', async () => {
+    const { input, situation } = await setup(1);
+    const fake = providerOf(() => {
+      throw new ProviderError('error', '壞了');
+    });
+    const outcome = await generateQuestionSet(routerDeps({ anthropic: fake }), input);
+    expect(outcome.kind).toBe('system_failed');
+    if (outcome.kind !== 'system_failed') return;
+    expect(outcome.shortage).toHaveLength(2);
+    expect(outcome.shortage.find((s) => s.typeId === situation.id)).toMatchObject({
+      need: 2,
+      have: 1,
+    });
+  });
+
+  describe('用 AI 再檢查禁問題目', () => {
+    it('分類模型判定觸及禁問時視為不合格', async () => {
+      const { input } = await setup();
+      const fake = providerOf(
+        (user) => goodQuestions(user),
+        () => ({ forbidden: true }),
+      );
+      const outcome = await generateQuestionSet(routerDeps({ anthropic: fake }), {
+        ...input,
+        modelCheck: true,
+      });
+      expect(outcome).toMatchObject({ source: 'fallback', fallbackReason: 'invalid' });
+      expect(fake.calls.filter((c) => c.purpose === 'classify')).toHaveLength(2);
+    });
+
+    it('沒有開啟時不呼叫分類模型；分類模型壞掉時以關鍵字的結果為準', async () => {
+      const { input } = await setup();
+      const quiet = providerOf((user) => goodQuestions(user));
+      await generateQuestionSet(routerDeps({ anthropic: quiet }), input);
+      expect(quiet.calls.every((c) => c.purpose !== 'classify')).toBe(true);
+
+      const broken = providerOf(
+        (user) => goodQuestions(user),
+        () => {
+          throw new ProviderError('error', '分類壞了');
+        },
+      );
+      const outcome = await generateQuestionSet(routerDeps({ anthropic: broken }), {
+        ...input,
+        modelCheck: true,
+      });
+      expect(outcome).toMatchObject({ source: 'generated' });
+    });
+  });
+});
