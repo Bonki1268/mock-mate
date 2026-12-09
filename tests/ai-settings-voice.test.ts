@@ -36,7 +36,7 @@ vi.mock('@/server/ai/factory', async (importOriginal) => {
 
 type Seen = { url?: string; auth?: string };
 const hits: { a: Seen[]; b: Seen[] } = { a: [], b: [] };
-let servers: Server[] = [];
+const servers: Server[] = [];
 let urlA: string;
 let urlB: string;
 let transcript = '你好';
