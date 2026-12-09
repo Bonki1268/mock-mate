@@ -267,7 +267,7 @@ erDiagram
 | 分頁 | 設定鍵 |
 | --- | --- |
 | 一般 | allowed\_email\_domains、token\_ttl\_minutes、interview\_limit\_per\_student（全期累計）、interview\_resume\_hours（續答期限，INT-12）、answer\_time\_limit\_seconds、voice\_max\_seconds（單次錄音上限，INT-13）、answer\_max\_chars、score\_anomaly\_min\_chars、score\_anomaly\_gap、score\_anomaly\_min\_samples |
-| AI 服務 | ai\_config（連線、各用途路由與逾時、單價，見 TRD §6）、ai\_api\_keys（機密，依連線 id 存放）、banned\_check\_with\_model |
+| AI 服務 | ai\_config（連線、各用途路由與逾時、單價：文字模型為每百萬 token 輸入／輸出單價，語音轉寫模型為每分鐘單價，見 TRD §6）、ai\_api\_keys（機密，依連線 id 存放）、banned\_check\_with\_model |
 | 信件 | smtp\_host、smtp\_port、smtp\_user、smtp\_password（機密）、mail\_from、mail\_templates |
 | 費用 | monthly\_budget、interview\_estimated\_cost（每場面試預留的預估費用，美元，預設 0.05）、budget\_alert\_ratio |
 | 資料保存 | retention\_days、backup\_keep\_count、backup\_offsite\_endpoint、backup\_offsite\_bucket、backup\_offsite\_access\_key、backup\_offsite\_secret\_key（機密） |

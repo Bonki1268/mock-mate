@@ -158,7 +158,8 @@ interface LLMProvider {
 - 新增用途 `transcribe`。它的路由可以沒有步驟，沒有步驟代表關閉語音作答。只能使用 openai_compatible 連線（OpenAI 雲端或校內的 Whisper 伺服器），呼叫 `POST {baseUrl}/audio/transcriptions`；Anthropic 沒有語音轉寫。
 - `POST /interviews/:id/transcriptions` 帶題號與音檔，只接受目前題號且在截止前；音檔長度不得超過設定 `voice_max_seconds` 與剩餘作答時間。音檔只存在記憶體，轉寫完就丟棄。
 - 費用依音檔秒數計算：單價表加上每分鐘單價，`ai_call_logs` 記錄音檔秒數。超過月預算時與 `question` 相同跳過雲端步驟。
-- 上線 openai_compatible 連線前必須先處理 issue #2（換網址不可沿用舊金鑰、SSRF）。
+- 金鑰綁定它被送去的地方（issue #2）：表單留空時，只有連線代號、種類相同，且 openai_compatible 的網址也相同，才沿用已儲存的金鑰；否則視為尚未設定，要重新輸入並通過測試。
+- openai_compatible 的所有請求都經過同一個外送檢查（issue #2，SSRF）：只允許 http 與 https，雲端連線只允許 https；由伺服器自己解析網域並檢查位址，連線固定到檢查過的位址；link-local、雲端中繼資料位址與多播一律擋下，雲端連線另外擋下 loopback 與內網位址（RFC 1918、CGNAT、ULA）；不跟隨重新導向，回應大小有上限，錯誤訊息固定，不帶出對方回傳的內容。
 
 ### 評分流程（背景工作）
 
@@ -183,13 +184,13 @@ interface LLMProvider {
 
 以下補足第一版實作時規格未定的行為。
 
-**服務商。** 第一版只實作 `anthropic` 連線。`openai_compatible` 連線可以填在設定裡，但連線測試一律回報「第一版尚未支援這種連線」，因此無法通過測試、也就無法儲存。加入本地端模型時再實作。
+**服務商。** 文字用途（出題、評分、分類等）第一版只實作 `anthropic` 連線，後台的文字用途步驟只能選 Anthropic 連線。`openai_compatible` 連線在階段 4b 實作了連線測試（`GET {baseUrl}/models`）與語音轉寫，只用在 `transcribe` 用途；文字對話等加入本地端模型時再實作。路由有 `transcribe` 步驟時，`test-ai` 另外以一段範例音檔試轉寫。
 
 **路由執行器。** 依序嘗試路由的每一步。每一步的結果寫一筆 `ai_call_logs`，包含失敗的步驟；模型呼叫成功但後續檢查（`accept`）拋出例外時，仍記錄這次呼叫的 token 與費用，狀態為 `error`，該步驟視為失敗並換下一步。超過月預算且用途為 `question` 或 `scoring` 時，雲端步驟直接跳過、不呼叫，也不寫紀錄；全部步驟都被跳過時回傳 `budget_exceeded`。`preview` 與 `injection_test` 超過預算照常呼叫，結果附上超出預算的旗標。`busy` 與 `too_long` 要等加入本地端模型才會發生，第一版不實作，以假服務商測試換步驟的機制即可。
 
 **月預算。** 本月已用費用 = 本月 `ai_call_logs.cost` 總和（依伺服器時區 Asia/Taipei 的月份）+ 狀態為 generating 或 scoring 的面試的 `estimated_cost`。已用費用 ≥ `monthly_budget` 即為超過預算。
 
-**費用。** 金額 = 輸入 token × 輸入單價 + 輸出 token × 輸出單價，單價取自 `ai_config.prices` 中相同連線與模型的那一筆。雲端步驟沒有對應單價時，設定驗證不通過，無法儲存。
+**費用。** 金額 = 輸入 token × 輸入單價 + 輸出 token × 輸出單價，單價取自 `ai_config.prices` 中相同連線與模型的那一筆。語音轉寫的金額 = 音檔分鐘數 × 該筆的每分鐘單價（`perAudioMinute`）。雲端步驟沒有對應單價時，設定驗證不通過，無法儲存。
 
 **出題結果的格式。** 模型回傳 `{ questions: [{ typeKey, content }] }`。`typeKey` 是提示詞中列出的題型代號。驗證依序檢查：schema、總題數等於職位設定、各題型題數等於配題結果（階段 2 的最大餘數法）、每題不得命中禁問主題。
 
