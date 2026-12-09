@@ -117,7 +117,7 @@ describe('評分', () => {
 
     expect(row.questions.map((q) => [q.answer?.rawText, q.answer?.maskedText])).toEqual([
       ['我的電話是 0912-345-678', '我的電話是 [電話]'],
-      ['信箱 a@b.com，身分證 A123456789', '信箱 [電子郵件]，身分證 [身分證字號]'],
+      ['信箱 a@b.com,身分證 A123456789', '信箱 [電子郵件],身分證 [身分證字號]'],
     ]);
     const sent = `${provider.calls[0]!.system}${provider.calls[0]!.user}`;
     for (const pii of ['0912-345-678', 'a@b.com', 'A123456789']) expect(sent).not.toContain(pii);
@@ -149,7 +149,7 @@ describe('評分', () => {
     const provider = scorer();
     await scoreForInterview(await jobOf(id), routerDeps({ anthropic: provider }));
     expect((await interview(id)).questions[0]!.answer?.maskedText).toBe(
-      '電話 0912345678，學號 [學號]',
+      '電話 0912345678,學號 [學號]',
     );
   });
 

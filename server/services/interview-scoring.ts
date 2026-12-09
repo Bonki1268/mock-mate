@@ -9,7 +9,9 @@ import { enqueueEmail, getBoss, type ScoreInterviewJob } from '@/server/jobs/que
 import { interviewScope } from '@/server/repos/scope';
 import { requireUuid } from '@/server/services/ids';
 import { lockInterview, transitionInterview } from '@/server/services/interview-state';
+import { normalizeAnswer } from '@/server/security/normalize';
 import { activeMaskRules } from '@/server/services/pii-rules';
+import { getSetting } from '@/server/settings/service';
 import { computeTotal } from '@/shared/ai/scoring';
 import { maskText } from '@/shared/pii/mask';
 import { contentFromRow } from '@/shared/positions/content';
@@ -42,7 +44,7 @@ export async function failScoring({ interviewId, round }: ScoreInterviewJob): Pr
 
 /**
  * 評分背景工作的一次嘗試：面試不在 scoring、或已經重新評分（輪次不符）就什麼都不做，所以重複送達、重試或和掃描工作撞在一起都安全。
- * 先遮蔽個資（INT-04），只把遮蔽後的回答交給模型；成功時分數、每題回饋、總評、總分、提示詞與模型
+ * 先正規化（SEC-02）再遮蔽個資（INT-04），只把遮蔽後的回答交給模型；成功時分數、每題回饋、總評、總分、提示詞與模型
  * 與狀態變更在同一個交易內寫入。
  */
 export async function scoreForInterview(
@@ -61,9 +63,11 @@ export async function scoreForInterview(
   if (interview?.status !== 'scoring' || interview.scoringRound !== round) return 'skipped';
 
   const rules = await activeMaskRules(db);
+  const maxChars = await getSetting('answer_max_chars', db);
   const answers = [];
   for (const q of interview.questions) {
-    const masked = maskText(q.answer?.rawText ?? '', rules);
+    // 儲存時已經正規化過；這裡再做一次，讓舊資料與設定上限被調低之後的回答也一樣，且遮蔽比對到的是正規化後的文字（SEC-02）。
+    const masked = maskText(normalizeAnswer(q.answer?.rawText ?? '', maxChars), rules);
     if (q.answer) {
       await db.answer.update({ where: { id: q.answer.id }, data: { maskedText: masked } });
     }

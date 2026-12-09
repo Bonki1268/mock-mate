@@ -5,9 +5,9 @@ import { getBoss } from '@/server/jobs/queue';
 import { requireUuid } from '@/server/services/ids';
 import { lockInterview, transitionInterview } from '@/server/services/interview-state';
 import { answerDeadline, syncInterview } from '@/server/services/interview-sync';
+import { normalizeAnswer } from '@/server/security/normalize';
 import { getSetting } from '@/server/settings/service';
 import { isUnfinished, UNFINISHED } from '@/shared/interviews/status';
-import { truncateChars } from '@/shared/interviews/text';
 import type { AnswerResult, DraftResult, InterviewView } from '@/shared/interviews/view';
 import { hasLocalStep } from '@/shared/schemas/ai';
 import { isOverBudget } from '@/server/ai/budget';
@@ -121,7 +121,7 @@ export function saveDraft(
     if (input.seq > current.seq || !current.shownAt) {
       throw new AppError('conflict', WRONG_QUESTION);
     }
-    const rawText = truncateChars(input.text, await getSetting('answer_max_chars', tx));
+    const rawText = normalizeAnswer(input.text, await getSetting('answer_max_chars', tx));
     await tx.answer.upsert({
       where: { questionId: current.id },
       create: { questionId: current.id, rawText, draftSavedAt: now },
@@ -161,7 +161,7 @@ export function submitAnswer(
       );
     }
 
-    const rawText = truncateChars(input.text, await getSetting('answer_max_chars', tx));
+    const rawText = normalizeAnswer(input.text, await getSetting('answer_max_chars', tx));
     const data = { rawText, autoSubmitted: false, submittedAt: now };
     await tx.answer.upsert({
       where: { questionId: current.id },
