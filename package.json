@@ -21,6 +21,7 @@
     "create-admin": "tsx --env-file-if-exists=.env scripts/create-admin.ts",
     "postinstall": "prisma generate",
     "measure:forbidden": "tsx scripts/measure-forbidden.ts",
+    "measure:forbidden:model": "tsx --env-file-if-exists=.env scripts/measure-forbidden-model.ts",
     "smoke:anthropic": "tsx --env-file-if-exists=.env scripts/smoke-anthropic.ts"
   },
   "dependencies": {

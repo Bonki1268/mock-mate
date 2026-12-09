@@ -43,7 +43,7 @@ export type GenerationInput = {
 const Classification = z.object({ forbidden: z.boolean() });
 
 /** 關鍵字比對通過後再讓分類模型看一次；分類本身失敗時以關鍵字的結果為準，不因此擋下整組題目。 */
-async function classifierFlags(
+export async function classifierFlags(
   deps: RouterDeps,
   input: GenerationInput,
   questions: readonly string[],
