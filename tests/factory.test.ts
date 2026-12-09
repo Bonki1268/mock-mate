@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AnthropicProvider } from '@/server/ai/anthropic-provider';
 import { FakeProvider } from '@/server/ai/fake-provider';
 import { createProvider } from '@/server/ai/factory';
-import { CLOUD } from './helpers/ai';
+import { aiConfig } from './helpers/ai';
 
 const env = vi.hoisted(() => ({ APP_URL: 'http://localhost:3100' }));
 vi.mock('@/server/env', () => ({ getEnv: () => env }));
@@ -11,7 +11,7 @@ afterEach(() => {
   delete process.env.MOCKMATE_FAKE_AI;
 });
 
-const make = () => createProvider({ connection: CLOUD, apiKey: 'k' });
+const make = () => createProvider({ connection: aiConfig().connections[0]!, apiKey: 'k' });
 
 describe('MOCKMATE_FAKE_AI', () => {
   it.each(['http://localhost:3100', 'http://127.0.0.1:3000'])('在 %s 換成假服務商', (url) => {

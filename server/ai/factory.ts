@@ -45,6 +45,7 @@ let warnedIgnoredFake = false;
 
 /**
  * 端對端測試用的環境旗標：開啟時所有 anthropic 連線改用固定回傳的假服務商，絕不連到真實的 API。
+ * 單元與整合測試直接把服務商傳給路由執行器，不經過這裡。
  * 只有 APP_URL 的主機是 localhost 或 127.0.0.1 才生效，避免部署環境誤開後所有題目都是假的。
  */
 function e2eFake(): boolean {
