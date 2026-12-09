@@ -20,6 +20,9 @@ export type GenerationOutcome =
       questions: DrawnQuestion[];
       fallbackReason?: FallbackReason;
       overBudget: boolean;
+      /** 出題提示詞全文（INT-06）與實際出題的模型；改用備用題時沒有模型。 */
+      promptText: string;
+      modelName: string | null;
     }
   | { kind: 'system_failed'; shortage: Shortage[] };
 
@@ -124,11 +127,14 @@ export async function generateQuestionSet(
     },
   });
 
+  const promptText = `${prompt.system}\n\n${prompt.user}`;
   if (result.kind === 'ok') {
     return {
       kind: 'ok',
       source: 'generated',
       overBudget: result.overBudget,
+      promptText,
+      modelName: result.step.model,
       questions: result.data.questions.map((q) => ({
         questionTypeId: typeKeys.get(q.typeKey)!,
         content: q.content,
@@ -147,6 +153,8 @@ export async function generateQuestionSet(
   return {
     kind: 'ok',
     source: 'fallback',
+    promptText,
+    modelName: null,
     questions: draw.questions,
     fallbackReason,
     overBudget: result.kind === 'budget_exceeded' || (await deps.isOverBudget()),

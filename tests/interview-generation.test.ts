@@ -1,0 +1,212 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { getDb } from '@/server/db';
+import { loadRouterDeps } from '@/server/ai/deps';
+import { FakeProvider } from '@/server/ai/fake-provider';
+import { readAllocation } from '@/server/ai/prompt';
+import { ProviderError } from '@/server/ai/provider';
+import { generateForInterview } from '@/server/services/interview-generation';
+import { generationTimeoutMs, sweepInterviews } from '@/server/services/interview-sweep';
+import { startInterview } from '@/server/services/interview-start';
+import { getInterview, saveDraft } from '@/server/services/interviews';
+import { updateSettings, type SettingsPatch } from '@/server/settings/service';
+import type { UserId } from '@/shared/ids';
+import { aiConfig, routerDeps } from './helpers/ai';
+import { configureMail, startMailWorker, stopMailWorker } from './helpers/app';
+import { resetDb, seedUser } from './helpers/db';
+import { seedInProgress, seedOpenPosition } from './helpers/interview';
+import { mailCount, waitForMail } from './helpers/mailpit';
+
+beforeAll(startMailWorker);
+afterAll(stopMailWorker);
+beforeEach(async () => {
+  await resetDb();
+  await configureMail();
+});
+
+const configure = (patch: SettingsPatch) =>
+  updateSettings({ role: 'super_admin', userId: randomUUID() as UserId }, patch, {
+    ip: '127.0.0.1',
+  });
+
+async function startOne(opts: Parameters<typeof seedOpenPosition>[0] = {}) {
+  const student = await seedUser({ role: 'student' });
+  const position = await seedOpenPosition(opts);
+  const result = await startInterview(student.id, position.positionId);
+  if (result.kind !== 'started') throw new Error(`沒開成：${result.kind}`);
+  return { student, position, id: result.id };
+}
+
+const good = new FakeProvider((req) => ({
+  questions: readAllocation(req.user).flatMap(({ typeKey, count }) =>
+    Array.from({ length: count }, (_, i) => ({ typeKey, content: `AI 題 ${typeKey}-${i}` })),
+  ),
+}));
+const broken = () =>
+  new FakeProvider(() => {
+    throw new ProviderError('error', '模擬失敗');
+  });
+
+const interview = (id: string) =>
+  getDb().interview.findUniqueOrThrow({ where: { id }, include: { questions: true } });
+
+describe('出題工作', () => {
+  it('寫入題目、提示詞與模型，面試進入作答中', async () => {
+    const { id } = await startOne();
+    expect(await generateForInterview(id, routerDeps({ anthropic: good }))).toBe('in_progress');
+    const row = await interview(id);
+    expect(row).toMatchObject({
+      status: 'in_progress',
+      usedFallback: false,
+      modelName: 'claude-opus-5-5',
+      countsTowardLimit: true,
+    });
+    expect(row.promptText).toContain('總共出 3 題');
+    expect(row.questions.map((q) => [q.seq, q.source]).sort()).toEqual([
+      [1, 'generated'],
+      [2, 'generated'],
+      [3, 'generated'],
+    ]);
+    expect(row.questions.every((q) => q.shownAt === null)).toBe(true);
+  });
+
+  it('AI 失敗時整場改用備用題並標記', async () => {
+    const { id } = await startOne();
+    await generateForInterview(id, routerDeps({ anthropic: broken() }));
+    const row = await interview(id);
+    expect(row).toMatchObject({ status: 'in_progress', usedFallback: true, modelName: null });
+    expect(row.questions).toHaveLength(3);
+    expect(row.questions.every((q) => q.source === 'fallback')).toBe(true);
+  });
+
+  it('不在出題中的面試什麼都不做，重複執行不會重複寫題', async () => {
+    const { id } = await startOne();
+    const deps = routerDeps({ anthropic: good });
+    await Promise.all([generateForInterview(id, deps), generateForInterview(id, deps)]);
+    expect(await generateForInterview(id, deps)).toBe('skipped');
+    expect((await interview(id)).questions).toHaveLength(3);
+    expect(await getDb().interview.count({ where: { status: 'in_progress' } })).toBe(1);
+  });
+
+  it('備用題也湊不齊：標為系統故障、退回次數，並通知每一位啟用中的超級管理員', async () => {
+    await configure({ interview_limit_per_student: 1 });
+    const { student, position, id } = await startOne();
+    await getDb().fallbackQuestion.deleteMany();
+    const roots = await Promise.all([
+      seedUser({ role: 'super_admin' }),
+      seedUser({ role: 'super_admin' }),
+    ]);
+    const disabled = await seedUser({ role: 'super_admin', status: 'disabled' });
+    const bystander = await seedUser({ role: 'student' });
+
+    expect(await generateForInterview(id, routerDeps({ anthropic: broken() }))).toBe(
+      'system_failed',
+    );
+    expect(await interview(id)).toMatchObject({
+      status: 'system_failed',
+      countsTowardLimit: false,
+      questions: [],
+    });
+    for (const root of roots) {
+      const mail = await waitForMail(root.email);
+      expect(mail.subject).toBe('有一場面試無法出題');
+      expect(new URL(mail.link!).pathname).toBe('/admin');
+    }
+    expect(await mailCount(disabled.email)).toBe(0);
+    expect(await mailCount(bystander.email)).toBe(0);
+
+    await generateForInterview(id, routerDeps({ anthropic: broken() }));
+    await new Promise((r) => setTimeout(r, 600));
+    expect(await mailCount(roots[0]!.email)).toBe(1);
+
+    await getDb().fallbackQuestion.createMany({
+      data: Array.from({ length: 5 }, (_, i) => ({
+        categoryId: position.categoryId,
+        questionTypeId: position.typeId,
+        difficulty: 'medium' as const,
+        content: `補的備用題 ${i}`,
+        createdBy: randomUUID(),
+      })),
+    });
+    expect((await startInterview(student.id, position.positionId)).kind).toBe('started');
+  });
+
+  it('判斷預算時不把自己預留的費用算進去', async () => {
+    await configure({ monthly_budget: 0.1, interview_estimated_cost: 0.05 });
+    const first = await startOne();
+    const second = await startOne();
+    const own = await loadRouterDeps({ interviewId: second.id });
+    expect(await own.isOverBudget()).toBe(false);
+    expect(await (await loadRouterDeps()).isOverBudget()).toBe(true);
+    expect(first.id).not.toBe(second.id);
+  });
+});
+
+describe('掃描工作', () => {
+  it('出題逾時的面試標為系統故障並通知，還沒逾時的不動', async () => {
+    const root = await seedUser({ role: 'super_admin' });
+    const stuck = await startOne();
+    const fresh = await startOne();
+    const timeout = generationTimeoutMs(aiConfig('cloud'));
+    expect(timeout).toBe(2 * 30 * 1000 + 60_000);
+    const now = new Date();
+    await getDb().interview.update({
+      where: { id: stuck.id },
+      data: { startedAt: new Date(now.getTime() - timeout - 1000) },
+    });
+    await configure({ ai_config: aiConfig('cloud') });
+
+    expect(await sweepInterviews(now)).toEqual({ failed: 1, synced: 0 });
+    expect(await interview(stuck.id)).toMatchObject({
+      status: 'system_failed',
+      countsTowardLimit: false,
+    });
+    expect((await interview(fresh.id)).status).toBe('generating');
+    await waitForMail(root.email);
+    await sweepInterviews(now);
+    expect(await mailCount(root.email)).toBe(1);
+  });
+
+  it('逾期的作答中面試被推進：自動送出、放棄；其他不動', async () => {
+    const position = await seedOpenPosition();
+    const [a, b, c] = await Promise.all([1, 2, 3].map(() => seedUser({ role: 'student' })));
+    const t0 = new Date('2026-12-10T08:00:00Z');
+    const overdue = await seedInProgress(a!.id, position, { startedAt: t0 });
+    const idle = await seedInProgress(b!.id, position, { startedAt: t0 });
+    const expired = await seedInProgress(c!.id, position, { startedAt: t0 });
+    for (const [student, id] of [
+      [a, overdue],
+      [b, idle],
+      [c, expired],
+    ] as const) {
+      await getInterview(student!.id, id, t0);
+    }
+    await saveDraft(
+      a!.id,
+      overdue,
+      { seq: 1, text: '掃描前的草稿' },
+      new Date(t0.getTime() + 5000),
+    );
+
+    const sweepAt = new Date(t0.getTime() + 301_000);
+    await getDb().interview.update({
+      where: { id: expired },
+      data: { startedAt: new Date(t0.getTime() - 25 * 3_600_000) },
+    });
+    await getDb().interviewQuestion.updateMany({
+      where: { interviewId: idle },
+      data: { shownAt: new Date(t0.getTime() + 200_000) },
+    });
+
+    const result = await sweepInterviews(sweepAt);
+    expect(result.synced).toBe(2);
+    const answer = await getDb().answer.findFirstOrThrow({
+      where: { question: { interviewId: overdue, seq: 1 } },
+    });
+    expect(answer).toMatchObject({ rawText: '掃描前的草稿', autoSubmitted: true });
+    expect((await interview(overdue)).status).toBe('in_progress');
+    expect((await interview(expired)).status).toBe('abandoned');
+    expect(await getDb().answer.count({ where: { question: { interviewId: idle } } })).toBe(0);
+    expect((await interview(idle)).status).toBe('in_progress');
+  });
+});

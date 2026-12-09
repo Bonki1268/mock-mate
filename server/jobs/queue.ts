@@ -10,6 +10,18 @@ export const SEND_EMAIL_QUEUE_OPTIONS = {
   retryBackoff: true,
 } as const;
 
+export const GENERATE_INTERVIEW_QUEUE = 'generate-interview';
+export const SWEEP_INTERVIEWS_QUEUE = 'sweep-interviews';
+
+export type GenerateInterviewJob = { interviewId: string };
+
+/** 出題最久約 4 分鐘（兩次呼叫加分類）；只重試一次，仍失敗就交給掃描工作標為系統故障。 */
+export const GENERATE_INTERVIEW_QUEUE_OPTIONS = {
+  retryLimit: 1,
+  retryDelay: 5,
+  expireInSeconds: 600,
+} as const;
+
 let bossPromise: Promise<PgBoss> | undefined;
 
 /** web 程序只負責把工作放進佇列，不處理也不排程；工作由 worker 程序處理。 */
@@ -23,6 +35,7 @@ function getBoss(): Promise<PgBoss> {
     boss.on('error', (err) => logger.error({ err }, 'pg-boss error'));
     await boss.start();
     await boss.createQueue(SEND_EMAIL_QUEUE, SEND_EMAIL_QUEUE_OPTIONS);
+    await boss.createQueue(GENERATE_INTERVIEW_QUEUE, GENERATE_INTERVIEW_QUEUE_OPTIONS);
     return boss;
   })().catch((err) => {
     bossPromise = undefined;
@@ -33,6 +46,11 @@ function getBoss(): Promise<PgBoss> {
 
 export async function enqueueEmail(job: SendEmailJob): Promise<void> {
   await (await getBoss()).send(SEND_EMAIL_QUEUE, job);
+}
+
+/** 同一場面試同時間只排一個出題工作，重複送出也只會處理一次。 */
+export async function enqueueGeneration(job: GenerateInterviewJob): Promise<void> {
+  await (await getBoss()).send(GENERATE_INTERVIEW_QUEUE, job, { singletonKey: job.interviewId });
 }
 
 export async function stopQueue(): Promise<void> {

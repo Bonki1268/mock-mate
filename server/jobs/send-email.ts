@@ -26,6 +26,8 @@ export async function handleSendEmail({ kind, userId }: SendEmailJob): Promise<v
   let link: string;
   if (kind === 'already_registered') {
     link = appLink('/login');
+  } else if (kind === 'generation_failed') {
+    link = appLink('/admin');
   } else {
     if (kind === 'verify' && user.emailVerifiedAt) return;
     const type = kind === 'verify' ? 'verify' : 'reset';
