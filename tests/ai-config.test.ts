@@ -27,7 +27,14 @@ function config(steps: unknown[], extra: Record<string, unknown> = {}) {
   return {
     connections: [cloud, local],
     routes: Object.fromEntries(AI_PURPOSES.map((p) => [p, { steps }])),
-    prices: [],
+    prices: [
+      {
+        connectionId: 'anthropic',
+        model: 'claude-opus-5-5',
+        inputPerMillion: 4,
+        outputPerMillion: 20,
+      },
+    ],
     ...extra,
   };
 }

@@ -5,6 +5,7 @@ import type { Actor } from '@/server/auth/actor';
 import { sendMail } from '@/server/mail/send';
 import { isEditable } from '@/server/settings/editable';
 import { getSettingsForAdmin, updateSettings, type SettingsPatch } from '@/server/settings/service';
+import type { AiConfig } from '@/shared/schemas/ai';
 import { SETTING_KEYS, type SettingKey } from '@/server/settings/registry';
 
 type SuperAdmin = Extract<Actor, { role: 'super_admin' }>;
@@ -13,6 +14,16 @@ type Ctx = { ip: string };
 export async function readEditableSettings(): Promise<Partial<Record<SettingKey, unknown>>> {
   const all = await getSettingsForAdmin();
   return Object.fromEntries(SETTING_KEYS.filter(isEditable).map((k) => [k, all[k]]));
+}
+
+/** AI 設定頁讀取：連線與路由原樣，金鑰只有末四碼。 */
+export async function readAiSettings() {
+  const all = await getSettingsForAdmin();
+  return {
+    config: all.ai_config as AiConfig,
+    maskedKeys: all.ai_api_keys as Record<string, string>,
+    bannedCheckWithModel: all.banned_check_with_model as boolean,
+  };
 }
 
 /** 只接受已開放分頁的設定鍵；其餘整批拒絕，不寫入任何一項。 */

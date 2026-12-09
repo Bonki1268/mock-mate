@@ -1,0 +1,163 @@
+import { getDb } from '@/server/db';
+import { writeAudit } from '@/server/audit';
+import { AppError } from '@/server/errors';
+import type { Actor } from '@/server/auth/actor';
+import { loadRouterDeps } from '@/server/ai/deps';
+import { composeQuestionPrompt } from '@/server/ai/prompt';
+import { runRoute } from '@/server/ai/router';
+import { checkTestToken, issueTestToken, settingsDigest } from '@/server/ai/test-token';
+import { getSetting, updateSettings } from '@/server/settings/service';
+import { DEFAULT_BANNED_TOPICS, DEFAULT_TONE } from '@/shared/ai/default-rules';
+import { QuestionOutput, validateQuestionSet } from '@/shared/ai/question-set';
+import type { AiConfig, AiSettingsInput, AiSettingsSave } from '@/shared/schemas/ai';
+
+type SuperAdmin = Extract<Actor, { role: 'super_admin' }>;
+type Ctx = { ip: string };
+
+export type TestItem = {
+  id: string;
+  label: string;
+  status: 'passed' | 'failed' | 'skipped';
+  message: string;
+};
+export type AiTestResult = { items: TestItem[]; passed: boolean; testToken?: string };
+
+const SAMPLE = {
+  name: '後端工程師（範例）',
+  categoryName: '軟體工程',
+  description: '負責訂單與付款服務的設計、開發與維運，需要和產品、測試同事密切合作。',
+  difficulty: 'medium' as const,
+  scoringFocus: ['問題分析', '溝通表達'],
+};
+const SAMPLE_TYPES = [
+  { typeKey: 't1', name: '行為題', description: '過去的實際經驗', count: 2 },
+  { typeKey: 't2', name: '專業知識', description: null, count: 2 },
+];
+
+/** 沒帶新金鑰的連線沿用已儲存的金鑰；只留下設定中還存在的連線。 */
+async function effectiveKeys(config: AiConfig, replacements: Record<string, string>) {
+  const stored: Record<string, string | undefined> = await getSetting('ai_api_keys');
+  return Object.fromEntries(
+    config.connections.flatMap((c) => {
+      const key = replacements[c.id] || stored[c.id];
+      return key ? [[c.id, key]] : [];
+    }),
+  );
+}
+
+function usedConnectionIds(config: AiConfig): string[] {
+  return [
+    ...new Set(Object.values(config.routes).flatMap((r) => r.steps.map((s) => s.connectionId))),
+  ];
+}
+
+/** ADM-02 / TRD §6：用表單上尚未儲存的設定測試連線與試出題；全部通過才發測試憑證。 */
+export async function testAiSettings(
+  actor: SuperAdmin,
+  input: AiSettingsInput,
+  ctx: Ctx,
+): Promise<AiTestResult> {
+  const { config } = input;
+  const keys = await effectiveKeys(config, input.apiKeys);
+  // 測試是管理員刻意的操作：超過月預算也要能測，費用照常記錄。
+  const deps = { ...(await loadRouterDeps({ config, keys })), isOverBudget: async () => false };
+
+  const items: TestItem[] = [];
+  for (const id of usedConnectionIds(config)) {
+    const connection = config.connections.find((c) => c.id === id)!;
+    const check = await deps.providerFor(connection).testConnection();
+    items.push({
+      id: `connection:${id}`,
+      label: `連線：${connection.label}`,
+      status: check.ok ? 'passed' : 'failed',
+      message: check.message,
+    });
+  }
+
+  const connected = items.every((i) => i.status === 'passed');
+  items.push(await trialGeneration(deps, connected));
+
+  const passed = items.every((i) => i.status === 'passed');
+  await getDb().$transaction((tx) =>
+    writeAudit(tx, {
+      actorId: actor.userId,
+      action: 'settings.test_ai',
+      targetType: 'settings',
+      after: { passed, items: items.map((i) => ({ id: i.id, status: i.status })) },
+      ip: ctx.ip,
+    }),
+  );
+  return {
+    items,
+    passed,
+    testToken: passed ? issueTestToken(settingsDigest(config, keys)) : undefined,
+  };
+}
+
+async function trialGeneration(
+  deps: Awaited<ReturnType<typeof loadRouterDeps>>,
+  connected: boolean,
+): Promise<TestItem> {
+  const base = { id: 'trial', label: '試出題' };
+  if (!connected) return { ...base, status: 'skipped', message: '連線沒有通過，先不試出題。' };
+
+  const prompt = composeQuestionPrompt({
+    rules: { tone: DEFAULT_TONE, bannedTopics: DEFAULT_BANNED_TOPICS },
+    position: SAMPLE,
+    types: SAMPLE_TYPES,
+  });
+  const startedAt = Date.now();
+  const result = await runRoute(deps, {
+    purpose: 'question',
+    system: prompt.system,
+    user: prompt.user,
+    schema: QuestionOutput,
+    accept: async (out) => validateQuestionSet(out, prompt.allocation, DEFAULT_BANNED_TOPICS).ok,
+  });
+  if (result.kind === 'ok') {
+    const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
+    return {
+      ...base,
+      status: 'passed',
+      message: `用範例職位產生了 ${result.data.questions.length} 題，題數與格式都正確（${result.step.model}，${seconds} 秒）。`,
+    };
+  }
+  const why =
+    result.kind === 'failed'
+      ? result.attempts.map((a) => `${a.step.model}：${a.message}`).join('；')
+      : '已超過月預算。';
+  return { ...base, status: 'failed', message: `試出題失敗。${why}` };
+}
+
+const NEEDS_TEST = '請先按「測試」，全部通過後才能儲存。';
+const STALE_TEST = '測試通過後設定又被修改，請重新測試。';
+const EXPIRED_TEST = '測試結果已超過 30 分鐘，請重新測試。';
+
+/** 設定內容或金鑰有變動時，必須附上 30 分鐘內、內容相同的測試憑證，否則拒絕儲存。 */
+export async function saveAiSettings(actor: SuperAdmin, input: AiSettingsSave, ctx: Ctx) {
+  const [storedConfig, storedKeys] = await Promise.all([
+    getSetting('ai_config'),
+    effectiveKeys(input.config, {}),
+  ]);
+  const keys = await effectiveKeys(input.config, input.apiKeys);
+  const next = settingsDigest(input.config, keys);
+  const changed = next !== settingsDigest(storedConfig, storedKeys);
+  if (changed) {
+    const verdict = checkTestToken(input.testToken, next);
+    if (verdict !== 'ok') {
+      throw new AppError(
+        'validation_error',
+        !input.testToken ? NEEDS_TEST : verdict === 'expired' ? EXPIRED_TEST : STALE_TEST,
+      );
+    }
+  }
+  await updateSettings(
+    actor,
+    {
+      ai_config: input.config,
+      ai_api_keys: keys,
+      banned_check_with_model: input.bannedCheckWithModel,
+    },
+    ctx,
+  );
+}

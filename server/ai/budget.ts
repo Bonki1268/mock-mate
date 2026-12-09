@@ -1,7 +1,7 @@
 import type { Prisma } from '@/server/generated/prisma/client';
 import { getDb } from '@/server/db';
 import { getSetting } from '@/server/settings/service';
-import type { AiConfig, AiConnection } from '@/shared/schemas/ai';
+import type { AiConfig } from '@/shared/schemas/ai';
 
 type Db = Prisma.TransactionClient | ReturnType<typeof getDb>;
 
@@ -31,11 +31,6 @@ export async function monthlySpend(db: Db = getDb(), now = new Date()): Promise<
 export async function isOverBudget(db: Db = getDb(), now = new Date()): Promise<boolean> {
   const [spent, budget] = await Promise.all([monthlySpend(db, now), getSetting('monthly_budget')]);
   return spent >= budget;
-}
-
-/** 超過預算只停用雲端步驟；本地端伺服器的資料不出校外，也不收費。 */
-export function isCloud(connection: AiConnection): boolean {
-  return connection.kind === 'anthropic' || !connection.isLocal;
 }
 
 export function priceFor(config: AiConfig, connectionId: string, model: string) {

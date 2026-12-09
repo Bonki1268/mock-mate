@@ -2,11 +2,12 @@ import { ZodError, type z } from 'zod';
 import { getDb } from '@/server/db';
 import type { AiCallStatus } from '@/server/generated/prisma/client';
 import type { AiConfig, AiConnection, AiPurpose, AiRouteStep } from '@/shared/schemas/ai';
-import { callCost, isCloud, priceFor } from './budget';
+import { isCloudConnection } from '@/shared/schemas/ai';
+import { callCost, priceFor } from './budget';
 import { ProviderError, type LLMProvider } from './provider';
 
 export type FailureReason = 'timeout' | 'error' | 'invalid';
-export type Attempt = { step: AiRouteStep; reason: FailureReason };
+export type Attempt = { step: AiRouteStep; reason: FailureReason; message: string };
 
 export type RouterResult<T> =
   | { kind: 'ok'; data: T; step: AiRouteStep; overBudget: boolean }
@@ -90,10 +91,10 @@ export async function runRoute<T>(deps: RouterDeps, call: RouteCall<T>): Promise
   for (const step of deps.config.routes[call.purpose].steps) {
     const connection = deps.config.connections.find((c) => c.id === step.connectionId);
     if (!connection) {
-      attempts.push({ step, reason: 'error' });
+      attempts.push({ step, reason: 'error', message: `找不到連線「${step.connectionId}」。` });
       continue;
     }
-    if (overBudget && isCloud(connection) && STOPS_AT_BUDGET.has(call.purpose)) {
+    if (overBudget && isCloudConnection(connection) && STOPS_AT_BUDGET.has(call.purpose)) {
       skipped += 1;
       continue;
     }
@@ -101,7 +102,7 @@ export async function runRoute<T>(deps: RouterDeps, call: RouteCall<T>): Promise
     const provider = deps.providerFor(connection);
     const price = priceFor(deps.config, step.connectionId, step.model);
     const timeoutMs = deps.timeoutMs?.(step) ?? step.timeoutSeconds * 1000;
-    let reason: FailureReason = 'error';
+    let last: { reason: FailureReason; message: string } = { reason: 'error', message: '' };
 
     for (let round = 0; round <= REGENERATIONS; round += 1) {
       const startedAt = Date.now();
@@ -128,10 +129,10 @@ export async function runRoute<T>(deps: RouterDeps, call: RouteCall<T>): Promise
           errorMessage: accepted ? undefined : '輸出未通過題數、題型或禁問檢查。',
         });
         if (accepted) return { kind: 'ok', data: result.data, step, overBudget };
-        reason = 'invalid';
+        last = { reason: 'invalid', message: '輸出未通過題數、題型或禁問檢查。' };
       } catch (error) {
         const failure = failureOf(error);
-        reason = failure.reason;
+        last = failure;
         await writeLog({
           call,
           step,
@@ -142,7 +143,7 @@ export async function runRoute<T>(deps: RouterDeps, call: RouteCall<T>): Promise
         if (failure.reason !== 'invalid') break;
       }
     }
-    attempts.push({ step, reason });
+    attempts.push({ step, ...last });
   }
 
   return attempts.length === 0 && skipped > 0

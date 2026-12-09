@@ -40,6 +40,11 @@ export const AiConnection = z.discriminatedUnion('kind', [
 ]);
 export type AiConnection = z.infer<typeof AiConnection>;
 
+/** 雲端連線的資料會送出校外；只有標示為校內的 openai_compatible 連線不算雲端。 */
+export function isCloudConnection(connection: AiConnection): boolean {
+  return connection.kind === 'anthropic' || !connection.isLocal;
+}
+
 // 路由是依序嘗試的步驟鏈：先試第 1 步，逾時、錯誤、輸出不合格、本地佇列已滿或輸入過長時改試下一步。
 // 鏈中沒有雲端步驟，代表該用途的資料不會離開學校。
 export const AiRouteStep = z.object({
@@ -84,15 +89,26 @@ export const AiConfig = z
       }
       ids.add(c.id);
     });
+    const priced = new Set(cfg.prices.map((p) => `${p.connectionId}\u0000${p.model}`));
     for (const purpose of AI_PURPOSES) {
       const seen = new Set<string>();
       cfg.routes[purpose].steps.forEach((step, i) => {
         const path = ['routes', purpose, 'steps', i];
-        if (!ids.has(step.connectionId)) {
+        const connection = cfg.connections.find((c) => c.id === step.connectionId);
+        if (!connection) {
           ctx.addIssue({
             code: 'custom',
             path: [...path, 'connectionId'],
             message: `找不到連線「${step.connectionId}」`,
+          });
+        } else if (
+          isCloudConnection(connection) &&
+          !priced.has(`${step.connectionId}\u0000${step.model}`)
+        ) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [...path, 'model'],
+            message: `雲端模型「${step.model}」還沒有單價，請填寫單價，費用與預算才算得準`,
           });
         }
         const pair = `${step.connectionId}\u0000${step.model}`;
@@ -104,6 +120,19 @@ export const AiConfig = z
     }
   });
 export type AiConfig = z.infer<typeof AiConfig>;
+
+// 設定頁送出的內容：金鑰只帶有更換的連線，沒帶的沿用原金鑰（空白代表沿用）。
+export const AiSettingsInput = z.object({
+  config: AiConfig,
+  apiKeys: z.record(AiConnectionId, z.string().trim()).default({}),
+});
+export type AiSettingsInput = z.infer<typeof AiSettingsInput>;
+
+export const AiSettingsSave = AiSettingsInput.extend({
+  bannedCheckWithModel: z.boolean(),
+  testToken: z.string().optional(),
+});
+export type AiSettingsSave = z.infer<typeof AiSettingsSave>;
 
 // 依連線代號存放的 API 金鑰；整份存成一個機密設定。
 export const AiApiKeys = z.record(AiConnectionId, z.string().min(1));
