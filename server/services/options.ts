@@ -2,25 +2,30 @@ import { getDb } from '@/server/db';
 import { writeAudit } from '@/server/audit';
 import { AppError } from '@/server/errors';
 import { requireUuid } from '@/server/services/ids';
+import { getSetting } from '@/server/settings/service';
 import type { Actor } from '@/server/auth/actor';
 import type { CohortUpdate, DepartmentUpdate } from '@/shared/schemas/admin';
 
-/** 註冊頁的下拉選單：已停用的系所與屆別不出現（ACC-03）。 */
+/**
+ * 註冊頁的下拉選單：已停用的系所與屆別不出現（ACC-03）。
+ * 一併給學號代碼與學號格式，註冊頁才能在輸入信箱時預先判斷系所與屆別。
+ */
 export async function listPublicOptions() {
   const db = getDb();
-  const [departments, cohorts] = await Promise.all([
+  const [departments, cohorts, studentIdPattern] = await Promise.all([
     db.department.findMany({
       where: { isActive: true },
-      select: { id: true, name: true },
+      select: { id: true, name: true, studentIdCode: true },
       orderBy: { name: 'asc' },
     }),
     db.cohort.findMany({
       where: { isActive: true },
-      select: { id: true, label: true },
+      select: { id: true, label: true, studentIdCode: true },
       orderBy: { label: 'desc' },
     }),
+    getSetting('student_id_pattern'),
   ]);
-  return { departments, cohorts };
+  return { departments, cohorts, studentIdPattern };
 }
 
 type SuperAdmin = Extract<Actor, { role: 'super_admin' }>;
@@ -88,6 +93,13 @@ export async function updateDepartment(
         '已經有同名的系所，請換一個名稱。',
       );
     }
+    if (patch.studentIdCode) {
+      await assertNameFree(
+        () => tx.department.findFirst({ where: { studentIdCode: patch.studentIdCode } }),
+        id,
+        '這個學號系所代碼已經給了別的系所，請換一個。',
+      );
+    }
     const after = await tx.department.update({ where: { id }, data: patch });
     await writeAudit(tx, {
       actorId: actor.userId,
@@ -98,11 +110,13 @@ export async function updateDepartment(
         name: before.name,
         isActive: before.isActive,
         allowPositionEdit: before.allowPositionEdit,
+        studentIdCode: before.studentIdCode,
       },
       after: {
         name: after.name,
         isActive: after.isActive,
         allowPositionEdit: after.allowPositionEdit,
+        studentIdCode: after.studentIdCode,
       },
       ip: ctx.ip,
     });
@@ -143,14 +157,25 @@ export async function updateCohort(actor: SuperAdmin, id: string, patch: CohortU
         '已經有同名的畢業屆別，請換一個名稱。',
       );
     }
+    if (patch.studentIdCode) {
+      await assertNameFree(
+        () => tx.cohort.findFirst({ where: { studentIdCode: patch.studentIdCode } }),
+        id,
+        '這個學號入學年度代碼已經給了別的畢業屆別，請換一個。',
+      );
+    }
     const after = await tx.cohort.update({ where: { id }, data: patch });
     await writeAudit(tx, {
       actorId: actor.userId,
       action: 'cohort.update',
       targetType: 'cohort',
       targetId: id,
-      before: { label: before.label, isActive: before.isActive },
-      after: { label: after.label, isActive: after.isActive },
+      before: {
+        label: before.label,
+        isActive: before.isActive,
+        studentIdCode: before.studentIdCode,
+      },
+      after: { label: after.label, isActive: after.isActive, studentIdCode: after.studentIdCode },
       ip: ctx.ip,
     });
     return after;

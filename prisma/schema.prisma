@@ -159,6 +159,7 @@ model Department {
   name                String
   isActive            Boolean              @default(true) @map("is_active")
   allowPositionEdit   Boolean              @default(false) @map("allow_position_edit")
+  studentIdCode       String?              @unique @map("student_id_code")
   createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz
   updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz
   users               User[]
@@ -168,12 +169,13 @@ model Department {
 }
 
 model Cohort {
-  id        String   @id @default(uuid()) @db.Uuid
-  label     String
-  isActive  Boolean  @default(true) @map("is_active")
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
-  users     User[]
+  id            String   @id @default(uuid()) @db.Uuid
+  label         String
+  isActive      Boolean  @default(true) @map("is_active")
+  studentIdCode String?  @unique @map("student_id_code")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  users         User[]
 
   @@map("cohorts")
 }

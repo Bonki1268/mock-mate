@@ -97,6 +97,62 @@ describe('系所與屆別維護', () => {
     expect(rename.status).toBe(409);
   });
 
+  it('超級管理員可以設定與清除學號代碼，並寫入操作日誌；代碼不能重複', async () => {
+    const cookie = await asSuperAdmin();
+    const dept = await seedDepartment('資工系');
+    const other = await seedDepartment('企管系');
+    const cohort = await seedCohort('117 屆');
+    const patchDept = (id: string, body: unknown) =>
+      patchDepartment(jsonRequest('/x', body, { cookie, method: 'PATCH' }), params(id));
+    const patchCoh = (id: string, body: unknown) =>
+      patchCohort(jsonRequest('/x', body, { cookie, method: 'PATCH' }), params(id));
+
+    expect((await patchDept(dept.id, { studentIdCode: ' 05 ' })).status).toBe(200);
+    expect((await patchCoh(cohort.id, { studentIdCode: '113' })).status).toBe(200);
+    expect(
+      (await getDb().department.findUniqueOrThrow({ where: { id: dept.id } })).studentIdCode,
+    ).toBe('05');
+    expect(
+      (await getDb().cohort.findUniqueOrThrow({ where: { id: cohort.id } })).studentIdCode,
+    ).toBe('113');
+
+    const dupDept = await patchDept(other.id, { studentIdCode: '05' });
+    expect(dupDept.status).toBe(409);
+    expect((await dupDept.json()).error.message).toContain('系所代碼');
+    const otherCohort = await seedCohort('118 屆');
+    expect((await patchCoh(otherCohort.id, { studentIdCode: '113' })).status).toBe(409);
+    // 改自己的其他欄位、重存同一個代碼都不算重複
+    expect((await patchDept(dept.id, { studentIdCode: '05', name: '資訊工程系' })).status).toBe(
+      200,
+    );
+
+    for (const bad of ['abc', '1234567', '0 5']) {
+      expect((await patchDept(other.id, { studentIdCode: bad })).status).toBe(400);
+    }
+
+    expect((await patchDept(dept.id, { studentIdCode: '' })).status).toBe(200);
+    expect(
+      (await getDb().department.findUniqueOrThrow({ where: { id: dept.id } })).studentIdCode,
+    ).toBeNull();
+
+    const logs = await getDb().auditLog.findMany({
+      where: { action: 'department.update', targetId: dept.id },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(logs[0]).toMatchObject({
+      before: { studentIdCode: null },
+      after: { studentIdCode: '05' },
+    });
+    expect(logs.at(-1)).toMatchObject({
+      before: { studentIdCode: '05' },
+      after: { studentIdCode: null },
+    });
+    const cohortLog = await getDb().auditLog.findFirstOrThrow({
+      where: { action: 'cohort.update' },
+    });
+    expect(cohortLog).toMatchObject({ after: { studentIdCode: '113' } });
+  });
+
   it('屆別可以新增並停用；系統不提供刪除', async () => {
     const cookie = await asSuperAdmin();
     const old = await seedCohort('114 屆');

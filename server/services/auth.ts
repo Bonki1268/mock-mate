@@ -14,6 +14,7 @@ import { enqueueEmail } from '@/server/jobs/queue';
 import { getSetting } from '@/server/settings/service';
 import type { UserId } from '@/shared/ids';
 import type { LoginInput, RegisterInput } from '@/shared/schemas/auth';
+import { parseStudentId, type StudentIdParts } from '@/shared/student-id';
 
 const MAX_FAILED_LOGINS = 5;
 const LOCK_MINUTES = 15;
@@ -28,7 +29,8 @@ function normalizeDomain(d: string): string {
   return d.trim().replace(/^@/, '').toLowerCase();
 }
 
-async function assertAllowedEmail(email: string): Promise<void> {
+/** 檢查信箱網域與學號格式，並回傳學號裡的系所與入學年度代碼。 */
+async function assertAllowedEmail(email: string): Promise<StudentIdParts> {
   const allowed = (await getSetting('allowed_email_domains')).map(normalizeDomain);
   if (allowed.length === 0) {
     throw new AppError('validation_error', '目前還沒有開放註冊。請聯絡系辦。');
@@ -40,10 +42,11 @@ async function assertAllowedEmail(email: string): Promise<void> {
       `這個信箱不能用來註冊，請使用學校信箱（${allowed.map((d) => `@${d}`).join('、')}）。`,
     );
   }
-  const pattern = await getSetting('student_id_pattern');
-  if (pattern && !new RegExp(`^(?:${pattern})$`, 'i').test(email.split('@')[0] ?? '')) {
+  const parts = parseStudentId(email.split('@')[0] ?? '', await getSetting('student_id_pattern'));
+  if (!parts) {
     throw new AppError('validation_error', '請用你的學號信箱註冊，@ 前面要是你的學號。');
   }
+  return parts;
 }
 
 /**
@@ -51,11 +54,22 @@ async function assertAllowedEmail(email: string): Promise<void> {
  * 沒驗證的重寄驗證信，驗證過的寄「你已經有帳號」，不透露信箱是否存在。
  */
 export async function register(input: RegisterInput): Promise<void> {
-  await assertAllowedEmail(input.email);
+  const { dept, year } = await assertAllowedEmail(input.email);
   const db = getDb();
+  // 學號判斷得出來的就以學號為準，不採用送來的選擇；判斷不出來（沒對應或已停用）的才看送來的值。
+  const [inferredDept, inferredCohort] = await Promise.all([
+    dept ? db.department.findFirst({ where: { studentIdCode: dept, isActive: true } }) : null,
+    year ? db.cohort.findFirst({ where: { studentIdCode: year, isActive: true } }) : null,
+  ]);
   const [department, cohort] = await Promise.all([
-    db.department.findFirst({ where: { id: input.departmentId, isActive: true } }),
-    db.cohort.findFirst({ where: { id: input.cohortId, isActive: true } }),
+    inferredDept ??
+      (input.departmentId
+        ? db.department.findFirst({ where: { id: input.departmentId, isActive: true } })
+        : null),
+    inferredCohort ??
+      (input.cohortId
+        ? db.cohort.findFirst({ where: { id: input.cohortId, isActive: true } })
+        : null),
   ]);
   if (!department || !cohort) {
     throw new AppError('validation_error', '你選的系所或畢業屆別已經不開放，請重新選擇。');

@@ -112,6 +112,101 @@ describe('註冊', () => {
     expect(ok.status).toBe(200);
   });
 
+  describe('由學號判斷系所與屆別', () => {
+    const PATTERN = 'b(?<year>\\d{3})(?<dept>\\d{2})\\d{3}';
+    let mappedDept: string;
+    let mappedCohort: string;
+
+    beforeEach(async () => {
+      await getDb().setting.create({
+        data: { key: 'student_id_pattern', value: PATTERN, isSecret: false },
+      });
+      mappedDept = (
+        await getDb().department.create({ data: { name: '企管系', studentIdCode: '05' } })
+      ).id;
+      mappedCohort = (
+        await getDb().cohort.create({ data: { label: '117 屆', studentIdCode: '113' } })
+      ).id;
+    });
+
+    const studentOf = (email: string) => getDb().user.findUniqueOrThrow({ where: { email } });
+    const signUp = (over: Record<string, unknown>) =>
+      register(post('/api/auth/register', registration(over)));
+
+    it('對得上的代碼以學號為準，不管送來的選擇', async () => {
+      const email = 'b11305012@school.edu.tw';
+      expect((await signUp({ email })).status).toBe(200);
+      expect(await studentOf(email)).toMatchObject({
+        departmentId: mappedDept,
+        cohortId: mappedCohort,
+      });
+    });
+
+    it('學號判斷得出來時不必送系所與屆別', async () => {
+      const email = 'b11305012@school.edu.tw';
+      const res = await signUp({ email, departmentId: undefined, cohortId: '' });
+      expect(res.status).toBe(200);
+      expect(await studentOf(email)).toMatchObject({
+        departmentId: mappedDept,
+        cohortId: mappedCohort,
+      });
+    });
+
+    it('代碼沒對應時用送來的選擇，只判斷得出一邊時另一邊也用送來的', async () => {
+      const email = 'b99905012@school.edu.tw';
+      expect((await signUp({ email })).status).toBe(200);
+      expect(await studentOf(email)).toMatchObject({ departmentId: mappedDept, cohortId });
+
+      const half = 'b11399012@school.edu.tw';
+      expect((await signUp({ email: half })).status).toBe(200);
+      expect(await studentOf(half)).toMatchObject({ departmentId, cohortId: mappedCohort });
+    });
+
+    it('代碼對應的選項已停用時當作沒對應', async () => {
+      await getDb().department.update({ where: { id: mappedDept }, data: { isActive: false } });
+      const email = 'b11305012@school.edu.tw';
+      expect((await signUp({ email })).status).toBe(200);
+      expect((await studentOf(email)).departmentId).toBe(departmentId);
+      await getDb().user.deleteMany();
+      await getDb().cohort.update({ where: { id: mappedCohort }, data: { isActive: false } });
+      expect((await signUp({ email, departmentId: undefined, cohortId: undefined })).status).toBe(
+        400,
+      );
+      expect(await getDb().user.count()).toBe(0);
+    });
+
+    it('判斷不出來又沒選時照原本的訊息擋下', async () => {
+      const res = await signUp({
+        email: 'b99905012@school.edu.tw',
+        departmentId: undefined,
+        cohortId: undefined,
+      });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.message).toContain('重新選擇');
+    });
+
+    it('格式沒有具名群組時維持原本行為，不判斷', async () => {
+      await getDb().setting.update({
+        where: { key: 'student_id_pattern' },
+        data: { value: 'b\\d{8}' },
+      });
+      const email = 'b11305012@school.edu.tw';
+      expect((await signUp({ email })).status).toBe(200);
+      expect(await studentOf(email)).toMatchObject({ departmentId, cohortId });
+    });
+
+    it('公開選項帶著學號代碼與學號格式', async () => {
+      const body = await (await options(new Request('http://localhost/api/options'))).json();
+      expect(body.studentIdPattern).toBe(PATTERN);
+      expect(body.departments).toContainEqual(
+        expect.objectContaining({ id: mappedDept, studentIdCode: '05' }),
+      );
+      expect(body.cohorts).toContainEqual(
+        expect.objectContaining({ id: mappedCohort, studentIdCode: '113' }),
+      );
+    });
+  });
+
   it('尚未設定任何網域時不開放註冊', async () => {
     await getDb().setting.deleteMany({ where: { key: 'allowed_email_domains' } });
     const res = await register(post('/api/auth/register', registration()));

@@ -3,16 +3,31 @@ import { Email } from '@/shared/schemas/auth';
 
 const Name = z.string().trim().min(1, '請填寫名稱。').max(50, '名稱最多 50 個字。');
 
+// 空字串代表清除；清除與沒填一樣存成 null。
+const StudentIdCode = z.preprocess(
+  (v) => (typeof v === 'string' && v.trim() === '' ? null : v),
+  z
+    .string()
+    .trim()
+    .regex(/^\d{1,6}$/, '代碼只能是 1 到 6 位數字。')
+    .nullable(),
+);
+
 export const DepartmentCreate = z.object({ name: Name });
 export const DepartmentUpdate = z
-  .object({ name: Name, isActive: z.boolean(), allowPositionEdit: z.boolean() })
+  .object({
+    name: Name,
+    isActive: z.boolean(),
+    allowPositionEdit: z.boolean(),
+    studentIdCode: StudentIdCode,
+  })
   .partial()
   .refine((v) => Object.keys(v).length > 0, '沒有要修改的內容。');
 export type DepartmentUpdate = z.infer<typeof DepartmentUpdate>;
 
 export const CohortCreate = z.object({ label: Name });
 export const CohortUpdate = z
-  .object({ label: Name, isActive: z.boolean() })
+  .object({ label: Name, isActive: z.boolean(), studentIdCode: StudentIdCode })
   .partial()
   .refine((v) => Object.keys(v).length > 0, '沒有要修改的內容。');
 export type CohortUpdate = z.infer<typeof CohortUpdate>;

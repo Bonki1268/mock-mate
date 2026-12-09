@@ -16,6 +16,8 @@ export const Password = z
   .max(PASSWORD_MAX, `密碼最多 ${PASSWORD_MAX} 個字元。`);
 
 const Uuid = z.uuid('請選擇一個選項。');
+// 系所與屆別可以由學號判斷，所以註冊時可以不送；兩者都沒有時由服務層擋下。
+const OptionalUuid = z.preprocess((v) => (v === '' ? undefined : v), Uuid.optional());
 
 /** 密碼不能和信箱相同；信箱不在同一份輸入時由服務層再檢查一次。 */
 export function passwordMatchesEmail(password: string, email: string): boolean {
@@ -26,8 +28,8 @@ export const RegisterInput = z
   .object({
     email: Email,
     password: Password,
-    departmentId: Uuid,
-    cohortId: Uuid,
+    departmentId: OptionalUuid,
+    cohortId: OptionalUuid,
     consent: z.literal(true, { error: '請先勾選同意個資說明，才能完成註冊。' }),
   })
   .refine((v) => !passwordMatchesEmail(v.password, v.email), {

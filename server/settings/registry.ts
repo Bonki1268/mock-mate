@@ -85,7 +85,7 @@ export const SETTINGS = {
     secret: false,
     tab: 'general',
     label: '學號格式',
-    help: '信箱 @ 前面必須符合的格式，不分大小寫。例如 b\\d{8} 代表 b 開頭加 8 位數字。留空代表不檢查。',
+    help: '信箱 @ 前面必須符合的格式，不分大小寫。例如 b\\d{8} 代表 b 開頭加 8 位數字。留空代表不檢查。想讓系統從學號判斷系所與畢業屆別，就用具名群組標出位置：year 是入學年度，dept 是系所，例如 b(?<year>\\d{3})(?<dept>\\d{2})\\d{3}。再到「系所與屆別」頁填各代碼的意思；沒有這兩個群組就不判斷。',
   }),
   token_ttl_minutes: def({
     schema: posInt.max(10080),
