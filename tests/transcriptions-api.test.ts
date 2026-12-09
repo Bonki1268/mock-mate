@@ -226,3 +226,30 @@ describe('POST /interviews/:id/transcriptions', () => {
     expect((await send(cookie, id)).status).toBe(429);
   });
 });
+
+describe('GET /interviews/:id 的 voice 欄位', () => {
+  const voiceOf = async (cookie: string, id: string) =>
+    (
+      await json<{ voice: { maxSeconds: number } | null }>(
+        await getRoute(new Request('http://localhost/x', { headers: { cookie } }), params(id)),
+      )
+    ).voice;
+
+  it('轉寫路由沒有步驟時是 null，有步驟時帶單次錄音上限', async () => {
+    const { id, cookie } = await setup();
+    expect(await voiceOf(cookie, id)).toBeNull();
+    await withVoice(['ollama']);
+    expect(await voiceOf(cookie, id)).toEqual({ maxSeconds: 120 });
+    await configure({ voice_max_seconds: 45 });
+    expect(await voiceOf(cookie, id)).toEqual({ maxSeconds: 45 });
+  });
+
+  it('超過預算時，全是雲端步驟就不可用，有校內步驟仍可用', async () => {
+    const { id, cookie } = await setup();
+    await configure({ monthly_budget: 0 });
+    await withVoice(['openai']);
+    expect(await voiceOf(cookie, id)).toBeNull();
+    await withVoice(['openai', 'ollama']);
+    expect(await voiceOf(cookie, id)).toMatchObject({ maxSeconds: 120 });
+  });
+});

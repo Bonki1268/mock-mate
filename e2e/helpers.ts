@@ -178,3 +178,53 @@ export async function disableAllPositions(): Promise<void> {
     await client.end();
   }
 }
+
+const PURPOSES = ['question', 'scoring', 'classify', 'preview', 'injection_test'];
+const CLAUDE_STEP = { connectionId: 'anthropic', model: 'claude-opus-5-5', timeoutSeconds: 60 };
+
+/**
+ * 直接寫入 ai_config：文字用途照預設用 Anthropic，語音轉寫接一個校內的 openai_compatible 連線。
+ * model 為 null 代表轉寫路由沒有步驟（語音作答關閉）；MOCKMATE_FAKE_AI 讓這個連線不會真的連出去。
+ */
+export async function setVoiceRoute(model: string | null): Promise<void> {
+  const config = {
+    connections: [
+      { id: 'anthropic', label: 'Anthropic', kind: 'anthropic' },
+      {
+        id: 'whisper',
+        label: '校內 Whisper',
+        kind: 'openai_compatible',
+        baseUrl: 'http://whisper.school.test:8000/v1',
+        isLocal: true,
+        structuredOutput: 'prompt_only',
+        maxConcurrency: 1,
+        requiresApiKey: false,
+      },
+    ],
+    routes: {
+      ...Object.fromEntries(PURPOSES.map((p) => [p, { steps: [CLAUDE_STEP] }])),
+      transcribe: {
+        steps: model ? [{ connectionId: 'whisper', model, timeoutSeconds: 30 }] : [],
+      },
+    },
+    prices: [
+      {
+        connectionId: 'anthropic',
+        model: 'claude-opus-5-5',
+        inputPerMillion: 4,
+        outputPerMillion: 20,
+      },
+    ],
+  };
+  const client = dbClient();
+  await client.connect();
+  try {
+    await client.query(
+      `INSERT INTO settings (key, value, is_secret, updated_at) VALUES ('ai_config', $1, false, now())
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+      [JSON.stringify(config)],
+    );
+  } finally {
+    await client.end();
+  }
+}

@@ -18,6 +18,8 @@ export type InterviewView = {
   | {
       status: 'in_progress';
       answerMaxChars: number;
+      /** 語音作答可用時是單次錄音的秒數上限；不可用（沒設定轉寫步驟或被預算擋下）是 null。 */
+      voice: { maxSeconds: number } | null;
       current: CurrentQuestion;
     }
   | { status: Exclude<InterviewStatus, 'in_progress'> }

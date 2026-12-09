@@ -12,14 +12,27 @@ export class ApiError extends Error {
 
 export async function api<T = { ok: true }>(
   path: string,
-  opts: { method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE'; body?: unknown } = {},
+  opts: {
+    method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+    body?: unknown;
+    signal?: AbortSignal;
+  } = {},
 ): Promise<T> {
   let res: Response;
   try {
+    // FormData 讓瀏覽器自己帶 multipart 的 content-type 與分隔線。
+    const isForm = opts.body instanceof FormData;
     res = await fetch(path, {
       method: opts.method ?? 'POST',
-      headers: opts.body === undefined ? undefined : { 'content-type': 'application/json' },
-      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+      headers:
+        opts.body === undefined || isForm ? undefined : { 'content-type': 'application/json' },
+      body:
+        opts.body === undefined
+          ? undefined
+          : isForm
+            ? (opts.body as FormData)
+            : JSON.stringify(opts.body),
+      signal: opts.signal,
     });
   } catch {
     throw new ApiError('連不上系統，請檢查網路後再試一次。', 'network', 0);

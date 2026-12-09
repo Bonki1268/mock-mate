@@ -8,10 +8,13 @@ import { getSetting } from '@/server/settings/service';
 import { isUnfinished, UNFINISHED } from '@/shared/interviews/status';
 import { truncateChars } from '@/shared/interviews/text';
 import type { AnswerResult, DraftResult, InterviewView } from '@/shared/interviews/view';
+import { hasLocalStep } from '@/shared/schemas/ai';
+import { isOverBudget } from '@/server/ai/budget';
 import type { AnswerInput, DraftInput } from '@/shared/schemas/interviews';
 
 type Tx = Prisma.TransactionClient;
 type Interview = Prisma.InterviewGetPayload<object>;
+type InProgressView = Extract<InterviewView, { status: 'in_progress' }>;
 
 const NOT_FOUND = '找不到這場面試。';
 const WRONG_QUESTION = '這一題已經不是目前的題目，請重新整理頁面。';
@@ -41,6 +44,17 @@ function findCurrent(tx: Tx, interviewId: string) {
   });
 }
 
+/**
+ * 語音作答是否可用：路由有步驟，而且沒被預算擋下（超過預算時只剩校內步驟可用）。
+ * 有校內步驟時不受預算影響，所以那種情況不必查預算。
+ */
+async function voiceFor(tx: Tx, now: Date): Promise<InProgressView['voice']> {
+  const config = await getSetting('ai_config', tx);
+  if (config.routes.transcribe.steps.length === 0) return null;
+  if (!hasLocalStep(config, 'transcribe') && (await isOverBudget(tx, now))) return null;
+  return { maxSeconds: await getSetting('voice_max_seconds', tx) };
+}
+
 /** GET：學生的畫面真的要顯示目前題目時，才寫入它的 shown_at，倒數從這一刻開始（INT-08）。 */
 export function getInterview(
   studentId: string,
@@ -63,6 +77,7 @@ export function getInterview(
     if (!question) throw new Error(`面試 ${id} 作答中卻沒有未送出的題目`);
     const limitSeconds = await getSetting('answer_time_limit_seconds', tx);
     const answerMaxChars = await getSetting('answer_max_chars', tx);
+    const voice = await voiceFor(tx, now);
     const shownAt = question.shownAt ?? now;
     if (!question.shownAt) {
       await tx.interviewQuestion.update({ where: { id: question.id }, data: { shownAt: now } });
@@ -71,6 +86,7 @@ export function getInterview(
       ...base,
       status: 'in_progress',
       answerMaxChars,
+      voice,
       current: {
         seq: question.seq,
         content: question.content,

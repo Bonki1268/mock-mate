@@ -13,6 +13,7 @@ import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { charCount, truncateChars } from '@/shared/interviews/text';
+import { useVoiceAnswer, VoiceControls } from './voice-answer';
 import type { AnswerResult, DraftResult, InterviewView } from '@/shared/interviews/view';
 
 const AUTOSAVE_MS = 10_000;
@@ -140,6 +141,7 @@ function Question({
   const [confirming, setConfirming] = useState(false);
   const textRef = useRef(text);
   const savedRef = useRef(draft);
+  const cursorRef = useRef<{ start: number; end: number } | null>(null);
 
   // 倒數以伺服器的時間為準：用伺服器回報的 now 與收到回應的本機時間算出時差，不依賴使用者的時鐘。
   const deadlineLocal = Date.parse(deadline) - (Date.parse(view.now) - receivedAt);
@@ -185,11 +187,43 @@ function Question({
     return () => clearTimeout(timer);
   }, [deadlineLocal, refresh]);
 
+  const max = view.answerMaxChars;
+  // 轉出的文字放在游標處（沒有游標就接在最後），再走一般的暫存流程。
+  const insertSpoken = useCallback(
+    (spoken: string) => {
+      const current = textRef.current;
+      const at = cursorRef.current ?? { start: current.length, end: current.length };
+      const start = Math.min(at.start, current.length);
+      const next = truncateChars(
+        current.slice(0, start) + spoken + current.slice(Math.min(at.end, current.length)),
+        max,
+      );
+      const caret = Math.min(start + spoken.length, next.length);
+      cursorRef.current = { start: caret, end: caret };
+      textRef.current = next;
+      setText(next);
+      setSaveState('idle');
+      void saveDraft();
+    },
+    [max, saveDraft],
+  );
+  const voice = useVoiceAnswer({
+    interviewId: id,
+    seq,
+    maxSeconds: view.voice?.maxSeconds ?? 0,
+    deadlineLocal,
+    remainingMs: remaining,
+    onText: insertSpoken,
+  });
+  const voiceOn = view.voice !== null && !voice.blocked;
+
   const submit = useMutation({
-    mutationFn: () =>
-      api<AnswerResult>(`/api/interviews/${id}/${isLast ? 'finish' : 'answers'}`, {
+    mutationFn: () => {
+      voice.cancel();
+      return api<AnswerResult>(`/api/interviews/${id}/${isLast ? 'finish' : 'answers'}`, {
         body: { seq, text },
-      }),
+      });
+    },
     onSuccess: () => {
       setConfirming(false);
       void refresh();
@@ -201,7 +235,6 @@ function Question({
     },
   });
 
-  const max = view.answerMaxChars;
   const busy = submit.isPending || expired;
   return (
     <div className="flex flex-col gap-4">
@@ -247,16 +280,26 @@ function Question({
             setText(truncateChars(e.target.value, max));
             setSaveState('idle');
           }}
+          onSelect={(e) => {
+            cursorRef.current = {
+              start: e.currentTarget.selectionStart,
+              end: e.currentTarget.selectionEnd,
+            };
+          }}
         />
         <div className="flex flex-wrap items-center justify-between gap-3 text-caption text-ink-soft">
-          <p role="status">
-            {saveState === 'saved' && '已自動暫存'}
-            {saveState === 'failed' && '暫存失敗，請檢查網路'}
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            {voiceOn && <VoiceControls voice={voice} disabled={busy} />}
+            <p role="status">
+              {saveState === 'saved' && '已自動暫存'}
+              {saveState === 'failed' && '暫存失敗，請檢查網路'}
+            </p>
+          </div>
           <p className="tabular">
             {charCount(text)} / {max} 字
           </p>
         </div>
+        {voice.error && <Alert variant="error">{voice.error}</Alert>}
       </Card>
 
       <div className="flex justify-end">
