@@ -1,5 +1,6 @@
 import { PgBoss, type SendOptions } from 'pg-boss';
 import type { Prisma } from '@/server/generated/prisma/client';
+import { getDb } from '@/server/db';
 import { getEnv } from '@/server/env';
 import { logger } from '@/server/logger';
 import { SEND_EMAIL_QUEUE, type SendEmailJob } from '@/server/jobs/send-email';
@@ -77,6 +78,17 @@ export async function enqueueGeneration(job: GenerateInterviewJob): Promise<void
 
 export async function enqueueScoring(job: ScoreInterviewJob, tx: Prisma.TransactionClient) {
   await (await getBoss()).send(SCORE_INTERVIEW_QUEUE, job, { db: inTransaction(tx) });
+}
+
+/** 這些面試在佇列裡還有評分工作（排隊、重試等待或處理中）；掃描工作不能把它們標為失敗。 */
+export async function interviewsWithLiveScoring(interviewIds: string[]): Promise<Set<string>> {
+  if (interviewIds.length === 0) return new Set();
+  const rows = await getDb().$queryRaw<{ id: string }[]>`
+    SELECT DISTINCT data->>'interviewId' AS id FROM pgboss.job
+    WHERE name = ${SCORE_INTERVIEW_QUEUE}
+      AND state IN ('created', 'retry', 'active')
+      AND data->>'interviewId' = ANY(${interviewIds})`;
+  return new Set(rows.map((r) => r.id));
 }
 
 export async function stopQueue(): Promise<void> {

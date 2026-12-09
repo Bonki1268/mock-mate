@@ -1,8 +1,8 @@
 import { getDb } from '@/server/db';
 import { logger } from '@/server/logger';
-import { getBoss } from '@/server/jobs/queue';
+import { getBoss, interviewsWithLiveScoring } from '@/server/jobs/queue';
 import { failGeneration } from '@/server/services/interview-generation';
-import { failScoring, scoringTimeoutMs } from '@/server/services/interview-scoring';
+import { failScoring } from '@/server/services/interview-scoring';
 import { syncInterview } from '@/server/services/interview-sync';
 import { getSetting } from '@/server/settings/service';
 import type { AiConfig } from '@/shared/schemas/ai';
@@ -19,7 +19,8 @@ export function generationTimeoutMs(config: AiConfig): number {
 /**
  * 讓統計不必等學生回來：把卡在出題的面試標為系統故障、卡在評分的標為評分失敗，
  * 並把已過截止或已過續答期限的面試推進。一場面試出錯不影響其他場。
- * 評分中沒有專屬的開始時間：面試進入 scoring 之後到結束之前，面試列沒有其他寫入，updated_at 就是進入評分的時間。
+ * 評分中的面試只看佇列：還有評分工作（排隊、重試等待、處理中）就是健康的，沒有了才標為評分失敗，
+ * 所以同時評分的人再多、排隊再久都不會被誤判。
  */
 export async function sweepInterviews(now = new Date()) {
   const db = getDb();
@@ -28,7 +29,7 @@ export async function sweepInterviews(now = new Date()) {
     getSetting('answer_time_limit_seconds'),
     getSetting('interview_resume_hours'),
   ]);
-  const [stuck, scoringStuck, overdue] = await Promise.all([
+  const [stuck, scoring, overdue] = await Promise.all([
     db.interview.findMany({
       where: {
         status: 'generating',
@@ -42,13 +43,7 @@ export async function sweepInterviews(now = new Date()) {
       },
       select: { id: true },
     }),
-    db.interview.findMany({
-      where: {
-        status: 'scoring',
-        updatedAt: { lt: new Date(now.getTime() - scoringTimeoutMs(config)) },
-      },
-      select: { id: true },
-    }),
+    db.interview.findMany({ where: { status: 'scoring' }, select: { id: true } }),
     db.interview.findMany({
       where: {
         status: 'in_progress',
@@ -68,6 +63,8 @@ export async function sweepInterviews(now = new Date()) {
     }),
   ]);
 
+  const live = await interviewsWithLiveScoring(scoring.map((i) => i.id));
+  const scoringStuck = scoring.filter((i) => !live.has(i.id));
   for (const { id } of stuck) {
     await failGeneration(id).catch((err) => logger.error({ err, id }, '標記出題失敗時出錯'));
   }

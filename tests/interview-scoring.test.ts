@@ -3,22 +3,16 @@ import { POST as rescoreRoute } from '@/app/api/admin/interviews/[id]/rescore/ro
 import { getDb } from '@/server/db';
 import { handleScoreInterview } from '@/server/jobs/score-interview';
 import { SCORE_INTERVIEW_QUEUE_OPTIONS } from '@/server/jobs/queue';
-import {
-  failScoring,
-  scoreForInterview,
-  scoringTimeoutMs,
-} from '@/server/services/interview-scoring';
+import { failScoring, scoreForInterview } from '@/server/services/interview-scoring';
 import { sweepInterviews } from '@/server/services/interview-sweep';
 import { getInterview } from '@/server/services/interviews';
-import { updateSettings } from '@/server/settings/service';
-import { aiConfig, routerDeps } from './helpers/ai';
+import { routerDeps } from './helpers/ai';
 import { configureMail, startMailWorker, stopMailWorker } from './helpers/app';
 import { jsonRequest } from './helpers/app';
 import { requestAs, resetDb, seedDepartment, seedUser } from './helpers/db';
 import { seedInProgress, seedOpenPosition } from './helpers/interview';
 import { broken, finishInterview, scorer } from './helpers/scoring';
 import { mailCount, waitForMail } from './helpers/mailpit';
-import type { UserId } from '@/shared/ids';
 
 beforeAll(startMailWorker);
 afterAll(stopMailWorker);
@@ -259,33 +253,46 @@ describe('評分工作與失敗通知', () => {
 });
 
 describe('掃描工作：卡在評分中的面試', () => {
-  it('逾時門檻 = 評分路由各步驟逾時秒數總和 × 4 次嘗試 × 2 + 60 秒', () => {
-    expect(scoringTimeoutMs(aiConfig('cloud'))).toBe(30 * 4 * 2 * 1000 + 70_000 + 60_000);
-    expect(scoringTimeoutMs(aiConfig('local-then-cloud'))).toBe(
-      60 * 4 * 2 * 1000 + 70_000 + 60_000,
+  const setJobState = (id: string, state: string) =>
+    getDb().$executeRawUnsafe(
+      `UPDATE pgboss.job SET state = '${state}' WHERE name = 'score-interview' AND data->>'interviewId' = '${id}'`,
     );
+  const longAgo = (id: string) =>
+    getDb()
+      .$executeRaw`UPDATE interviews SET updated_at = now() - interval '2 days' WHERE id = ${id}::uuid`;
+
+  it('佇列裡還有這場面試的評分工作（排隊、重試等待或處理中）就不動，等再久都一樣', async () => {
+    const waiting = await finishInterview(['答']);
+    const retrying = await finishInterview(['答']);
+    const running = await finishInterview(['答']);
+    await setJobState(retrying.id, 'retry');
+    await setJobState(running.id, 'active');
+    for (const { id } of [waiting, retrying, running]) await longAgo(id);
+
+    expect(await sweepInterviews()).toMatchObject({ scoringFailed: 0 });
+    for (const { id } of [waiting, retrying, running]) {
+      expect((await interview(id)).status).toBe('scoring');
+    }
   });
 
-  it('超過門檻的標為評分失敗並通知一次，還沒到的不動', async () => {
-    await updateSettings(
-      { role: 'super_admin', userId: crypto.randomUUID() as UserId },
-      { ai_config: aiConfig('cloud') },
-      { ip: '127.0.0.1' },
-    );
+  it('沒有評分工作了（已結束、失敗或不存在）的標為評分失敗並通知一次', async () => {
     const root = await seedUser({ role: 'super_admin' });
-    const stuck = await finishInterview(['答']);
-    const fresh = await finishInterview(['答']);
-    const now = new Date();
-    const old = new Date(now.getTime() - scoringTimeoutMs(aiConfig('cloud')) - 1000);
-    await getDb()
-      .$executeRaw`UPDATE interviews SET updated_at = ${old} WHERE id = ${stuck.id}::uuid`;
+    const ended = await finishInterview(['答']);
+    const gone = await finishInterview(['答']);
+    const waiting = await finishInterview(['答']);
+    await setJobState(ended.id, 'failed');
+    await getDb().$executeRawUnsafe(
+      `DELETE FROM pgboss.job WHERE name = 'score-interview' AND data->>'interviewId' = '${gone.id}'`,
+    );
 
-    expect(await sweepInterviews(now)).toMatchObject({ scoringFailed: 1 });
-    expect((await interview(stuck.id)).status).toBe('score_failed');
-    expect((await interview(fresh.id)).status).toBe('scoring');
+    expect(await sweepInterviews()).toMatchObject({ scoringFailed: 2 });
+    expect((await interview(ended.id)).status).toBe('score_failed');
+    expect((await interview(gone.id)).status).toBe('score_failed');
+    expect((await interview(waiting.id)).status).toBe('scoring');
     expect((await waitForMail(root.email)).subject).toBe('有一場面試評分失敗');
-    await sweepInterviews(now);
-    expect(await mailCount(root.email)).toBe(1);
+    await sweepInterviews();
+    await new Promise((r) => setTimeout(r, 600));
+    expect(await mailCount(root.email)).toBe(2);
   });
 });
 

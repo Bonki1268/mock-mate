@@ -5,7 +5,7 @@ import { loadRouterDeps } from '@/server/ai/deps';
 import { scoreAnswers } from '@/server/ai/score';
 import type { RouterDeps } from '@/server/ai/router';
 import type { Actor } from '@/server/auth/actor';
-import { enqueueEmail, getBoss, SCORE_INTERVIEW_QUEUE_OPTIONS } from '@/server/jobs/queue';
+import { enqueueEmail, getBoss } from '@/server/jobs/queue';
 import { interviewScope } from '@/server/repos/scope';
 import { requireUuid } from '@/server/services/ids';
 import { lockInterview, transitionInterview } from '@/server/services/interview-state';
@@ -13,25 +13,11 @@ import { activeMaskRules } from '@/server/services/pii-rules';
 import { computeTotal } from '@/shared/ai/scoring';
 import { maskText } from '@/shared/pii/mask';
 import { contentFromRow } from '@/shared/positions/content';
-import type { AiConfig } from '@/shared/schemas/ai';
 
 type Admin = Extract<Actor, { role: 'dept_admin' | 'super_admin' }>;
 
 /** 'failed' 代表這一次嘗試沒有評出結果（模型失敗、輸出無效、預算已滿），是否重試由背景工作決定。 */
 export type ScoringAttempt = 'scored' | 'failed' | 'skipped';
-
-const MARGIN_MS = 60_000;
-const ATTEMPTS = SCORE_INTERVIEW_QUEUE_OPTIONS.retryLimit + 1;
-const ROUNDS_PER_STEP = 2;
-const RETRY_WAIT_MS =
-  SCORE_INTERVIEW_QUEUE_OPTIONS.retryDelay *
-  (2 ** SCORE_INTERVIEW_QUEUE_OPTIONS.retryLimit - 1) *
-  1000;
-
-export function scoringTimeoutMs(config: AiConfig): number {
-  const seconds = config.routes.scoring.steps.reduce((sum, s) => sum + s.timeoutSeconds, 0);
-  return seconds * ATTEMPTS * ROUNDS_PER_STEP * 1000 + RETRY_WAIT_MS + MARGIN_MS;
-}
 
 /**
  * SCO-09：評分失敗的面試通知每一位啟用中的超級管理員。
