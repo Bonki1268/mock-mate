@@ -170,3 +170,14 @@ export async function seedPosition(name: string, questionCount = 3): Promise<voi
     await client.end();
   }
 }
+
+/** 把所有職位停用，讓之後的測試看到沒有職位的首頁。 */
+export async function disableAllPositions(): Promise<void> {
+  const client = dbClient();
+  await client.connect();
+  try {
+    await client.query("UPDATE positions SET status = 'disabled', updated_at = now()");
+  } finally {
+    await client.end();
+  }
+}

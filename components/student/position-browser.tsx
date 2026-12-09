@@ -34,7 +34,7 @@ export function PositionBrowser({
     return (
       <Card>
         <EmptyState
-          message="目前還沒有開放給你的職位，請稍後再回來看看。"
+          message="目前還沒有開放的職位，請稍後再回來看看。"
           action={
             <Link href="/home" className="text-primary underline">
               重新整理

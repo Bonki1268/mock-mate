@@ -1,7 +1,17 @@
-import { expect, seedPosition, seedStudent, signIn, signOut, test } from './helpers';
+import {
+  disableAllPositions,
+  expect,
+  seedPosition,
+  seedStudent,
+  signIn,
+  signOut,
+  test,
+} from './helpers';
 import type { Page } from '@playwright/test';
 
 const PASSWORD = 'student password 9';
+
+test.afterAll(disableAllPositions);
 
 async function startFrom(page: Page, position: string) {
   await page.getByLabel('搜尋職位').fill(position);
