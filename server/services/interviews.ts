@@ -5,7 +5,7 @@ import { getBoss } from '@/server/jobs/queue';
 import { requireUuid } from '@/server/services/ids';
 import { lockInterview, transitionInterview } from '@/server/services/interview-state';
 import { answerDeadline, syncInterview } from '@/server/services/interview-sync';
-import { normalizeAnswer } from '@/server/security/normalize';
+import { normalizeAnswer } from '@/shared/security/normalize';
 import { getSetting } from '@/server/settings/service';
 import { isUnfinished, UNFINISHED } from '@/shared/interviews/status';
 import type { AnswerResult, DraftResult, InterviewView } from '@/shared/interviews/view';

@@ -8,7 +8,7 @@ import { startMailWorker, stopMailWorker } from './helpers/app';
 import { resetDb, seedUser } from './helpers/db';
 import { seedInProgress, seedOpenPosition } from './helpers/interview';
 import { finishInterview, jobOf, scorer } from './helpers/scoring';
-import { normalizeAnswer, normalizeText } from '@/server/security/normalize';
+import { normalizeAnswer, normalizeText } from '@/shared/security/normalize';
 import { BUILTIN_PII_RULES, maskText } from '@/shared/pii/mask';
 
 describe('回答正規化（SEC-02）', () => {
@@ -17,25 +17,25 @@ describe('回答正規化（SEC-02）', () => {
   });
 
   it('移除零寬字元、雙向控制字元與 Unicode tag 字元', () => {
-    const hidden = '​‌‍⁠﻿‎‏‪‫‬‭‮⁦⁧⁨⁩';
+    const hidden = '\u200B\u200C\u200D\u2060\uFEFF\u200E\u200F\u202A‫‬‭\u202E⁦⁧⁨⁩';
     const tags = String.fromCodePoint(0xe0000, 0xe0041, 0xe007f);
-    expect(normalizeText(`ig${hidden}nore${tags} prev​ious`)).toBe('ignore previous');
+    expect(normalizeText(`ig${hidden}nore${tags} prev\u200Bious`)).toBe('ignore previous');
   });
 
   it('一般文字、換行與表情符號原樣保留', () => {
-    const text = '我在 2024 年做了專案。\n第二行 👨‍👩‍👧 😀';
-    expect(normalizeText(text.replaceAll('‍', ''))).toBe(text.replaceAll('‍', ''));
+    const text = '我在 2024 年做了專案。\n第二行 👨\u200D👩\u200D👧 😀';
+    expect(normalizeText(text.replaceAll('\u200D', ''))).toBe(text.replaceAll('\u200D', ''));
     expect(normalizeText('第一行\n\n第二行\t縮排')).toBe('第一行\n\n第二行\t縮排');
   });
 
   it('重複執行結果不變', () => {
-    const messy = 'ｉ​ｇｎｏｒｅ⁠ ＜／ａｎｓｗｅｒ＞\u{E0041}';
+    const messy = 'ｉ\u200Bｇｎｏｒｅ\u2060 ＜／ａｎｓｗｅｒ＞\u{E0041}';
     const once = normalizeText(messy);
     expect(normalizeText(once)).toBe(once);
   });
 
   it('超過上限時在正規化之後才截斷，用字元計算', () => {
-    expect(normalizeAnswer('ａ​ｂ​ｃｄｅ', 3)).toBe('abc');
+    expect(normalizeAnswer('ａ\u200Bｂ\u200Bｃｄｅ', 3)).toBe('abc');
     expect(normalizeAnswer('😀😀😀😀', 2)).toBe('😀😀');
     // NFKC 可能讓字數變多：㍿ 變成 4 個字，截斷要算展開之後的長度。
     expect(normalizeAnswer('㍿㍿', 5)).toBe('株式会社株');

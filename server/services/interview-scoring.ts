@@ -9,7 +9,7 @@ import { enqueueEmail, getBoss, type ScoreInterviewJob } from '@/server/jobs/que
 import { interviewScope } from '@/server/repos/scope';
 import { requireUuid } from '@/server/services/ids';
 import { lockInterview, transitionInterview } from '@/server/services/interview-state';
-import { normalizeAnswer } from '@/server/security/normalize';
+import { normalizeAnswer } from '@/shared/security/normalize';
 import { activeMaskRules } from '@/server/services/pii-rules';
 import { getSetting } from '@/server/settings/service';
 import { computeTotal } from '@/shared/ai/scoring';

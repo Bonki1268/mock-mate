@@ -443,8 +443,10 @@ model SettingVersion {
 
 model InjectionRule {
   id        String            @id @default(uuid()) @db.Uuid
+  name      String
   pattern   String
   kind      InjectionRuleKind
+  isBuiltin Boolean           @default(false) @map("is_builtin")
   isActive  Boolean           @default(true) @map("is_active")
   createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime          @updatedAt @map("updated_at") @db.Timestamptz

@@ -16,6 +16,7 @@ describe('後台選單', () => {
       '全域規則',
       '評分設定',
       '個資遮蔽',
+      '注入規則',
     ]) {
       expect(items).not.toContain(hidden);
     }

@@ -3,12 +3,15 @@ import { getDb } from '@/server/db';
 import { hashToken, SESSION_COOKIE } from '@/server/auth/actor';
 import type { Role } from '@/server/generated/prisma/client';
 import { BUILTIN_PII_RULES } from '@/shared/pii/mask';
+import { BUILTIN_INJECTION_RULES } from '@/shared/security/injection';
+import { SEED_INJECTION_CASES } from '@/shared/security/injection-cases';
 
 export async function resetDb() {
   await getDb().$executeRawUnsafe(
     `TRUNCATE settings, setting_versions, audit_logs, sessions, users, departments, cohorts, position_categories, question_types, positions, position_versions, position_departments, global_rule_versions, fallback_questions, ai_call_logs, scoring_schemes RESTART IDENTITY CASCADE`,
   );
   await resetPiiRules();
+  await resetInjection();
 }
 
 export async function resetPiiRules() {
@@ -17,6 +20,23 @@ export async function resetPiiRules() {
   for (const [i, rule] of BUILTIN_PII_RULES.entries()) {
     await db.piiRule.create({
       data: { ...rule, isBuiltin: true, createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, i)) },
+    });
+  }
+}
+
+/** 注入規則與測試回答不在 TRUNCATE 的清單裡，每次還原成 migration 寫入的內容。 */
+export async function resetInjection() {
+  const db = getDb();
+  await db.injectionRule.deleteMany();
+  await db.injectionTestCase.deleteMany();
+  for (const [i, rule] of BUILTIN_INJECTION_RULES.entries()) {
+    await db.injectionRule.create({
+      data: { ...rule, isBuiltin: true, createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, i)) },
+    });
+  }
+  for (const [i, c] of SEED_INJECTION_CASES.entries()) {
+    await db.injectionTestCase.create({
+      data: { ...c, createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, i)) },
     });
   }
 }
