@@ -105,6 +105,29 @@ describe('syncInterview', () => {
     expect((await interview(last.id)).status).toBe('scoring');
   });
 
+  it('續答期限一到，沒做完的一律算放棄，不管是學生的請求還是掃描先到', async () => {
+    const cutoff = 24 * 3600;
+    const runs = [cutoff + 10, cutoff + 3600, 7 * 24 * 3600];
+    const outcomes = [];
+    for (const syncAt of runs) {
+      const { student, id } = await setup(1);
+      await getInterview(student.id, id, at(cutoff - 100));
+      await saveDraft(student.id, id, { seq: 1, text: '快寫完了' }, at(cutoff - 50));
+      await sync(id, at(syncAt));
+      outcomes.push(await interview(id));
+    }
+    for (const row of outcomes)
+      expect(row).toMatchObject({ status: 'abandoned', finishedAt: null });
+
+    const done = await setup(1);
+    await getInterview(done.student.id, done.id, at(cutoff - 400));
+    await sync(done.id, at(cutoff + 3600));
+    expect(await interview(done.id)).toMatchObject({
+      status: 'scoring',
+      finishedAt: at(cutoff - 100),
+    });
+  });
+
   it('續答期限可以在設定中調整', async () => {
     const { id } = await setup();
     await configure({ interview_resume_hours: 2 });

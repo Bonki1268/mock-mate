@@ -151,7 +151,7 @@ interface LLMProvider {
 
 ### 續答與中途放棄（INT-12）
 
-面試的狀態推進集中在一個函式：鎖定面試列後，依現在時間把已過截止的目前題目以截止前最後暫存自動送出，再判斷是否超過續答期限（`started_at` + 設定 `interview_resume_hours`），超過就標為 abandoned。學生讀取或寫入面試的每個 API 都先呼叫它；背景工作定期掃描逾期的 in_progress 面試，讓統計不必等學生回來。這個函式重複執行結果相同。下一題在學生畫面顯示時才寫入 `shown_at`。學生按「放棄這場」也標為 abandoned。abandoned 的面試計入次數、不評分、`finished_at` 為空。
+面試的狀態推進集中在一個函式：鎖定面試列後，依現在時間把已過截止的目前題目以截止前最後暫存自動送出，再判斷是否超過續答期限（`started_at` + 設定 `interview_resume_hours`），超過就標為 abandoned。自動送出只處理到續答期限為止：期限前截止的題目照常送出，期限內做不完的就是 abandoned，結果不取決於是學生的請求還是掃描工作先到。學生讀取或寫入面試的每個 API 都先呼叫它；背景工作定期掃描逾期的 in_progress 面試，讓統計不必等學生回來。這個函式重複執行結果相同。下一題在學生畫面顯示時才寫入 `shown_at`。學生按「放棄這場」也標為 abandoned。abandoned 的面試計入次數、不評分、`finished_at` 為空。
 
 ### 語音轉寫（INT-13）
 

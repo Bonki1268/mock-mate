@@ -13,6 +13,7 @@ export function answerDeadline(shownAt: Date | null, limitSeconds: number): Date
  * 面試狀態唯一的推進點（TRD §6「續答與中途放棄」），重複執行結果相同：
  * 鎖住面試列後，把已過截止的目前題目以截止前最後的暫存自動送出，一直處理到沒有逾時的題目；
  * 最後一題送出就進入評分；否則超過續答期限就標為中途放棄。
+ * 截止時間只算到續答期限為止，期限內做不完的一律放棄，結果不看這次同步是學生的請求還是掃描先到。
  * 下一題的 shown_at 不在這裡寫，等學生的畫面真的顯示它。
  */
 export async function syncInterview(tx: Tx, id: string, now: Date) {
@@ -24,6 +25,8 @@ export async function syncInterview(tx: Tx, id: string, now: Date) {
     getSetting('answer_time_limit_seconds', tx),
     getSetting('interview_resume_hours', tx),
   ]);
+  const resumeCutoff = new Date(locked.startedAt.getTime() + resumeHours * 3_600_000);
+  const upTo = now < resumeCutoff ? now : resumeCutoff;
   const questions = await tx.interviewQuestion.findMany({
     where: { interviewId: id },
     orderBy: { seq: 'asc' },
@@ -34,7 +37,7 @@ export async function syncInterview(tx: Tx, id: string, now: Date) {
   let lastDeadline: Date | null = null;
   for (let q = pending[0]; q; q = pending[0]) {
     const deadline = answerDeadline(q.shownAt, limitSeconds);
-    if (!deadline || deadline > now) break;
+    if (!deadline || deadline > upTo) break;
     const draft =
       q.answer?.draftSavedAt && q.answer.draftSavedAt <= deadline ? q.answer.rawText : '';
     const data = { rawText: draft, autoSubmitted: true, submittedAt: deadline };
@@ -49,9 +52,9 @@ export async function syncInterview(tx: Tx, id: string, now: Date) {
 
   if (pending.length === 0) {
     await transitionInterview(tx, id, 'in_progress', 'scoring', {
-      finishedAt: lastDeadline ?? now,
+      finishedAt: lastDeadline ?? upTo,
     });
-  } else if (now.getTime() >= locked.startedAt.getTime() + resumeHours * 3_600_000) {
+  } else if (now >= resumeCutoff) {
     await transitionInterview(tx, id, 'in_progress', 'abandoned');
   }
   return tx.interview.findUniqueOrThrow({ where: { id } });
