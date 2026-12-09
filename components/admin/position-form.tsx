@@ -242,7 +242,7 @@ export function PositionForm({
 
       {tabs}
 
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,720px)_minmax(0,1fr)]">
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,720px)_minmax(320px,1fr)]">
         <form
           noValidate
           className="flex flex-col gap-6"
