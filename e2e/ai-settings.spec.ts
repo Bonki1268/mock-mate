@@ -1,5 +1,5 @@
 import { ADMIN } from './global-setup';
-import { expect, test, signIn } from './helpers';
+import { expect, resetAiConfig, test, signIn } from './helpers';
 
 const PURPOSES = ['question', 'scoring', 'classify', 'preview', 'injection_test'];
 const step = { connectionId: 'anthropic', model: 'claude-opus-5-5', timeoutSeconds: 60 };
@@ -71,6 +71,58 @@ test('AI 設定：沒有測試憑證的儲存請求被後端拒絕', async ({ pa
   await page.reload();
   await expect(page.getByRole('combobox', { name: '出題步驟 1 的連線' })).toBeVisible();
   await expect(page.getByLabel('出題步驟 1 的模型')).toHaveValue('claude-sonnet-5-5');
+});
+
+test.afterAll(() => resetAiConfig());
+
+test('AI 設定：新增 openai_compatible 連線、設定語音轉寫與每分鐘單價，試轉寫通過後儲存；改網址後不沿用原金鑰', async ({
+  page,
+}) => {
+  await resetAiConfig();
+  await signIn(page, ADMIN.email, ADMIN.password);
+  await page.goto('/admin/settings?tab=ai');
+
+  const claudeKey = page.getByLabel('Anthropic 金鑰');
+  await page
+    .getByRole('button', { name: /^(設定|更換)$/ })
+    .first()
+    .click();
+  await claudeKey.fill('e2e-key-1234');
+
+  const results = page.getByRole('list', { name: '測試結果' });
+  await expect(page.getByText('目前沒有步驟，語音作答是關閉的。')).toBeVisible();
+  await expect(page.getByRole('button', { name: '新增步驟' })).toBeDisabled();
+  await expect(results.getByText('試轉寫')).toHaveCount(0);
+
+  await page.getByRole('button', { name: '新增連線' }).click();
+  await page.getByLabel('伺服器網址').fill('http://whisper.school.test:8000/v1');
+  await page.getByLabel('需要金鑰').check();
+  await page.getByRole('button', { name: '設定', exact: true }).first().click();
+  await page.getByLabel('校內伺服器 金鑰').fill('whisper-key-9999');
+
+  await page.getByRole('button', { name: '新增步驟' }).click();
+  await page.getByLabel('語音轉寫步驟 1 的模型').fill('whisper-large');
+  await expect(page.getByLabel('出題步驟 1 的連線')).not.toContainText('校內伺服器');
+  await expect(page.getByLabel('whisper-large 的每分鐘單價')).toBeVisible();
+  await expect(page.getByLabel('whisper-large 的輸入單價')).toHaveCount(0);
+
+  await page.getByRole('button', { name: '測試', exact: true }).click();
+  await expect(results.getByText('通過')).toHaveCount(4);
+  await expect(results.getByText('試轉寫')).toBeVisible();
+  await expect(results.getByText(/範例音檔轉出了 \d+ 個字/)).toBeVisible();
+
+  await page.getByRole('button', { name: '儲存設定' }).click();
+  await expect(page.getByText('已儲存 AI 設定。')).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel('語音轉寫步驟 1 的模型')).toHaveValue('whisper-large');
+  await expect(page.getByText('已設定（••••9999）')).toBeVisible();
+
+  // 連線改指到另一個網址：原金鑰不會沿用，畫面當作尚未設定。
+  await page.getByLabel('伺服器網址').fill('http://other.school.test:8000/v1');
+  await expect(page.getByText(/尚未設定（連線的網址或種類改了/)).toBeVisible();
+  await page.getByRole('button', { name: '測試', exact: true }).click();
+  await expect(results.getByText('還沒有設定這個連線的金鑰。')).toBeVisible();
+  await expect(page.getByRole('button', { name: '儲存設定' })).toBeDisabled();
 });
 
 test('費用分頁：顯示本月用量，月預算可以修改', async ({ page }) => {

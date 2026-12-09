@@ -228,3 +228,14 @@ export async function setVoiceRoute(model: string | null): Promise<void> {
     await client.end();
   }
 }
+
+/** 刪掉 ai_config，回到預設：只有 Anthropic 連線，語音轉寫沒有步驟。 */
+export async function resetAiConfig(): Promise<void> {
+  const client = dbClient();
+  await client.connect();
+  try {
+    await client.query("DELETE FROM settings WHERE key = 'ai_config'");
+  } finally {
+    await client.end();
+  }
+}

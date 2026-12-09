@@ -15,7 +15,15 @@ import { Select } from '@/components/ui/select';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
-import { AiConfig, AI_PURPOSES, AI_PURPOSE_LABELS, type AiPurpose } from '@/shared/schemas/ai';
+import {
+  AI_PURPOSES,
+  AI_PURPOSE_LABELS,
+  keyStillBound,
+  SavableAiConfig,
+  type AiConfig,
+  type AiConnection,
+  type AiPurpose,
+} from '@/shared/schemas/ai';
 import type { AiTestResult, TestItem } from '@/server/services/ai-settings';
 
 type ConnDraft = {
@@ -29,7 +37,7 @@ type ConnDraft = {
   requiresApiKey: boolean;
 };
 type StepDraft = { connectionId: string; model: string; timeoutSeconds: string };
-type PriceDraft = { input: string; output: string };
+type PriceDraft = { input: string; output: string; perMinute: string };
 type Draft = {
   connections: ConnDraft[];
   routes: Record<AiPurpose, StepDraft[]>;
@@ -70,7 +78,11 @@ function toDraft(config: AiConfig, banned: boolean): Draft {
     prices: Object.fromEntries(
       config.prices.map((p) => [
         priceKey(p.connectionId, p.model),
-        { input: String(p.inputPerMillion), output: String(p.outputPerMillion) },
+        {
+          input: String(p.inputPerMillion),
+          output: String(p.outputPerMillion),
+          perMinute: p.perAudioMinute === undefined ? '' : String(p.perAudioMinute),
+        },
       ]),
     ),
     keys: {},
@@ -78,16 +90,25 @@ function toDraft(config: AiConfig, banned: boolean): Draft {
   };
 }
 
-/** 路由用到的（連線，模型）組合，單價表依它列出，不會有沒人用的單價。 */
+/**
+ * 路由用到的（連線，模型）組合，單價表依它列出，不會有沒人用的單價。
+ * 語音轉寫的模型依音檔分鐘計價，其餘依 token 計價。
+ */
 function usedModels(d: Draft) {
-  const seen = new Map<string, { connectionId: string; model: string }>();
+  const seen = new Map<string, { connectionId: string; model: string; voice: boolean }>();
   for (const p of AI_PURPOSES) {
     for (const s of d.routes[p]) {
-      if (s.model.trim()) seen.set(priceKey(s.connectionId, s.model), s);
+      if (s.model.trim()) {
+        seen.set(priceKey(s.connectionId, s.model), { ...s, voice: p === 'transcribe' });
+      }
     }
   }
   return [...seen.entries()];
 }
+
+/** 這個用途的步驟可以選哪些連線：語音轉寫只能用 openai_compatible，其餘用途第一版只能用 Anthropic。 */
+const connectionsFor = (d: Draft, p: AiPurpose) =>
+  d.connections.filter((c) => (c.kind === 'openai_compatible') === (p === 'transcribe'));
 
 function toConfigInput(d: Draft) {
   return {
@@ -112,9 +133,13 @@ function toConfigInput(d: Draft) {
       const price = d.prices[key];
       const local = d.connections.find((c) => c.id === m.connectionId);
       const blank = local && local.kind === 'openai_compatible' && local.isLocal ? 0 : Number.NaN;
+      const base = { connectionId: m.connectionId, model: m.model.trim() };
+      if (m.voice) {
+        const perMinute = price?.perMinute.trim() ? num(price.perMinute) : blank;
+        return { ...base, inputPerMillion: 0, outputPerMillion: 0, perAudioMinute: perMinute };
+      }
       return {
-        connectionId: m.connectionId,
-        model: m.model.trim(),
+        ...base,
         inputPerMillion: price?.input.trim() ? num(price.input) : blank,
         outputPerMillion: price?.output.trim() ? num(price.output) : blank,
       };
@@ -141,7 +166,7 @@ export function AiSettingsForm({
   const [tested, setTested] = useState<{ signature: string; result: AiTestResult } | null>(null);
   const [showIssues, setShowIssues] = useState(false);
 
-  const parsed = useMemo(() => AiConfig.safeParse(toConfigInput(draft)), [draft]);
+  const parsed = useMemo(() => SavableAiConfig.safeParse(toConfigInput(draft)), [draft]);
   const signature = JSON.stringify([
     parsed.success ? parsed.data : toConfigInput(draft),
     replacedKeys(draft.keys),
@@ -152,6 +177,13 @@ export function AiSettingsForm({
   const warning = useUnsavedWarning(dirty);
   const testPassed = tested?.signature === signature && tested.result.passed;
   const canSave = dirty && parsed.success && (!connectionOrKeysChanged || testPassed);
+
+  // 連線的種類或網址改了，原本儲存的金鑰就不再沿用（issue #2），畫面也當作尚未設定。
+  const keyIsBound = (c: ConnDraft, i: number) =>
+    keyStillBound(
+      config.connections.find((s) => s.id === c.id),
+      toConfigInput(draft).connections[i] as AiConnection,
+    );
 
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
   const setConn = (i: number, patch: Partial<ConnDraft>) =>
@@ -204,6 +236,9 @@ export function AiSettingsForm({
       message: '',
     })),
     { id: 'trial', label: '試出題', status: 'skipped', message: '' },
+    ...(draft.routes.transcribe.length > 0
+      ? [{ id: 'transcribe', label: '試轉寫', status: 'skipped' as const, message: '' }]
+      : []),
   ];
   const shownItems = test.isPending
     ? plannedItems
@@ -247,11 +282,15 @@ export function AiSettingsForm({
             </div>
             {c.kind === 'openai_compatible' && (
               <>
-                <Alert variant="warning">
-                  第一版尚未支援這種連線，可以先填寫，但測試不會通過，所以還不能儲存。
+                <Alert variant="info">
+                  這種連線第一版只用在語音轉寫（OpenAI 或校內的 Whisper 伺服器）。出題與評分仍使用
+                  Anthropic。
                 </Alert>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label="伺服器網址" help="例如 http://ollama:11434/v1">
+                  <Field
+                    label="伺服器網址"
+                    help="例如 http://whisper.school.edu.tw:8000/v1。校內伺服器可用 http，雲端服務必須用 https。更換網址後，原本的金鑰不會沿用，需要重新輸入。"
+                  >
                     <Input
                       value={c.baseUrl}
                       onChange={(e) => setConn(i, { baseUrl: e.target.value })}
@@ -296,7 +335,8 @@ export function AiSettingsForm({
             {(c.kind === 'anthropic' || c.requiresApiKey) && (
               <KeyField
                 label={`${c.label} 金鑰`}
-                masked={maskedKeys[c.id] ?? ''}
+                masked={keyIsBound(c, i) ? (maskedKeys[c.id] ?? '') : ''}
+                unbound={Boolean(maskedKeys[c.id]) && !keyIsBound(c, i)}
                 replacing={Boolean(replacing[c.id])}
                 value={draft.keys[c.id] ?? ''}
                 onReplace={(on) => {
@@ -340,12 +380,23 @@ export function AiSettingsForm({
         <div>
           <CardTitle>各用途使用的模型</CardTitle>
           <p className="mt-1 text-ink-soft">
-            每個用途依序嘗試最多 3 個步驟，前一步逾時或失敗才換下一步。逾時秒數是這一步最多等多久。
+            每個用途依序嘗試最多 3
+            個步驟，前一步逾時或失敗才換下一步。逾時秒數是這一步最多等多久。出題、評分等文字用途目前只能選
+            Anthropic 連線。
           </p>
         </div>
         {AI_PURPOSES.map((p) => (
           <fieldset key={p} className="flex flex-col gap-2">
             <legend className="mb-1 font-medium">{AI_PURPOSE_LABELS[p]}</legend>
+            {p === 'transcribe' && (
+              <p className="text-caption text-ink-soft">
+                0 到 3 個步驟，只能選 openai_compatible
+                連線。沒有步驟代表關閉語音作答，作答頁不會出現錄音按鈕。
+                {draft.routes[p].length === 0 && (
+                  <span className="font-medium text-warning">目前沒有步驟，語音作答是關閉的。</span>
+                )}
+              </p>
+            )}
             {draft.routes[p].map((s, i) => (
               <div key={i} className="flex flex-wrap items-center gap-2">
                 <span className="tabular w-12 text-ink-soft">步驟 {i + 1}</span>
@@ -355,7 +406,7 @@ export function AiSettingsForm({
                   value={s.connectionId}
                   onChange={(e) => setStep(p, i, { connectionId: e.target.value })}
                 >
-                  {draft.connections.map((c) => (
+                  {connectionsFor(draft, p).map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.label}
                     </option>
@@ -376,7 +427,7 @@ export function AiSettingsForm({
                   onChange={(e) => setStep(p, i, { timeoutSeconds: e.target.value })}
                 />
                 <span className="text-ink-soft">秒</span>
-                {draft.routes[p].length > 1 && (
+                {draft.routes[p].length > (p === 'transcribe' ? 0 : 1) && (
                   <Button
                     type="button"
                     variant="text"
@@ -396,6 +447,7 @@ export function AiSettingsForm({
                 <Button
                   type="button"
                   variant="text"
+                  disabled={connectionsFor(draft, p).length === 0}
                   onClick={() =>
                     set({
                       routes: {
@@ -403,7 +455,7 @@ export function AiSettingsForm({
                         [p]: [
                           ...draft.routes[p],
                           {
-                            connectionId: draft.connections[0]?.id ?? '',
+                            connectionId: connectionsFor(draft, p)[0]?.id ?? '',
                             model: '',
                             timeoutSeconds: '60',
                           },
@@ -413,8 +465,13 @@ export function AiSettingsForm({
                   }
                 >
                   <Plus className="size-4" aria-hidden />
-                  新增備援步驟
+                  {draft.routes[p].length === 0 ? '新增步驟' : '新增備援步驟'}
                 </Button>
+                {connectionsFor(draft, p).length === 0 && (
+                  <span className="ml-2 text-caption text-ink-soft">
+                    先在上方新增一個相容 OpenAI 的連線。
+                  </span>
+                )}
               </div>
             )}
           </fieldset>
@@ -425,7 +482,8 @@ export function AiSettingsForm({
         <div>
           <CardTitle>模型單價</CardTitle>
           <p className="mt-1 text-ink-soft">
-            每一百萬個用量的美元價格，費用與月預算都依這裡計算。服務商調價時在這裡修改。校內模型填
+            文字模型填每一百萬個 token
+            的美元價格，語音轉寫模型填每分鐘音檔的美元價格，費用與月預算都依這裡計算。服務商調價時在這裡修改。校內模型填
             0。
           </p>
         </div>
@@ -436,6 +494,7 @@ export function AiSettingsForm({
               <th className="py-1 font-medium">模型</th>
               <th className="py-1 font-medium">輸入單價</th>
               <th className="py-1 font-medium">輸出單價</th>
+              <th className="py-1 font-medium">每分鐘單價</th>
             </tr>
           </thead>
           <tbody>
@@ -445,29 +504,42 @@ export function AiSettingsForm({
                   {draft.connections.find((c) => c.id === m.connectionId)?.label}
                 </td>
                 <td className="py-1 pr-2">{m.model}</td>
-                {(['input', 'output'] as const).map((field) => (
-                  <td key={field} className="py-1 pr-2">
-                    <Input
-                      aria-label={`${m.model} 的${field === 'input' ? '輸入' : '輸出'}單價`}
-                      type="number"
-                      step="any"
-                      className="w-28"
-                      value={draft.prices[key]?.[field] ?? ''}
-                      onChange={(e) =>
-                        set({
-                          prices: {
-                            ...draft.prices,
-                            [key]: {
-                              input: draft.prices[key]?.input ?? '',
-                              output: draft.prices[key]?.output ?? '',
-                              [field]: e.target.value,
-                            },
-                          },
-                        })
-                      }
-                    />
-                  </td>
-                ))}
+                {(['input', 'output', 'perMinute'] as const).map((field) => {
+                  const applies = field === 'perMinute' ? m.voice : !m.voice;
+                  const name = { input: '輸入單價', output: '輸出單價', perMinute: '每分鐘單價' }[
+                    field
+                  ];
+                  return (
+                    <td key={field} className="py-1 pr-2">
+                      {applies ? (
+                        <Input
+                          aria-label={`${m.model} 的${name}`}
+                          type="number"
+                          step="any"
+                          className="w-28"
+                          value={draft.prices[key]?.[field] ?? ''}
+                          onChange={(e) =>
+                            set({
+                              prices: {
+                                ...draft.prices,
+                                [key]: {
+                                  input: draft.prices[key]?.input ?? '',
+                                  output: draft.prices[key]?.output ?? '',
+                                  perMinute: draft.prices[key]?.perMinute ?? '',
+                                  [field]: e.target.value,
+                                },
+                              },
+                            })
+                          }
+                        />
+                      ) : (
+                        <span className="text-ink-soft" aria-hidden>
+                          —
+                        </span>
+                      )}
+                    </td>
+                  );
+                })}
               </tr>
             ))}
           </tbody>
@@ -586,6 +658,7 @@ function TestRow({
 function KeyField({
   label,
   masked,
+  unbound,
   replacing,
   value,
   onReplace,
@@ -593,6 +666,8 @@ function KeyField({
 }: {
   label: string;
   masked: string;
+  /** 原本有金鑰，但連線的種類或網址改了，所以不再沿用。 */
+  unbound: boolean;
   replacing: boolean;
   value: string;
   onReplace: (on: boolean) => void;
@@ -619,7 +694,13 @@ function KeyField({
     <div className="flex flex-col gap-1.5">
       <p className="font-medium">{label}</p>
       <div className="flex flex-wrap items-center gap-3">
-        <span className="text-ink-soft">{masked ? `已設定（${masked}）` : '尚未設定'}</span>
+        <span className="text-ink-soft">
+          {masked
+            ? `已設定（${masked}）`
+            : unbound
+              ? '尚未設定（連線的網址或種類改了，原本的金鑰不會沿用）'
+              : '尚未設定'}
+        </span>
         <Button type="button" variant="secondary" onClick={() => onReplace(true)}>
           {masked ? '更換' : '設定'}
         </Button>

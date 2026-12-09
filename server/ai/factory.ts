@@ -54,6 +54,7 @@ function e2eFake(): boolean {
 export function createProvider(input: ProviderInput): LLMProvider {
   if (!e2eFake()) return BUILDERS[input.connection.kind](input);
   if (input.connection.kind === 'openai_compatible') {
+    if (input.connection.requiresApiKey && !input.apiKey) return new MissingKeyProvider();
     return new FakeProvider(
       () => {
         throw new ProviderError('error', '假服務商：不支援文字對話。');

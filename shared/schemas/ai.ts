@@ -49,6 +49,15 @@ export function isCloudConnection(connection: AiConnection): boolean {
   return connection.kind === 'anthropic' || !connection.isLocal;
 }
 
+/**
+ * 金鑰綁定它被送去的地方：同一個代號、同一種類，openai_compatible 還要是同一個網址，才能沿用。
+ * 否則留空就能把原金鑰帶到管理員改指的任意網址（issue #2）。
+ */
+export function keyStillBound(stored: AiConnection | undefined, next: AiConnection): boolean {
+  if (!stored || stored.id !== next.id || stored.kind !== next.kind) return false;
+  return stored.kind !== 'openai_compatible' || stored.baseUrl === (next as typeof stored).baseUrl;
+}
+
 /** 這個用途的路由裡有沒有校內的步驟；超過預算時，有的話該用途仍能用本地模型運作（PRD §8）。 */
 export function hasLocalStep(config: AiConfig, purpose: AiPurpose): boolean {
   return config.routes[purpose].steps.some((step) => {
