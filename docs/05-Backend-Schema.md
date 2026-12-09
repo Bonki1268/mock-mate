@@ -186,6 +186,7 @@ erDiagram
 | scoring\_prompt\_text | text，可空 | 評分提示詞全文（INT-06） |
 | scoring\_model\_name | text，可空 | 評分使用的模型 |
 | started\_at | timestamptz | 開始時間 |
+| generation\_started\_at | timestamptz，可空 | 出題工作開始處理的時間；還在佇列排隊時為空。掃描工作的出題逾時從這裡起算 |
 | finished\_at | timestamptz，可空 | 完成時間；為空表示未完整完成（INT-09） |
 | total\_score | numeric，可空 | 程式計算的加權總分 |
 | feedback\_summary | text，可空 | 整體改進建議 |

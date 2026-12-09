@@ -11,8 +11,8 @@ import { handleSendEmail, SEND_EMAIL_QUEUE, type SendEmailJob } from '@/server/j
 import { handleSweepInterviews } from '@/server/jobs/sweep-interviews';
 
 const SWEEP_CRON = '*/2 * * * *';
-// 同時出題的場數；本地模型的併發另有連線上的 maxConcurrency 限制。
-const GENERATE_CONCURRENCY = 4;
+// 同時出題的場數；出題主要在等網路，本地模型的併發另有連線上的 maxConcurrency 限制。
+const GENERATE_CONCURRENCY = 10;
 
 /** worker 程序（與整合測試）處理的所有佇列。 */
 export async function registerJobs(

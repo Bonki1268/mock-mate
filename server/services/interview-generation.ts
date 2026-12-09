@@ -44,6 +44,10 @@ export async function generateForInterview(
     include: { positionVersion: { include: { position: true } }, globalRuleVersion: true },
   });
   if (interview?.status !== 'generating') return 'skipped';
+  await db.interview.updateMany({
+    where: { id: interviewId, status: 'generating' },
+    data: { generationStartedAt: new Date() },
+  });
 
   const version = interview.positionVersion;
   const outcome = await generateQuestionSet(deps ?? (await loadRouterDeps({ interviewId })), {

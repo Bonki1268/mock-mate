@@ -135,7 +135,7 @@ interface LLMProvider {
 
 ### 出題流程（INT-01、INT-10、SEC-08）
 
-1. 在同一個資料庫交易中檢查並佔用學生次數與全站月預算（INT-11）：鎖定該學生的列，建立狀態為 generating 的面試；該學生已有 generating 或 in_progress 的面試時直接回傳那一場，不另開新場（INT-12）。次數為該學生 `counts_toward_limit` 為 true 的面試總數，全期累計，不設週期。出題交給背景工作執行，頁面輪詢面試狀態；generating 超過出題逾時總和仍未結束的面試，視同出題失敗處理。預算以「本月已用費用 + 進行中面試的預估費用」計算。
+1. 在同一個資料庫交易中檢查並佔用學生次數與全站月預算（INT-11）：鎖定該學生的列，建立狀態為 generating 的面試；該學生已有 generating 或 in_progress 的面試時直接回傳那一場，不另開新場（INT-12）。次數為該學生 `counts_toward_limit` 為 true 的面試總數，全期累計，不設週期。出題交給背景工作執行，頁面輪詢面試狀態；generating 從出題工作開始處理起超過出題逾時總和仍未結束的面試，視同出題失敗處理（尚未開始處理的另有 15 分鐘的排隊上限）。預算以「本月已用費用 + 進行中面試的預估費用」計算。
 2. 以職位版本與全域規則組成提示詞：規則放 system，職位資料放 user。
 3. 呼叫模型，要求固定的 JSON 格式。
 4. 驗證 schema、題數、題型比例與禁問清單（關鍵字與同義詞比對；設定開啟時再呼叫一次分類模型）。
@@ -234,7 +234,7 @@ interface LLMProvider {
 
 **版本外鍵。** 面試的全域規則版本與評分方案不能為空。沒有目前版本時，開始面試的交易會先把程式內建的預設值寫成第 1 版（`shared/ai/default-rules.ts`、`shared/scoring/default-scheme.ts`），兩者都以諮詢鎖保證只建一次；`scoring_schemes` 另有 `is_current` 的部分唯一索引。
 
-**出題工作。** `POST /interviews` 建立面試後把工作送進 pg-boss 就回應，頁面每 2 秒輪詢 `GET /interviews/:id`。工作只在面試仍是 generating 時才動作，成功時一次寫入題目、提示詞、模型與是否使用備用題，失敗時標為 system_failed、`counts_toward_limit` 改為 false，並寄信給每位啟用中的超級管理員（只有真的改到狀態的一方寄信）。掃描工作每 2 分鐘執行一次：generating 超過「出題路由各步驟逾時秒數總和 × 2 + 60 秒」的面試視同出題失敗；已過截止或續答期限的 in_progress 面試交給狀態推進。
+**出題工作。** `POST /interviews` 建立面試後把工作送進 pg-boss 就回應，頁面每 2 秒輪詢 `GET /interviews/:id`。工作只在面試仍是 generating 時才動作，成功時一次寫入題目、提示詞、模型與是否使用備用題，失敗時標為 system_failed、`counts_toward_limit` 改為 false，並寄信給每位啟用中的超級管理員（只有真的改到狀態的一方寄信）。出題工作同時處理 10 場，其餘在佇列排隊，開始處理時把 `interviews.generation_started_at` 記成當下時間。掃描工作每 2 分鐘執行一次：generating 且從 `generation_started_at` 起超過「出題路由各步驟逾時秒數總和 × 2 + 60 秒」的面試視同出題失敗；`generation_started_at` 為空（還在排隊）的面試不受這個逾時影響，要從 `started_at` 起超過 15 分鐘才視同失敗；已過截止或續答期限的 in_progress 面試交給狀態推進。
 
 **作答 API。** 所有學生端 API 都先鎖定面試列、確認是本人（不是本人回 404），再做狀態推進。`GET` 在顯示目前題目時才寫入 `shown_at`，並回傳伺服器的 `now` 與截止時間，前端用兩者的差算倒數。草稿與回答超過 `answer_max_chars` 時截斷（以字元計）。`PUT draft` 只存目前題號，前面的題號或已截止的忽略（回傳 `saved: false`），後面的題號回 409。`POST answers` 與 `POST finish` 都帶題號與最後的內容，題號不是目前題回 409；最後一題只能用 finish、其他題只能用 answers。截止後才送達的請求不算數，回傳 `accepted: false`，內容以截止前的暫存為準。
 

@@ -6,13 +6,17 @@ import { FakeProvider } from '@/server/ai/fake-provider';
 import { readAllocation } from '@/server/ai/prompt';
 import { ProviderError } from '@/server/ai/provider';
 import { generateForInterview } from '@/server/services/interview-generation';
-import { generationTimeoutMs, sweepInterviews } from '@/server/services/interview-sweep';
+import {
+  GENERATION_QUEUE_LIMIT_MS,
+  generationTimeoutMs,
+  sweepInterviews,
+} from '@/server/services/interview-sweep';
 import { startInterview } from '@/server/services/interview-start';
 import { getInterview, saveDraft } from '@/server/services/interviews';
 import { getSetting, updateSettings, type SettingsPatch } from '@/server/settings/service';
 import type { UserId } from '@/shared/ids';
 import { DEFAULT_MAIL_TEMPLATES } from '@/shared/schemas/mail';
-import { aiConfig, routerDeps } from './helpers/ai';
+import { aiConfig, routerDeps, stubProvider } from './helpers/ai';
 import { configureMail, startMailWorker, stopMailWorker } from './helpers/app';
 import { resetDb, seedUser } from './helpers/db';
 import { seedInProgress, seedOpenPosition } from './helpers/interview';
@@ -166,9 +170,10 @@ describe('掃描工作', () => {
     const timeout = generationTimeoutMs(aiConfig('cloud'));
     expect(timeout).toBe(2 * 30 * 1000 + 60_000);
     const now = new Date();
+    const longAgo = new Date(now.getTime() - timeout - 1000);
     await getDb().interview.update({
       where: { id: stuck.id },
-      data: { startedAt: new Date(now.getTime() - timeout - 1000) },
+      data: { startedAt: longAgo, generationStartedAt: longAgo },
     });
     await configure({ ai_config: aiConfig('cloud') });
 
@@ -181,6 +186,53 @@ describe('掃描工作', () => {
     await waitForMail(root.email);
     await sweepInterviews(now);
     expect(await mailCount(root.email)).toBe(1);
+  });
+
+  it('還在佇列排隊的面試不因等太久被判失敗，開始處理後超過逾時才算；排太久另有更長的上限', async () => {
+    await configure({ ai_config: aiConfig('cloud') });
+    const timeout = generationTimeoutMs(aiConfig('cloud'));
+    const now = new Date();
+    const ago = (ms: number) => new Date(now.getTime() - ms);
+    const queued = await startOne();
+    const running = await startOne();
+    const slow = await startOne();
+    const abandoned = await startOne();
+    await getDb().interview.update({
+      where: { id: queued.id },
+      data: { startedAt: ago(timeout + 60_000) },
+    });
+    await getDb().interview.update({
+      where: { id: running.id },
+      data: { startedAt: ago(GENERATION_QUEUE_LIMIT_MS), generationStartedAt: ago(timeout - 1000) },
+    });
+    await getDb().interview.update({
+      where: { id: slow.id },
+      data: { startedAt: ago(timeout + 60_000), generationStartedAt: ago(timeout + 1000) },
+    });
+    await getDb().interview.update({
+      where: { id: abandoned.id },
+      data: { startedAt: ago(GENERATION_QUEUE_LIMIT_MS + 1000) },
+    });
+
+    expect(await sweepInterviews(now)).toEqual({ failed: 2, synced: 0 });
+    expect((await interview(queued.id)).status).toBe('generating');
+    expect((await interview(running.id)).status).toBe('generating');
+    expect((await interview(slow.id)).status).toBe('system_failed');
+    expect((await interview(abandoned.id)).status).toBe('system_failed');
+  });
+
+  it('出題工作開始時記下時間，面試還在 generating', async () => {
+    const { id } = await startOne();
+    expect((await interview(id)).generationStartedAt).toBeNull();
+    let seen: { status: string; generationStartedAt: Date | null } | undefined;
+    const spy = stubProvider(async () => {
+      seen = await getDb().interview.findUniqueOrThrow({ where: { id } });
+      throw new ProviderError('error', '模擬失敗');
+    });
+    const before = Date.now();
+    await generateForInterview(id, routerDeps({ anthropic: spy }));
+    expect(seen?.status).toBe('generating');
+    expect(seen?.generationStartedAt?.getTime()).toBeGreaterThanOrEqual(before - 1000);
   });
 
   it('逾期的作答中面試被推進：自動送出、放棄；其他不動', async () => {
