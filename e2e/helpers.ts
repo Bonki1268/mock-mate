@@ -111,10 +111,7 @@ export async function settle(page: Page, url: RegExp) {
 }
 
 function dbClient() {
-  return new pg.Client({
-    connectionString:
-      process.env.DATABASE_URL ?? 'postgresql://mockmate:mockmate@127.0.0.1:55432/mockmate',
-  });
+  return new pg.Client({ connectionString: testDatabaseUrl() });
 }
 
 /** 直接在資料庫建立一位已驗證的學生（資訊工程系、115 屆），省去註冊與收信。 */
