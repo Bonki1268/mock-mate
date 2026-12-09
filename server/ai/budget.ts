@@ -22,16 +22,15 @@ export async function monthlySpend(
   now = new Date(),
   excludeInterviewId?: string,
 ): Promise<number> {
-  const [logs, pending] = await Promise.all([
-    db.aiCallLog.aggregate({
-      _sum: { cost: true },
-      where: { createdAt: { gte: taipeiMonthStart(now) } },
-    }),
-    db.interview.aggregate({
-      _sum: { estimatedCost: true },
-      where: { status: { in: ['generating', 'scoring'] }, id: { not: excludeInterviewId } },
-    }),
-  ]);
+  // 依序查詢：db 可能是只有一條連線的交易。
+  const logs = await db.aiCallLog.aggregate({
+    _sum: { cost: true },
+    where: { createdAt: { gte: taipeiMonthStart(now) } },
+  });
+  const pending = await db.interview.aggregate({
+    _sum: { estimatedCost: true },
+    where: { status: { in: ['generating', 'scoring'] }, id: { not: excludeInterviewId } },
+  });
   return Number(logs._sum.cost ?? 0) + Number(pending._sum.estimatedCost ?? 0);
 }
 
@@ -40,10 +39,8 @@ export async function isOverBudget(
   now = new Date(),
   excludeInterviewId?: string,
 ): Promise<boolean> {
-  const [spent, budget] = await Promise.all([
-    monthlySpend(db, now, excludeInterviewId),
-    getSetting('monthly_budget', db),
-  ]);
+  const spent = await monthlySpend(db, now, excludeInterviewId);
+  const budget = await getSetting('monthly_budget', db);
   return spent >= budget;
 }
 

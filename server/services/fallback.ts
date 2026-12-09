@@ -76,10 +76,8 @@ export async function listFallback(actor: LibraryActor, query: FallbackListQuery
 }
 
 async function assertUsable(tx: Tx, categoryId: string, typeId: string) {
-  const [category, type] = await Promise.all([
-    tx.positionCategory.findUnique({ where: { id: categoryId } }),
-    tx.questionType.findUnique({ where: { id: typeId } }),
-  ]);
+  const category = await tx.positionCategory.findUnique({ where: { id: categoryId } });
+  const type = await tx.questionType.findUnique({ where: { id: typeId } });
   if (!category?.isActive) {
     throw new AppError('validation_error', '你選的職位類別不存在或已經停用，請重新選擇。');
   }
@@ -142,14 +140,12 @@ async function positionsAffectedByRemoval(
   categoryId: string,
   typeId: string,
 ): Promise<AffectedPosition[]> {
-  const [positions, order, counts] = await Promise.all([
-    tx.position.findMany({
-      where: { categoryId, status: 'active' },
-      include: { currentVersion: true },
-    }),
-    questionTypeOrder(tx),
-    fallbackCounts(tx, categoryId),
-  ]);
+  const positions = await tx.position.findMany({
+    where: { categoryId, status: 'active' },
+    include: { currentVersion: true },
+  });
+  const order = await questionTypeOrder(tx);
+  const counts = await fallbackCounts(tx, categoryId);
   const have = counts.get(typeId as QuestionTypeId) ?? 0;
   const affected: AffectedPosition[] = [];
   for (const p of positions) {

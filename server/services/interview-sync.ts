@@ -20,10 +20,9 @@ export async function syncInterview(tx: Tx, id: string, now: Date) {
   if (!locked) throw new Error(`找不到面試 ${id}`);
   if (locked.status !== 'in_progress') return locked;
 
-  const [limitSeconds, resumeHours] = await Promise.all([
-    getSetting('answer_time_limit_seconds', tx),
-    getSetting('interview_resume_hours', tx),
-  ]);
+  // 交易只有一條連線，查詢要依序送出。
+  const limitSeconds = await getSetting('answer_time_limit_seconds', tx);
+  const resumeHours = await getSetting('interview_resume_hours', tx);
   const resumeCutoff = new Date(locked.startedAt.getTime() + resumeHours * 3_600_000);
   const effectiveNow = now < resumeCutoff ? now : resumeCutoff;
   const questions = await tx.interviewQuestion.findMany({

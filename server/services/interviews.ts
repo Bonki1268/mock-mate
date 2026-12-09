@@ -61,10 +61,8 @@ export function getInterview(
 
     const question = await findCurrent(tx, id);
     if (!question) throw new Error(`面試 ${id} 作答中卻沒有未送出的題目`);
-    const [limitSeconds, answerMaxChars] = await Promise.all([
-      getSetting('answer_time_limit_seconds', tx),
-      getSetting('answer_max_chars', tx),
-    ]);
+    const limitSeconds = await getSetting('answer_time_limit_seconds', tx);
+    const answerMaxChars = await getSetting('answer_max_chars', tx);
     const shownAt = question.shownAt ?? now;
     if (!question.shownAt) {
       await tx.interviewQuestion.update({ where: { id: question.id }, data: { shownAt: now } });
