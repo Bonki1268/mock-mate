@@ -166,6 +166,30 @@ describe('出題流程', () => {
       expect(fake.calls.filter((c) => c.purpose === 'classify')).toHaveLength(2);
     });
 
+    it('預覽途中的分類呼叫記為 preview，學生出題的仍記為 classify', async () => {
+      const { input } = await setup();
+      const fake = providerOf((user) => goodQuestions(user));
+      await generateQuestionSet(routerDeps({ anthropic: fake }), {
+        ...input,
+        purpose: 'preview',
+        modelCheck: true,
+      });
+      expect((await getDb().aiCallLog.findMany()).map((l) => l.purpose)).toEqual([
+        'preview',
+        'preview',
+      ]);
+      await getDb().aiCallLog.deleteMany();
+      await generateQuestionSet(routerDeps({ anthropic: fake }), {
+        ...input,
+        purpose: 'question',
+        modelCheck: true,
+      });
+      expect((await getDb().aiCallLog.findMany()).map((l) => l.purpose).sort()).toEqual([
+        'classify',
+        'question',
+      ]);
+    });
+
     it('沒有開啟時不呼叫分類模型；分類模型壞掉時以關鍵字的結果為準', async () => {
       const { input } = await setup();
       const quiet = providerOf((user) => goodQuestions(user));

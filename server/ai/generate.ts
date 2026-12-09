@@ -51,6 +51,7 @@ async function classifierFlags(
   const topics = input.rules.bannedTopics.map((t) => `- ${t.name}：${t.keywords.join('、')}`);
   const result = await runRoute(deps, {
     purpose: 'classify',
+    logPurpose: input.purpose === 'preview' ? 'preview' : undefined,
     interviewId: input.interviewId,
     system: [
       '你是面試題目的審查員。判斷下列題目是否直接或間接問到任何禁問主題。',

@@ -66,7 +66,8 @@ describe('AI 設定：測試通過才能儲存', () => {
     expect(JSON.stringify(row.value)).not.toContain('sk-live');
     const audit = JSON.stringify(await getDb().auditLog.findMany());
     expect(audit).not.toContain('sk-live-1234567890');
-    expect(await getDb().aiCallLog.count({ where: { purpose: 'question', status: 'ok' } })).toBe(1);
+    expect(await getDb().aiCallLog.count({ where: { purpose: 'preview', status: 'ok' } })).toBe(1);
+    expect(await getDb().aiCallLog.count({ where: { purpose: 'question' } })).toBe(0);
   });
 
   it('金鑰留空代表沿用原金鑰，憑證以實際使用的金鑰計算', async () => {

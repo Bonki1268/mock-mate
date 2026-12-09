@@ -109,6 +109,7 @@ async function trialGeneration(
   const startedAt = Date.now();
   const result = await runRoute(deps, {
     purpose: 'question',
+    logPurpose: 'preview',
     system: prompt.system,
     user: prompt.user,
     schema: QuestionOutput,

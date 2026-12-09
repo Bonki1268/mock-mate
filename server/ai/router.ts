@@ -16,6 +16,8 @@ export type RouterResult<T> =
 
 export type RouteCall<T> = {
   purpose: AiPurpose;
+  /** 只決定 ai_call_logs 的用途欄位；路由與預算仍依 purpose。 */
+  logPurpose?: AiPurpose;
   system: string;
   user: string;
   schema: z.ZodType<T>;
@@ -54,7 +56,7 @@ function failureOf(error: unknown): { reason: FailureReason; message: string } {
 }
 
 type LogEntry = {
-  call: { purpose: AiPurpose; interviewId?: string };
+  call: { purpose: AiPurpose; logPurpose?: AiPurpose; interviewId?: string };
   step: AiRouteStep;
   status: AiCallStatus;
   latencyMs: number;
@@ -65,7 +67,7 @@ type LogEntry = {
 async function writeLog(e: LogEntry) {
   await getDb().aiCallLog.create({
     data: {
-      purpose: e.call.purpose,
+      purpose: e.call.logPurpose ?? e.call.purpose,
       interviewId: e.call.interviewId,
       provider: e.step.connectionId,
       model: e.step.model,
