@@ -6,6 +6,7 @@ import { useMutation } from '@tanstack/react-query';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -16,7 +17,7 @@ import { SETTINGS, type SettingKey } from '@/server/settings/registry';
 
 export type FieldMeta = {
   key: SettingKey;
-  kind: 'number' | 'text' | 'list' | 'secret';
+  kind: 'number' | 'text' | 'list' | 'secret' | 'boolean';
   label: string;
   help: string;
   /** 建議值（註冊表的預設值），顯示成「恢復建議值」；沒有有意義的預設值時不顯示。 */
@@ -30,6 +31,8 @@ function fromDraft(f: FieldMeta, draft: string): unknown {
   switch (f.kind) {
     case 'number':
       return draft.trim() === '' ? Number.NaN : Number(draft);
+    case 'boolean':
+      return draft === 'true';
     case 'list':
       return draft
         .split('\n')
@@ -137,6 +140,18 @@ export function SettingsSection({
                   setDrafts((d) => ({ ...d, [f.key]: '' }));
                 }}
                 onChange={(v) => setDrafts((d) => ({ ...d, [f.key]: v }))}
+              />
+            ) : f.kind === 'boolean' ? (
+              <Checkbox
+                label={
+                  <>
+                    <span className="font-medium">{f.label}</span>
+                    <span className="block text-caption text-ink-soft">{f.help}</span>
+                  </>
+                }
+                checked={drafts[f.key] === 'true'}
+                error={errors[f.key]}
+                onChange={(e) => setDrafts((d) => ({ ...d, [f.key]: String(e.target.checked) }))}
               />
             ) : (
               <Field label={f.label} help={f.help} error={errors[f.key]}>

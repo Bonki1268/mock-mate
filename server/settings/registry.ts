@@ -159,6 +159,14 @@ export const SETTINGS = {
     label: '分數異常檢查的最少樣本數',
     help: '同職位的面試場數少於此值時不做比較。建議 10 場。',
   }),
+  injection_check_with_model: def({
+    schema: z.boolean(),
+    default: false,
+    secret: false,
+    tab: 'general',
+    label: '用 AI 再檢查注入',
+    help: '開啟後，規則沒有命中的回答再交給 AI 判斷有沒有注入企圖，風險 0.7 以上標記待檢視；AI 失敗不影響評分。每場面試約多一筆分類費用，使用「分類檢查」的模型。建議關閉，先靠規則。',
+  }),
   // AI 服務
   ai_config: def({
     schema: AiConfig,

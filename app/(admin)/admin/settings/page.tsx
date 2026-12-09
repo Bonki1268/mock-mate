@@ -32,7 +32,9 @@ function meta(key: SettingKey): FieldMeta {
       ? 'list'
       : typeof value === 'number'
         ? 'number'
-        : 'text';
+        : typeof value === 'boolean'
+          ? 'boolean'
+          : 'text';
   return {
     key,
     kind,
