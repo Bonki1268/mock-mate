@@ -20,6 +20,9 @@ function def<S extends z.ZodType>(d: SettingDef<S>): SettingDef<S> {
 const nonNegInt = z.number().int().min(0);
 const posInt = z.number().int().min(1);
 
+// 出題與試題預覽用 Sonnet（較便宜，題目品質已足夠），其餘用途用 Opus。
+const QUESTION_PURPOSES: ReadonlySet<string> = new Set(['question', 'preview']);
+
 // 預設只有一個雲端連線與每個用途一步；本地端伺服器上線後再在後台新增連線與步驟。
 const DEFAULT_AI_CONFIG: AiConfig = AiConfig.parse({
   connections: [{ id: 'anthropic', label: 'Anthropic', kind: 'anthropic' }],
@@ -30,7 +33,7 @@ const DEFAULT_AI_CONFIG: AiConfig = AiConfig.parse({
         steps: [
           {
             connectionId: 'anthropic',
-            model: 'claude-opus-5-5',
+            model: QUESTION_PURPOSES.has(p) ? 'claude-sonnet-5-5' : 'claude-opus-5-5',
             timeoutSeconds: p === 'scoring' ? 120 : 60,
           },
         ],
@@ -44,6 +47,12 @@ const DEFAULT_AI_CONFIG: AiConfig = AiConfig.parse({
       model: 'claude-opus-5-5',
       inputPerMillion: 4,
       outputPerMillion: 20,
+    },
+    {
+      connectionId: 'anthropic',
+      model: 'claude-sonnet-5-5',
+      inputPerMillion: 2,
+      outputPerMillion: 10,
     },
   ],
 });

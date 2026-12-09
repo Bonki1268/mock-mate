@@ -61,7 +61,7 @@ test('AI 設定：沒有測試憑證的儲存請求被後端拒絕', async ({ pa
       return { status: res.status, message: (await res.json()).error.message as string };
     },
     {
-      config: config('claude-sonnet-5-5'),
+      config: config('claude-haiku-5-5'),
       apiKeys: { anthropic: 'sneaky' },
       bannedCheckWithModel: false,
     },
@@ -70,7 +70,7 @@ test('AI 設定：沒有測試憑證的儲存請求被後端拒絕', async ({ pa
   expect(status.message).toContain('測試');
   await page.reload();
   await expect(page.getByRole('combobox', { name: '出題步驟 1 的連線' })).toBeVisible();
-  await expect(page.getByLabel('出題步驟 1 的模型')).toHaveValue('claude-opus-5-5');
+  await expect(page.getByLabel('出題步驟 1 的模型')).toHaveValue('claude-sonnet-5-5');
 });
 
 test('費用分頁：顯示本月用量，月預算可以修改', async ({ page }) => {
