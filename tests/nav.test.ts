@@ -1,5 +1,6 @@
+import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { navForRole } from '@/components/admin/nav';
+import { ADMIN_NAV, navForRole } from '@/components/admin/nav';
 
 const labels = (role: 'dept_admin' | 'super_admin', libraryAccess?: boolean) =>
   navForRole(role, { libraryAccess }).flatMap((g) => g.items.map((i) => i.label));
@@ -40,5 +41,12 @@ describe('後台選單', () => {
     expect(labels('dept_admin', false)).not.toContain('備用題庫');
     expect(labels('dept_admin')).not.toContain('職位庫');
     expect(labels('dept_admin', true)).toEqual(expect.arrayContaining(['職位庫', '備用題庫']));
+  });
+
+  it('每個選單項目都連到已經存在的頁面', () => {
+    const missing = ADMIN_NAV.map((i) => i.href).filter(
+      (href) => !existsSync(`app/(admin)${href}/page.tsx`),
+    );
+    expect(missing).toEqual([]);
   });
 });
