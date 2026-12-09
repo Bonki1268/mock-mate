@@ -224,6 +224,20 @@ interface LLMProvider {
 - Anthropic SDK 的自動重試關閉（`maxRetries: 0`），逾時與換步驟由路由執行器負責，否則實際等待時間會超過設定的秒數。拒答（`refusal`）視為 `error`，由路由換下一步或改用備用題。
 - 端對端與整合測試以環境變數 `MOCKMATE_FAKE_AI=1` 把 `anthropic` 連線換成假服務商；這個變數只用在測試，不屬於部署用的 4 個環境變數。`APP_URL` 的主機不是 `localhost` 或 `127.0.0.1` 時旗標會被忽略，並在日誌記一次警告，避免部署環境誤開。
 
+### 面試流程細節（階段 4）
+
+以下補足第一版實作時規格未定的行為。
+
+**狀態表。** `InterviewStatus` 的轉換只能照一張表：generating → in_progress 或 system_failed；in_progress → scoring 或 abandoned；評分之後的轉換在階段 5 補上。所有狀態變更都經過同一個更新（`UPDATE … WHERE id = ? AND status = from`），影響筆數為 0 代表被別人先改了，呼叫端重新讀取。
+
+**開始面試。** 交易內的順序固定是：鎖定學生列 → 檢查未完成的面試（作答中的先做一次狀態推進，已逾期的就不算）→ 檢查次數 → 取得預算的諮詢鎖 → 檢查預算與職位 → 建立面試。預算的諮詢鎖讓不同學生的預算檢查一個接一個做，否則各自鎖自己的列，仍可能同時超過預算。出題路由有本地端步驟時不因預算暫停（PRD §8）。預估費用取自設定 `interview_estimated_cost`（預設 0.05 美元）；出題中的面試判斷預算時排除自己預留的那一筆。
+
+**版本外鍵。** 面試的全域規則版本與評分方案不能為空。沒有目前版本時，開始面試的交易會先把程式內建的預設值寫成第 1 版（`shared/ai/default-rules.ts`、`shared/scoring/default-scheme.ts`），兩者都以諮詢鎖保證只建一次；`scoring_schemes` 另有 `is_current` 的部分唯一索引。
+
+**出題工作。** `POST /interviews` 建立面試後把工作送進 pg-boss 就回應，頁面每 2 秒輪詢 `GET /interviews/:id`。工作只在面試仍是 generating 時才動作，成功時一次寫入題目、提示詞、模型與是否使用備用題，失敗時標為 system_failed、`counts_toward_limit` 改為 false，並寄信給每位啟用中的超級管理員（只有真的改到狀態的一方寄信）。掃描工作每 2 分鐘執行一次：generating 超過「出題路由各步驟逾時秒數總和 × 2 + 60 秒」的面試視同出題失敗；已過截止或續答期限的 in_progress 面試交給狀態推進。
+
+**作答 API。** 所有學生端 API 都先鎖定面試列、確認是本人（不是本人回 404），再做狀態推進。`GET` 在顯示目前題目時才寫入 `shown_at`，並回傳伺服器的 `now` 與截止時間，前端用兩者的差算倒數。草稿與回答超過 `answer_max_chars` 時截斷（以字元計）。`PUT draft` 只存目前題號，前面的題號或已截止的忽略（回傳 `saved: false`），後面的題號回 409。`POST answers` 與 `POST finish` 都帶題號與最後的內容，題號不是目前題回 409；最後一題只能用 finish、其他題只能用 answers。截止後才送達的請求不算數，回傳 `accepted: false`，內容以截止前的暫存為準。
+
 ## 7. API
 
 API 採 REST 與 JSON，路徑以 `/api` 開頭；錯誤格式固定為 `{ error: { code, message } }`，清單支援 `page` 與 `pageSize`。

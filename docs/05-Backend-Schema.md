@@ -268,7 +268,7 @@ erDiagram
 | 一般 | allowed\_email\_domains、token\_ttl\_minutes、interview\_limit\_per\_student（全期累計）、interview\_resume\_hours（續答期限，INT-12）、answer\_time\_limit\_seconds、voice\_max\_seconds（單次錄音上限，INT-13）、answer\_max\_chars、score\_anomaly\_min\_chars、score\_anomaly\_gap、score\_anomaly\_min\_samples |
 | AI 服務 | ai\_config（連線、各用途路由與逾時、單價，見 TRD §6）、ai\_api\_keys（機密，依連線 id 存放）、banned\_check\_with\_model |
 | 信件 | smtp\_host、smtp\_port、smtp\_user、smtp\_password（機密）、mail\_from、mail\_templates |
-| 費用 | monthly\_budget、budget\_alert\_ratio |
+| 費用 | monthly\_budget、interview\_estimated\_cost（每場面試預留的預估費用，美元，預設 0.05）、budget\_alert\_ratio |
 | 資料保存 | retention\_days、backup\_keep\_count、backup\_offsite\_endpoint、backup\_offsite\_bucket、backup\_offsite\_access\_key、backup\_offsite\_secret\_key（機密） |
 
 AI 服務分頁的設定只有在 ADM-02 的四項測試都通過後才能寫入。
@@ -371,13 +371,15 @@ AI 服務分頁的設定只有在 ADM-02 的四項測試都通過後才能寫入
 | interviews | student\_id + started\_at；review\_status；position\_version\_id；student\_id 在 status = generating 時唯一（部分唯一索引，防止重複開場） |
 | fallback\_questions | category\_id + question\_type\_id + is\_active |
 | global\_rule\_versions | is\_current 為 true 的列唯一（部分唯一索引，同一時間只有一個生效版本） |
+| scoring\_schemes | is\_current 為 true 的列唯一（部分唯一索引，同一時間只有一個生效版本） |
 | ai\_call\_logs | created\_at + purpose |
 | audit\_logs | department\_id + created\_at |
 
 - 系所歸屬：面試不另存系所，一律由學生的 `department_id` 取得；修改學生系所後，歷史紀錄自動歸入新系所（ACC-08）。
 - 月費用：由 `ai_call_logs.cost` 依月份與用途加總。
-- 開始面試（INT-11）：在同一個交易中 `SELECT … FOR UPDATE` 鎖定該學生，計算 `counts_toward_limit = true` 的場次，以及本月已用費用加上 generating、in\_progress、scoring 面試的 `estimated_cost`，都未超過上限才新增面試。
+- 開始面試（INT-11）：在同一個交易中 `SELECT … FOR UPDATE` 鎖定該學生、再取得全站預算的諮詢鎖（不同學生的預算檢查才會一個接一個做），計算 `counts_toward_limit = true` 的場次，以及本月已用費用加上 generating、scoring 面試的 `estimated_cost`，都未超過上限才新增面試。
 - 刪除與備份：刪除或匿名化只作用在資料庫，舊備份仍保有原資料，直到依 `backup_keep_count` 輪替刪除；ACC-10 的同意說明需寫明這段期間。
 - 刪除學生資料（ACC-12）：刪除 `users`、`sessions`、`email_tokens`，清空該生的回答文字與提示詞；面試的分數保留，`student_id` 設為空並寫入 `archived_department_id`。
 - 保存期限（OPS-01）：worker 每日對超過期限的面試做同樣的匿名化處理。
+- 版本預設值：還沒有目前的全域規則或評分方案時，開始第一場面試的交易會把程式內建的預設值寫成第 1 版，`created_by` 填全零的 UUID（系統）。
 - 第二階段預留：`interviews.resume_version_id`、`interview_questions.source` 的 followup、`interview_scores.source` 的 human。
