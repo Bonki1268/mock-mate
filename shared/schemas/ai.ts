@@ -73,18 +73,21 @@ export function runsWithoutCloud(config: AiConfig): boolean {
 
 // 路由是依序嘗試的步驟鏈：先試第 1 步，逾時、錯誤、輸出不合格、本地佇列已滿或輸入過長時改試下一步。
 // 鏈中沒有雲端步驟，代表該用途的資料不會離開學校。
+export const AI_STEP_TIMEOUT_MAX_SECONDS = 600;
+export const AI_ROUTE_MAX_STEPS = 3;
+
 export const AiRouteStep = z.object({
   connectionId: AiConnectionId,
   model: z.string().min(1),
-  timeoutSeconds: z.number().int().min(5).max(600),
+  timeoutSeconds: z.number().int().min(5).max(AI_STEP_TIMEOUT_MAX_SECONDS),
 });
 export type AiRouteStep = z.infer<typeof AiRouteStep>;
 
-export const AiRoute = z.object({ steps: z.array(AiRouteStep).min(1).max(3) });
+export const AiRoute = z.object({ steps: z.array(AiRouteStep).min(1).max(AI_ROUTE_MAX_STEPS) });
 export type AiRoute = z.infer<typeof AiRoute>;
 
 /** 語音轉寫的路由可以沒有步驟，沒有步驟代表關閉語音作答（INT-13）。 */
-export const AiVoiceRoute = z.object({ steps: z.array(AiRouteStep).max(3) });
+export const AiVoiceRoute = z.object({ steps: z.array(AiRouteStep).max(AI_ROUTE_MAX_STEPS) });
 
 export const AiPrice = z.object({
   connectionId: AiConnectionId,

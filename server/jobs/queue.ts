@@ -3,6 +3,7 @@ import type { Prisma } from '@/server/generated/prisma/client';
 import { getDb } from '@/server/db';
 import { getEnv } from '@/server/env';
 import { logger } from '@/server/logger';
+import { AI_ROUTE_MAX_STEPS, AI_STEP_TIMEOUT_MAX_SECONDS } from '@/shared/schemas/ai';
 import { SEND_EMAIL_QUEUE, type SendEmailJob } from '@/server/jobs/send-email';
 
 /** 失敗重試 3 次，間隔逐次加倍（TRD §4）。 */
@@ -20,11 +21,17 @@ export type GenerateInterviewJob = { interviewId: string };
 /** round 是進入 scoring 時的輪次；面試之後重新評分，輪次不符的舊工作就不再算數。 */
 export type ScoreInterviewJob = { interviewId: string; round: number };
 
+/**
+ * 出題與評分工作的處理時限：一次嘗試最久是每一步的最長逾時 × 最多步數，每步輸出不合格時會重生一次所以再乘 2，
+ * 加一分鐘的餘裕。比這短，pg-boss 會在嘗試還在跑時把工作當成逾時重送，重複呼叫模型、重複計費。
+ */
+export const AI_JOB_EXPIRE_SECONDS = AI_STEP_TIMEOUT_MAX_SECONDS * AI_ROUTE_MAX_STEPS * 2 + 60;
+
 /** 只重試一次；仍失敗的話，面試停在 generating，由掃描工作在逾時後標為系統故障。 */
 export const GENERATE_INTERVIEW_QUEUE_OPTIONS = {
   retryLimit: 1,
   retryDelay: 5,
-  expireInSeconds: 600,
+  expireInSeconds: AI_JOB_EXPIRE_SECONDS,
 } as const;
 
 /** SCO-09：第一次嘗試之外自動重試 3 次，間隔逐次加倍；仍失敗由工作本身把面試標為評分失敗。 */
@@ -32,7 +39,7 @@ export const SCORE_INTERVIEW_QUEUE_OPTIONS = {
   retryLimit: 3,
   retryDelay: 10,
   retryBackoff: true,
-  expireInSeconds: 600,
+  expireInSeconds: AI_JOB_EXPIRE_SECONDS,
 } as const;
 
 let bossPromise: Promise<PgBoss> | undefined;
