@@ -205,6 +205,7 @@ interface LLMProvider {
 - 預覽 API 為 `POST /admin/positions/preview`，不帶職位 ID，因為新增職位時還沒有 ID；權限與內容檢查和儲存相同。
 - AI 設定只能透過 `PUT /admin/settings/ai` 儲存（需要測試憑證），一般的 `PATCH /admin/settings` 會拒絕 `ai_config` 與 `ai_api_keys`。設定內容與金鑰都沒有變動（例如只切換模型檢查）時不需要憑證。
 - 設定頁的「測試」的試出題走 `question` 路由，並忽略月預算，讓超過預算時仍可更換金鑰；費用照常記錄，用途記為 `preview`。測試結果在全部項目跑完後一次回傳，畫面在等待期間把每一項標為進行中。
+- 預覽與設定頁測試會花錢，兩者各自依登入者（不是 IP）限流：每人每 10 分鐘最多 10 次，超過回傳與登入限流相同的 `rate_limited`（429）錯誤。
 - Anthropic SDK 的自動重試關閉（`maxRetries: 0`），逾時與換步驟由路由執行器負責，否則實際等待時間會超過設定的秒數。拒答（`refusal`）視為 `error`，由路由換下一步或改用備用題。
 - 端對端與整合測試以環境變數 `MOCKMATE_FAKE_AI=1` 把 `anthropic` 連線換成假服務商；這個變數只用在測試，不屬於部署用的 4 個環境變數。`APP_URL` 的主機不是 `localhost` 或 `127.0.0.1` 時旗標會被忽略，並在日誌記一次警告，避免部署環境誤開。
 

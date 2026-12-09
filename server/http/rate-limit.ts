@@ -10,20 +10,23 @@ export const LIMITS = {
   register: { max: 10, windowMs: 3_600_000 },
   forgot: { max: 5, windowMs: 3_600_000 },
   resend: { max: 5, windowMs: 3_600_000 },
+  aiTest: { max: 10, windowMs: 10 * 60_000 },
+  preview: { max: 10, windowMs: 10 * 60_000 },
 } as const;
 
 export type LimitName = keyof typeof LIMITS;
 
-export function rateLimit(req: Request, name: LimitName): void {
+/** 預設依來源 IP 計數；管理員的 AI 測試與預覽會花錢，改傳 userId 依人計數。 */
+export function rateLimit(req: Request, name: LimitName, key: string = clientIp(req)): void {
   const { max, windowMs } = LIMITS[name];
   const now = Date.now();
-  const key = `${name}:${clientIp(req)}`;
-  let w = windows.get(key);
+  const windowKey = `${name}:${key}`;
+  let w = windows.get(windowKey);
   if (!w || w.resetAt <= now) {
     if (windows.size > 10_000)
       for (const [k, v] of windows) if (v.resetAt <= now) windows.delete(k);
     w = { count: 0, resetAt: now + windowMs };
-    windows.set(key, w);
+    windows.set(windowKey, w);
   }
   w.count += 1;
   if (w.count > max) {

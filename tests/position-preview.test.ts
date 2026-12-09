@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { POST as previewRoute } from '@/app/api/admin/positions/preview/route';
+import { resetRateLimits } from '@/server/http/rate-limit';
 import { getDb } from '@/server/db';
 import { updateSettings } from '@/server/settings/service';
 import { FAKE_FAIL_MARKER } from '@/server/ai/e2e-fake';
@@ -20,7 +21,10 @@ beforeAll(() => {
 afterAll(() => {
   delete process.env.MOCKMATE_FAKE_AI;
 });
-beforeEach(resetDb);
+beforeEach(async () => {
+  resetRateLimits();
+  await resetDb();
+});
 
 const preview = (cookie: string, body: unknown) =>
   previewRoute(jsonRequest('/x', body, { cookie }));
@@ -36,6 +40,16 @@ async function base(fallbackPerType = 2) {
 }
 
 describe('試題預覽', () => {
+  it('每位管理員每 10 分鐘最多 10 次，超過回 429，不影響其他人', async () => {
+    const { input } = await base();
+    const cookie = await superCookie();
+    for (let i = 0; i < 10; i += 1) expect((await preview(cookie, input)).status).toBe(200);
+    const blocked = await preview(cookie, input);
+    expect(blocked.status).toBe(429);
+    expect((await blocked.json()).error.code).toBe('rate_limited');
+    expect((await preview(await superCookie(), input)).status).toBe(200);
+  });
+
   it('只有後台管理員能用；沒有開放職位庫的系所管理員看不到', async () => {
     const { input } = await base();
     expect((await previewRoute(jsonRequest('/x', input))).status).toBe(401);

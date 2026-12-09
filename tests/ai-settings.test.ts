@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { GET as getSettings, PATCH as patchSettings } from '@/app/api/admin/settings/route';
 import { PUT as saveAi } from '@/app/api/admin/settings/ai/route';
 import { POST as testAi } from '@/app/api/admin/settings/test-ai/route';
+import { resetRateLimits } from '@/server/http/rate-limit';
 import { getDb } from '@/server/db';
 import { checkTestToken, issueTestToken, TEST_TOKEN_TTL_MS } from '@/server/ai/test-token';
 import { getSetting } from '@/server/settings/service';
@@ -16,7 +17,10 @@ beforeAll(() => {
 afterAll(() => {
   delete process.env.MOCKMATE_FAKE_AI;
 });
-beforeEach(resetDb);
+beforeEach(async () => {
+  resetRateLimits();
+  await resetDb();
+});
 
 const config = (o: Parameters<typeof aiConfig>[0] = 'cloud') =>
   JSON.parse(JSON.stringify(aiConfig(o)));
@@ -38,6 +42,15 @@ describe('AI 設定：測試通過才能儲存', () => {
     const body = { config: config(), apiKeys: { anthropic: 'k' } };
     expect((await post(cookie, body)).status).toBe(403);
     expect((await put(cookie, { ...body, bannedCheckWithModel: false })).status).toBe(403);
+  });
+
+  it('設定頁測試每位超級管理員每 10 分鐘最多 10 次，超過回 429', async () => {
+    const cookie = await superCookie();
+    const body = { config: config(), apiKeys: { anthropic: 'k' } };
+    for (let i = 0; i < 10; i += 1) expect((await post(cookie, body)).status).toBe(200);
+    const blocked = await post(cookie, body);
+    expect(blocked.status).toBe(429);
+    expect((await blocked.json()).error.code).toBe('rate_limited');
   });
 
   it('連線與試出題都通過時發憑證；附憑證才能儲存，金鑰加密且讀取只見末四碼', async () => {
