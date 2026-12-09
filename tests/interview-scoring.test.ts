@@ -124,6 +124,22 @@ describe('評分', () => {
     expect(provider.calls[0]!.user).toContain('我的電話是 [電話]');
   });
 
+  it('設定了學號格式就遮蔽學號（不分大小寫），沒設定就不遮蔽', async () => {
+    const answers = ['學號 b11305012 與 B11305012'];
+    const sentTo = async (provider: ReturnType<typeof scorer>) => {
+      const { id } = await finishInterview(answers);
+      await scoreForInterview(await jobOf(id), routerDeps({ anthropic: provider }));
+      return (await interview(id)).questions[0]!.answer!.maskedText;
+    };
+    expect(await sentTo(scorer())).toBe('學號 b11305012 與 B11305012');
+    await getDb().setting.create({
+      data: { key: 'student_id_pattern', value: 'b\\d{8}', isSecret: false },
+    });
+    const provider = scorer();
+    expect(await sentTo(provider)).toBe('學號 [學號] 與 [學號]');
+    expect(provider.calls[0]!.user).not.toMatch(/b11305012/i);
+  });
+
   it('停用的規則不遮蔽，自訂規則會套用', async () => {
     const { id } = await finishInterview(['電話 0912345678，學號 b11012345']);
     await getDb().piiRule.updateMany({ where: { name: '電話號碼' }, data: { isActive: false } });

@@ -4,7 +4,7 @@ import { GET as listRules, POST as createRule } from '@/app/api/admin/pii-rules/
 import { DELETE as deleteRule, PATCH as patchRule } from '@/app/api/admin/pii-rules/[id]/route';
 import { POST as testRules } from '@/app/api/admin/pii-rules/test/route';
 import { getDb } from '@/server/db';
-import { BUILTIN_PII_RULES, maskText } from '@/shared/pii/mask';
+import { BUILTIN_PII_RULES, maskText, studentIdMaskRule } from '@/shared/pii/mask';
 import { jsonRequest } from './helpers/app';
 import { requestAs, resetDb, seedDepartment, seedUser } from './helpers/db';
 
@@ -53,6 +53,36 @@ describe('內建的遮蔽規則', () => {
         { pattern: 'b', replacement: 'X' },
       ]),
     ).toBe('XXc');
+  });
+});
+
+describe('學號遮蔽規則（來自一般設定的學號格式）', () => {
+  const rule = studentIdMaskRule('b\\d{8}')!;
+
+  it('不分大小寫，換成 [學號]，前後不能緊鄰英數字', () => {
+    expect(rule.replacement).toBe('[學號]');
+    expect(maskText('我是 b11305012，同學 B11305012。', [rule])).toBe('我是 [學號]，同學 [學號]。');
+    expect(maskText('ab113050123 與 b113050123 與 b1130501', [rule])).toBe(
+      'ab113050123 與 b113050123 與 b1130501',
+    );
+    expect(maskText('(b11305012)學號:B11305012', [rule])).toBe('([學號])學號:[學號]');
+  });
+
+  it('格式裡的具名群組與選項照常運作，整段格式包成一組', () => {
+    const grouped = studentIdMaskRule('b(?<year>\\d{3})(?<dept>\\d{2})\\d{3}|m\\d{7}')!;
+    expect(maskText('b11305012 m1234567 x', [grouped])).toBe('[學號] [學號] x');
+  });
+
+  it('沒有設定、或格式會比對到空字串就不產生規則', () => {
+    expect(studentIdMaskRule('')).toBeNull();
+    expect(studentIdMaskRule('b?')).toBeNull();
+  });
+
+  it('排在儲存的規則之後套用', () => {
+    // 學號格式的信箱先被電子郵件規則遮蔽，學號規則只處理剩下的。
+    expect(maskText('b11305012@ctbc.edu.tw 與 b11305012', [...builtin, rule])).toBe(
+      '[電子郵件] 與 [學號]',
+    );
   });
 });
 
@@ -165,6 +195,12 @@ describe('個資遮蔽規則 API', () => {
       (await (await testRules(send(cookie, body))).json()).masked;
 
     expect(await run({ text })).toBe('電話 [電話]，信箱 [電子郵件]，學號 b11012345');
+
+    await getDb().setting.create({
+      data: { key: 'student_id_pattern', value: 'b\\d{8}', isSecret: false },
+    });
+    expect(await run({ text: '學號 b11012345 與 B11012345' })).toBe('學號 [學號] 與 [學號]');
+    await getDb().setting.delete({ where: { key: 'student_id_pattern' } });
 
     const email = await getDb().piiRule.findFirstOrThrow({ where: { name: '電子郵件' } });
     await getDb().piiRule.update({ where: { id: email.id }, data: { isActive: false } });

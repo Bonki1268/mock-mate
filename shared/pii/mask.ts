@@ -1,4 +1,4 @@
-export type MaskRule = { pattern: string; replacement: string };
+export type MaskRule = { pattern: string; replacement: string; ignoreCase?: boolean };
 
 /**
  * 內建的三條個資遮蔽規則（INT-04）。資料庫裡的內建列由 migration 寫入同樣的內容，
@@ -27,7 +27,25 @@ export const BUILTIN_PII_RULES = [
 
 export const PII_LIMITS = { nameMax: 60, patternMax: 300, replacementMax: 50, testTextMax: 5000 };
 
-const compile = (pattern: string) => new RegExp(pattern, 'g');
+const compile = (pattern: string, ignoreCase = false) =>
+  new RegExp(pattern, ignoreCase ? 'gi' : 'g');
+
+export const STUDENT_ID_REPLACEMENT = '[學號]';
+
+/**
+ * 學號也是個資（INT-04），但格式由一般設定的「學號格式」決定，不存在 pii_rules。
+ * 這條規則不分大小寫，前後不能緊鄰英數字，排在所有儲存的規則之後。
+ * 沒設定格式、或格式會比對到空字串時不產生規則。
+ */
+export function studentIdMaskRule(studentIdPattern: string): MaskRule | null {
+  if (!studentIdPattern) return null;
+  const rule = {
+    pattern: `(?<![A-Za-z0-9])(?:${studentIdPattern})(?![A-Za-z0-9])`,
+    replacement: STUDENT_ID_REPLACEMENT,
+    ignoreCase: true,
+  };
+  return compile(rule.pattern, true).test('') ? null : rule;
+}
 
 /** 儲存前檢查：必須是合法的正規表示式，而且不能比對空字串（否則每個字之間都會被插入替代文字）。 */
 export function checkPattern(pattern: string): { ok: true } | { ok: false; message: string } {
@@ -46,7 +64,8 @@ export function checkPattern(pattern: string): { ok: true } | { ok: false; messa
 /** 依序套用每條規則（INT-04）：每條都是全域比對，前一條的結果是後一條的輸入；替代文字照字面放入。 */
 export function maskText(text: string, rules: readonly MaskRule[]): string {
   return rules.reduce(
-    (current, rule) => current.replace(compile(rule.pattern), () => rule.replacement),
+    (current, rule) =>
+      current.replace(compile(rule.pattern, rule.ignoreCase), () => rule.replacement),
     text,
   );
 }

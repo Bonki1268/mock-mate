@@ -4,7 +4,8 @@ import { writeAudit } from '@/server/audit';
 import { AppError } from '@/server/errors';
 import { requireUuid } from '@/server/services/ids';
 import type { Actor } from '@/server/auth/actor';
-import { maskText, type MaskRule } from '@/shared/pii/mask';
+import { getSetting } from '@/server/settings/service';
+import { maskText, studentIdMaskRule, type MaskRule } from '@/shared/pii/mask';
 import type { PiiRuleCreate, PiiRuleTest, PiiRuleUpdate } from '@/shared/schemas/pii';
 
 type SuperAdmin = Extract<Actor, { role: 'super_admin' }>;
@@ -20,12 +21,15 @@ export function listPiiRules(db: Db = getDb()) {
   return db.piiRule.findMany({ orderBy: [...ORDER] });
 }
 
+/** 評分前套用的規則：啟用中的儲存規則，最後接上學號格式產生的規則（INT-04）。 */
 export async function activeMaskRules(db: Db = getDb()): Promise<MaskRule[]> {
-  return db.piiRule.findMany({
+  const stored: MaskRule[] = await db.piiRule.findMany({
     where: { isActive: true },
     orderBy: [...ORDER],
     select: { pattern: true, replacement: true },
   });
+  const studentId = studentIdMaskRule(await getSetting('student_id_pattern', db));
+  return studentId ? [...stored, studentId] : stored;
 }
 
 const view = (r: Row) => ({
@@ -99,5 +103,7 @@ export async function testPiiMasking(input: PiiRuleTest): Promise<{ masked: stri
     draft?.id === r.id ? [draft] : r.isActive ? [r] : [],
   );
   if (draft && !saved.some((r) => r.id === draft.id)) rules.push(draft);
+  const studentId = studentIdMaskRule(await getSetting('student_id_pattern'));
+  if (studentId) rules.push(studentId);
   return { masked: maskText(input.text, rules) };
 }

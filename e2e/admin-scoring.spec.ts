@@ -1,3 +1,5 @@
+import pg from 'pg';
+import { testDatabaseUrl } from '../tests/database-url';
 import { ADMIN } from './global-setup';
 import { expect, signIn, test } from './helpers';
 
@@ -81,4 +83,29 @@ test('個資遮蔽規則：測試內建規則，新增自訂規則並用尚未�
   await page.getByRole('dialog').getByRole('button', { name: '刪除' }).click();
   await expect(page.getByText('已刪除規則。')).toBeVisible();
   await expect(page.getByRole('cell', { name: '本校學號' })).toHaveCount(0);
+});
+
+test('個資遮蔽規則：設定了學號格式，列出唯讀的學號規則，測試框也會套用', async ({ page }) => {
+  const client = new pg.Client({ connectionString: testDatabaseUrl() });
+  await client.connect();
+  await client.query(
+    `INSERT INTO settings (key, value, is_secret, updated_at) VALUES ('student_id_pattern', $1, false, now())
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+    [JSON.stringify('b\\d{8}')],
+  );
+  try {
+    await signIn(page, ADMIN.email, ADMIN.password);
+    await page.goto('/admin/pii-rules');
+    const row = page.getByRole('row', { name: /學號格式/ });
+    await expect(row).toContainText('一般設定 → 學號格式');
+    await expect(row).toContainText('[學號]');
+    await expect(row.getByRole('button')).toHaveCount(0);
+
+    await page.getByLabel('範例文字').fill('學號 B11305012。');
+    await page.getByRole('button', { name: '測試遮蔽' }).click();
+    await expect(page.getByRole('region', { name: '遮蔽後的文字' })).toContainText('學號 [學號]。');
+  } finally {
+    await client.query("DELETE FROM settings WHERE key = 'student_id_pattern'");
+    await client.end();
+  }
 });

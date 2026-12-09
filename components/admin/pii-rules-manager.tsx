@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
+import Link from 'next/link';
 import { Plus } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -15,7 +16,7 @@ import { Table, Td, Th } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api';
-import { PII_LIMITS } from '@/shared/pii/mask';
+import { PII_LIMITS, STUDENT_ID_REPLACEMENT } from '@/shared/pii/mask';
 
 export type PiiRuleItem = {
   id: string;
@@ -30,7 +31,13 @@ type Draft = { id?: string; name: string; pattern: string; replacement: string }
 const EMPTY: Draft = { name: '', pattern: '', replacement: '' };
 
 /** 個資遮蔽規則（ADM-05）：增修停用、貼上範例文字測試；測試可以帶入正在編輯、尚未儲存的規則。 */
-export function PiiRulesManager({ rules }: { rules: PiiRuleItem[] }) {
+export function PiiRulesManager({
+  rules,
+  studentIdPattern,
+}: {
+  rules: PiiRuleItem[];
+  studentIdPattern: string;
+}) {
   const router = useRouter();
   const toast = useToast();
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -91,7 +98,7 @@ export function PiiRulesManager({ rules }: { rules: PiiRuleItem[] }) {
       <Card className="flex flex-col gap-4">
         <CardTitle>遮蔽規則</CardTitle>
         <p className="text-ink-soft">
-          送去評分的回答，會先依下列順序套用啟用中的規則，把符合的文字換成替代文字；原始回答不會被改動。姓名與地址無法用規則可靠判斷，所以作答頁另外提醒學生不要填寫。
+          送去評分的回答，會先依下列順序套用啟用中的規則，把符合的文字換成替代文字（學號格式產生的規則排在最後）；原始回答不會被改動。姓名與地址無法用規則可靠判斷，所以作答頁另外提醒學生不要填寫。
         </p>
         <Table>
           <thead>
@@ -152,6 +159,28 @@ export function PiiRulesManager({ rules }: { rules: PiiRuleItem[] }) {
                 </Td>
               </tr>
             ))}
+            {studentIdPattern && (
+              <tr>
+                <Td className="font-medium">
+                  學號
+                  <span className="ml-2 rounded-control bg-primary-soft px-2 py-0.5 text-caption text-primary">
+                    來自設定
+                  </span>
+                </Td>
+                <Td className="max-w-80 break-all font-mono text-caption">{studentIdPattern}</Td>
+                <Td className="break-all">{STUDENT_ID_REPLACEMENT}</Td>
+                <Td>
+                  <StatusBadge status="enabled" />
+                </Td>
+                <Td className="text-right text-caption text-ink-soft">
+                  這條規則來自{' '}
+                  <Link href="/admin/settings" className="text-primary underline">
+                    一般設定 → 學號格式
+                  </Link>
+                  ，不分大小寫、最後套用，要修改請到那裡。
+                </Td>
+              </tr>
+            )}
           </tbody>
         </Table>
         <div>
