@@ -9,12 +9,14 @@ import type { RouterDeps } from './router';
 export async function loadRouterDeps(over?: {
   config?: AiConfig;
   keys?: Record<string, string>;
+  /** 出題中的面試，判斷預算時不把它自己預留的費用算進去。 */
+  interviewId?: string;
 }): Promise<RouterDeps> {
   const config = over?.config ?? (await getSetting('ai_config'));
   const keys: Record<string, string | undefined> = over?.keys ?? (await getSetting('ai_api_keys'));
   return {
     config,
     providerFor: (connection) => createProvider({ connection, apiKey: keys[connection.id] }),
-    isOverBudget: () => isOverBudget(getDb()),
+    isOverBudget: () => isOverBudget(getDb(), new Date(), over?.interviewId),
   };
 }

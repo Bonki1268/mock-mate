@@ -45,6 +45,14 @@ export function isCloudConnection(connection: AiConnection): boolean {
   return connection.kind === 'anthropic' || !connection.isLocal;
 }
 
+/** 這個用途的路由裡有沒有校內的步驟；超過預算時，有的話該用途仍能用本地模型運作（PRD §8）。 */
+export function hasLocalStep(config: AiConfig, purpose: AiPurpose): boolean {
+  return config.routes[purpose].steps.some((step) => {
+    const connection = config.connections.find((c) => c.id === step.connectionId);
+    return connection !== undefined && !isCloudConnection(connection);
+  });
+}
+
 // 路由是依序嘗試的步驟鏈：先試第 1 步，逾時、錯誤、輸出不合格、本地佇列已滿或輸入過長時改試下一步。
 // 鏈中沒有雲端步驟，代表該用途的資料不會離開學校。
 export const AiRouteStep = z.object({

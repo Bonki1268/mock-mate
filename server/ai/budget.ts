@@ -13,8 +13,15 @@ export function taipeiMonthStart(now: Date): Date {
   return new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), 1) - TAIPEI_OFFSET_MS);
 }
 
-/** 本月已用費用 = 本月 ai_call_logs 費用加上進行中面試的預估費用（TRD §6）。 */
-export async function monthlySpend(db: Db = getDb(), now = new Date()): Promise<number> {
+/**
+ * 本月已用費用 = 本月 ai_call_logs 費用加上進行中面試的預估費用（TRD §6）。
+ * 出題中的面試判斷預算時要排除自己預留的那一筆，否則最後一個名額會被自己擠到超過預算。
+ */
+export async function monthlySpend(
+  db: Db = getDb(),
+  now = new Date(),
+  excludeInterviewId?: string,
+): Promise<number> {
   const [logs, pending] = await Promise.all([
     db.aiCallLog.aggregate({
       _sum: { cost: true },
@@ -22,14 +29,21 @@ export async function monthlySpend(db: Db = getDb(), now = new Date()): Promise<
     }),
     db.interview.aggregate({
       _sum: { estimatedCost: true },
-      where: { status: { in: ['generating', 'scoring'] } },
+      where: { status: { in: ['generating', 'scoring'] }, id: { not: excludeInterviewId } },
     }),
   ]);
   return Number(logs._sum.cost ?? 0) + Number(pending._sum.estimatedCost ?? 0);
 }
 
-export async function isOverBudget(db: Db = getDb(), now = new Date()): Promise<boolean> {
-  const [spent, budget] = await Promise.all([monthlySpend(db, now), getSetting('monthly_budget')]);
+export async function isOverBudget(
+  db: Db = getDb(),
+  now = new Date(),
+  excludeInterviewId?: string,
+): Promise<boolean> {
+  const [spent, budget] = await Promise.all([
+    monthlySpend(db, now, excludeInterviewId),
+    getSetting('monthly_budget'),
+  ]);
   return spent >= budget;
 }
 

@@ -38,6 +38,18 @@ export function positionScope(actor: Actor): Prisma.PositionWhereInput {
   };
 }
 
+/** 學生能選的職位：上架中、有目前版本、適用全部系所或包含自己的系所（JOB-04）。 */
+export function studentPositionScope(departmentId: string | null): Prisma.PositionWhereInput {
+  return {
+    status: 'active',
+    currentVersionId: { not: null },
+    OR: [
+      { allDepartments: true },
+      ...(departmentId ? [{ departments: { some: { departmentId } } }] : []),
+    ],
+  };
+}
+
 /** 備用題可以修改的範圍：系所管理員只能改自己系所建立的題目。 */
 export function fallbackEditScope(actor: Actor): Prisma.FallbackQuestionWhereInput {
   return actor.role === 'dept_admin' ? { ownerDepartmentId: actor.departmentId } : {};

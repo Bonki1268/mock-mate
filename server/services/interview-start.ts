@@ -1,0 +1,83 @@
+import { z } from 'zod';
+import { getDb } from '@/server/db';
+import { monthlySpend } from '@/server/ai/budget';
+import { studentPositionScope } from '@/server/repos/scope';
+import { lockKey } from '@/server/services/locks';
+import { ensureCurrentGlobalRules } from '@/server/services/global-rules';
+import { ensureCurrentScoringScheme } from '@/server/services/scoring-scheme';
+import { syncInterview } from '@/server/services/interview-sync';
+import { getSetting } from '@/server/settings/service';
+import { isUnfinished } from '@/shared/interviews/status';
+import { hasLocalStep } from '@/shared/schemas/ai';
+
+export type StartResult =
+  | { kind: 'started'; id: string }
+  | { kind: 'existing'; id: string }
+  | { kind: 'limit_reached'; used: number; limit: number }
+  | { kind: 'budget_paused' }
+  | { kind: 'position_unavailable' };
+
+// 所有人共用的預算檢查要一個接一個做；鎖的順序固定是「學生 → 預算 → 規則與評分方案」。
+const BUDGET_LOCK = 'interview-budget';
+
+/**
+ * INT-11、INT-12：在同一個交易內鎖住學生、檢查次數與預算、佔用並建立面試。
+ * 同一學生連按兩次，第二次拿到第一次的那一場；多人搶最後一份預算，只有放得下的人開得成。
+ */
+export async function startInterview(
+  studentId: string,
+  positionId: string,
+  now = new Date(),
+): Promise<StartResult> {
+  const [limit, estimatedCost, budget, aiConfig] = await Promise.all([
+    getSetting('interview_limit_per_student'),
+    getSetting('interview_estimated_cost'),
+    getSetting('monthly_budget'),
+    getSetting('ai_config'),
+  ]);
+
+  return getDb().$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM users WHERE id = ${studentId}::uuid AND role = 'student' FOR UPDATE`;
+    if (locked.length === 0) return { kind: 'position_unavailable' };
+
+    const open = await tx.interview.findFirst({
+      where: { studentId, status: { in: ['generating', 'in_progress'] } },
+    });
+    if (open) {
+      const current = open.status === 'in_progress' ? await syncInterview(tx, open.id, now) : open;
+      if (isUnfinished(current.status)) return { kind: 'existing', id: current.id };
+    }
+
+    const used = await tx.interview.count({ where: { studentId, countsTowardLimit: true } });
+    if (used >= limit) return { kind: 'limit_reached', used, limit };
+
+    await lockKey(tx, BUDGET_LOCK);
+    if (!hasLocalStep(aiConfig, 'question') && (await monthlySpend(tx, now)) >= budget) {
+      return { kind: 'budget_paused' };
+    }
+
+    const student = await tx.user.findUniqueOrThrow({ where: { id: studentId } });
+    const position = z.uuid().safeParse(positionId).success
+      ? await tx.position.findFirst({
+          where: { id: positionId, ...studentPositionScope(student.departmentId) },
+        })
+      : null;
+    if (!position?.currentVersionId) return { kind: 'position_unavailable' };
+
+    const rules = await ensureCurrentGlobalRules(tx);
+    const scheme = await ensureCurrentScoringScheme(tx);
+    const created = await tx.interview.create({
+      data: {
+        studentId,
+        positionVersionId: position.currentVersionId,
+        globalRuleVersionId: rules.id,
+        scoringSchemeId: scheme.id,
+        status: 'generating',
+        estimatedCost,
+        startedAt: now,
+      },
+    });
+    return { kind: 'started', id: created.id };
+  });
+}
