@@ -8,6 +8,7 @@ export type ErrorCode =
   | 'email_not_verified'
   | 'account_disabled'
   | 'rate_limited'
+  | 'upstream_failed'
   | 'internal_error';
 
 const STATUS: Record<ErrorCode, number> = {
@@ -20,6 +21,7 @@ const STATUS: Record<ErrorCode, number> = {
   email_not_verified: 403,
   account_disabled: 401,
   rate_limited: 429,
+  upstream_failed: 502,
   internal_error: 500,
 };
 

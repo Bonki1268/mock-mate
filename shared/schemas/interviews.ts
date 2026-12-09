@@ -12,3 +12,13 @@ export type DraftInput = z.infer<typeof DraftInput>;
 
 export const AnswerInput = z.object({ seq: Seq, text: AnswerText });
 export type AnswerInput = z.infer<typeof AnswerInput>;
+
+/** 語音轉寫上傳的音檔上限；超過就不處理（INT-13）。 */
+export const AUDIO_MAX_BYTES = 5 * 1024 * 1024;
+
+// 表單欄位都是文字，所以用 coerce；duration 是前端計時的錄音秒數，伺服器依它檢查長度與計費後備。
+export const TranscriptionFields = z.object({
+  seq: z.coerce.number().int().min(1),
+  duration: z.coerce.number().positive().max(3600),
+});
+export type TranscriptionFields = z.infer<typeof TranscriptionFields>;

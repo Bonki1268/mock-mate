@@ -156,6 +156,37 @@ export function submitAnswer(
   });
 }
 
+/**
+ * 語音轉寫前的檢查，規則和送出答案相同：只接受目前顯示中、尚未截止的題號。
+ * 在交易裡讀完設定就結束，之後呼叫外部服務時不持有任何鎖。
+ * 被拒絕時也讓交易提交，才不會把剛做完的自動送出一起退回去，錯誤在交易之後才丟出。
+ */
+export async function openVoiceWindow(
+  studentId: string,
+  id: string,
+  seq: number,
+  now = new Date(),
+) {
+  const expired = new AppError('conflict', '這一題的作答時間已經結束。', { kind: 'expired' });
+  const wrongQuestion = new AppError('conflict', WRONG_QUESTION);
+  const opened = await withInterview(studentId, id, now, async (tx, interview) => {
+    const current = interview.status === 'in_progress' ? await findCurrent(tx, id) : null;
+    if (!current || seq < current.seq) {
+      return (await lateRequest(tx, interview, seq)) ? expired : wrongQuestion;
+    }
+    if (seq > current.seq || !current.shownAt) return wrongQuestion;
+
+    const limitSeconds = await getSetting('answer_time_limit_seconds', tx);
+    const remainingMs = answerDeadline(current.shownAt, limitSeconds)!.getTime() - now.getTime();
+    if (remainingMs <= 0) return expired;
+    const voiceMaxSeconds = await getSetting('voice_max_seconds', tx);
+    const config = await getSetting('ai_config', tx);
+    return { remainingSeconds: remainingMs / 1000, voiceMaxSeconds, config };
+  });
+  if (opened instanceof AppError) throw opened;
+  return opened;
+}
+
 /** 「放棄這場」：計入次數、不評分、不產生完成時間。已經放棄的重複呼叫結果相同。 */
 export function abandonInterview(studentId: string, id: string, now = new Date()) {
   return withInterview(studentId, id, now, async (tx, interview) => {

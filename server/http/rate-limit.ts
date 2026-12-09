@@ -12,11 +12,12 @@ export const LIMITS = {
   resend: { max: 5, windowMs: 3_600_000 },
   aiTest: { max: 10, windowMs: 10 * 60_000 },
   preview: { max: 10, windowMs: 10 * 60_000 },
+  transcribe: { max: 30, windowMs: 10 * 60_000 },
 } as const;
 
 export type LimitName = keyof typeof LIMITS;
 
-/** 預設依來源 IP 計數；管理員的 AI 測試與預覽會花錢，改傳 userId 依人計數。 */
+/** 預設依來源 IP 計數；管理員的 AI 測試與預覽、學生的語音轉寫會花錢，改傳 userId 依人計數。 */
 export function rateLimit(req: Request, name: LimitName, key: string = clientIp(req)): void {
   const { max, windowMs } = LIMITS[name];
   const now = Date.now();
