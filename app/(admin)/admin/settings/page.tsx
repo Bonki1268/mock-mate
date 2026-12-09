@@ -46,7 +46,11 @@ function meta(key: SettingKey): FieldMeta {
 const keysOf = (tab: string) =>
   (Object.keys(SETTINGS) as SettingKey[]).filter((k) => SETTINGS[k].tab === tab);
 
-const BUDGET_KEYS: SettingKey[] = ['monthly_budget', 'budget_alert_ratio'];
+const BUDGET_KEYS: SettingKey[] = [
+  'monthly_budget',
+  'interview_estimated_cost',
+  'budget_alert_ratio',
+];
 
 const MAIL_SERVER_KEYS: SettingKey[] = [
   'smtp_host',

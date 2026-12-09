@@ -99,6 +99,14 @@ export const SETTINGS = {
     label: '每位學生的面試次數上限',
     help: '建議 5 次。系統失敗的面試不計次數。',
   }),
+  interview_resume_hours: def({
+    schema: z.number().int().min(1).max(720),
+    default: 24,
+    secret: false,
+    tab: 'general',
+    label: '續答期限（小時）',
+    help: '開始面試後超過這段時間還沒完成，就標為中途放棄，仍計入次數、不評分。建議 24 小時。',
+  }),
   answer_time_limit_seconds: def({
     schema: z.number().int().min(30).max(3600),
     default: 300,
@@ -221,6 +229,14 @@ export const SETTINGS = {
     tab: 'budget',
     label: '每月 AI 預算（美元）',
     help: '超過後暫停新的面試。建議略低於 AI 服務商帳戶的硬上限。',
+  }),
+  interview_estimated_cost: def({
+    schema: z.number().min(0),
+    default: 0.05,
+    secret: false,
+    tab: 'budget',
+    label: '每場面試的預估費用（美元）',
+    help: '開始面試時先預留這筆費用，避免多人同時開始而超過預算。建議 0.05 美元，可參考實際的單場費用調整。',
   }),
   budget_alert_ratio: def({
     schema: z.number().min(0).max(1),

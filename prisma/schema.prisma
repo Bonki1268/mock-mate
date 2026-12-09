@@ -394,6 +394,7 @@ model ScoringScheme {
   dimensions ScoringDimension[]
   interviews Interview[]
 
+  // 另有部分唯一索引 (is_current) WHERE is_current，寫在 migration SQL
   @@map("scoring_schemes")
 }
 

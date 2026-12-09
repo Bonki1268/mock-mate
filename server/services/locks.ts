@@ -14,3 +14,6 @@ export async function lockKey(tx: Prisma.TransactionClient, key: string): Promis
  * 後台寫入的頻率很低，用一把鎖比逐項設計鎖更容易確認正確。
  */
 export const LIBRARY_LOCK = 'position-library';
+
+/** 系統自己寫入的資料（例如預設的規則與評分方案）在 created_by 填的固定 ID。 */
+export const SYSTEM_USER_ID = '00000000-0000-0000-0000-000000000000';

@@ -4,8 +4,9 @@ import { getDb } from '@/server/db';
 import { writeAudit } from '@/server/audit';
 import { AppError } from '@/server/errors';
 import { requireUuid } from '@/server/services/ids';
-import { lockKey } from '@/server/services/locks';
+import { lockKey, SYSTEM_USER_ID } from '@/server/services/locks';
 import type { Actor } from '@/server/auth/actor';
+import { DEFAULT_BANNED_TOPICS, DEFAULT_TONE } from '@/shared/ai/default-rules';
 import type { BannedTopic, RulesRestore, RulesSave } from '@/shared/schemas/library';
 
 type SuperAdmin = Extract<Actor, { role: 'super_admin' }>;
@@ -28,7 +29,8 @@ export type RuleVersionView = {
 
 type Row = Prisma.GlobalRuleVersionGetPayload<object>;
 
-function content(row: Row) {
+/** 版本列裡的規則內容；jsonb 欄位在這裡解析成型別。 */
+export function rulesContent(row: Row) {
   return { tone: row.tone, bannedTopics: StoredTopics.parse(row.bannedTopics) };
 }
 
@@ -48,7 +50,7 @@ export async function getRules(): Promise<{
     id: r.id,
     versionNo: r.versionNo,
     isCurrent: r.isCurrent,
-    ...content(r),
+    ...rulesContent(r),
     createdAt: r.createdAt,
     createdByEmail: email.get(r.createdBy) ?? null,
   }));
@@ -58,10 +60,30 @@ export async function getRules(): Promise<{
 /** 目前生效的版本（第 3 階段出題時使用）。 */
 export async function getCurrentRules(db: Tx | ReturnType<typeof getDb> = getDb()) {
   const row = await db.globalRuleVersion.findFirst({ where: { isCurrent: true } });
-  return row ? { id: row.id, versionNo: row.versionNo, ...content(row) } : null;
+  return row ? { id: row.id, versionNo: row.versionNo, ...rulesContent(row) } : null;
 }
 
 const RULES_LOCK = 'global_rules';
+
+/**
+ * 面試的外鍵不能為空，但全新的環境還沒有人儲存過全域規則（第 3 階段出題時在記憶體裡退回預設值）。
+ * 沒有目前版本時，把程式內建的預設規則寫成第 1 版；已有目前版本就原樣回傳。重複呼叫結果相同。
+ */
+export async function ensureCurrentGlobalRules(tx: Tx) {
+  await lockKey(tx, RULES_LOCK);
+  const current = await tx.globalRuleVersion.findFirst({ where: { isCurrent: true } });
+  if (current) return current;
+  const last = await tx.globalRuleVersion.aggregate({ _max: { versionNo: true } });
+  return tx.globalRuleVersion.create({
+    data: {
+      versionNo: (last._max.versionNo ?? 0) + 1,
+      tone: DEFAULT_TONE,
+      bannedTopics: DEFAULT_BANNED_TOPICS.map((t) => ({ name: t.name, keywords: [...t.keywords] })),
+      isCurrent: true,
+      createdBy: SYSTEM_USER_ID,
+    },
+  });
+}
 
 /** 寫入新版本並切換目前版本；呼叫端已持有鎖，且已確認 baseVersionId 仍是目前版本。 */
 async function appendVersion(
@@ -93,7 +115,7 @@ async function lockedCurrent(tx: Tx, baseVersionId: string | null) {
 }
 
 const audited = (row: Row | null) =>
-  row ? { versionNo: row.versionNo, ...content(row) } : { versionNo: 0 };
+  row ? { versionNo: row.versionNo, ...rulesContent(row) } : { versionNo: 0 };
 
 export async function saveRules(actor: SuperAdmin, input: RulesSave, ctx: Ctx) {
   return getDb().$transaction(async (tx) => {
@@ -123,7 +145,7 @@ export async function restoreRules(actor: SuperAdmin, input: RulesRestore, ctx: 
     if (source.id === current?.id) {
       throw new AppError('validation_error', '這已經是目前的版本，不需要還原。');
     }
-    const created = await appendVersion(tx, actor, current, content(source));
+    const created = await appendVersion(tx, actor, current, rulesContent(source));
     await writeAudit(tx, {
       actorId: actor.userId,
       action: 'global_rules.restore',
