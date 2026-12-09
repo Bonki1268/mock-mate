@@ -1,3 +1,5 @@
+import { getEnv } from '@/server/env';
+import { logger } from '@/server/logger';
 import type { AiConnection } from '@/shared/schemas/ai';
 import { AnthropicProvider } from './anthropic-provider';
 import { FakeProvider } from './fake-provider';
@@ -38,11 +40,22 @@ const BUILDERS: Record<Kind, (input: ProviderInput) => LLMProvider> = {
   openai_compatible: () => new UnsupportedProvider(),
 };
 
+const LOCAL_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1']);
+let warnedIgnoredFake = false;
+
 /**
  * 端對端測試用的環境旗標：開啟時所有 anthropic 連線改用固定回傳的假服務商，絕不連到真實的 API。
- * 單元與整合測試直接把服務商傳給路由執行器，不經過這裡。
+ * 只有 APP_URL 的主機是 localhost 或 127.0.0.1 才生效，避免部署環境誤開後所有題目都是假的。
  */
-const e2eFake = () => process.env.MOCKMATE_FAKE_AI === '1';
+function e2eFake(): boolean {
+  if (process.env.MOCKMATE_FAKE_AI !== '1') return false;
+  if (LOCAL_HOSTS.has(new URL(getEnv().APP_URL).hostname)) return true;
+  if (!warnedIgnoredFake) {
+    warnedIgnoredFake = true;
+    logger.warn('MOCKMATE_FAKE_AI 只在 APP_URL 為 localhost 或 127.0.0.1 時生效，已忽略。');
+  }
+  return false;
+}
 
 export function createProvider(input: ProviderInput): LLMProvider {
   if (e2eFake() && input.connection.kind === 'anthropic') {
