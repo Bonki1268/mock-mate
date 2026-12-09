@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { ChevronLeft } from 'lucide-react';
 import { AdminInterviewStatus } from '@/components/admin/interview-status';
 import { RescoreButton } from '@/components/admin/rescore-button';
+import { ReviewPanel } from '@/components/admin/review-panel';
 import { Card, CardTitle } from '@/components/ui/card';
 import { Table, Td, Th } from '@/components/ui/table';
 import { formatDateTime } from '@/lib/format';
@@ -34,6 +35,16 @@ export default async function InterviewDetailPage({ params }: { params: Promise<
         <h1 className="break-words text-title font-semibold">{i.positionName}</h1>
         {i.status === 'score_failed' && <RescoreButton id={i.id} />}
       </div>
+
+      {i.reviewStatus !== 'none' && (
+        <ReviewPanel
+          id={i.id}
+          reasons={i.flagReasons}
+          reviewStatus={i.reviewStatus}
+          reviewNote={i.reviewNote}
+          excludedFromStats={i.excludedFromStats}
+        />
+      )}
 
       <Card className="flex flex-col gap-4">
         <CardTitle>基本資料</CardTitle>
@@ -128,6 +139,9 @@ export default async function InterviewDetailPage({ params }: { params: Promise<
                     {q.maskedAnswer || '（尚未遮蔽或空白）'}
                   </p>
                 </div>
+                {q.injectionRisk !== null && q.injectionRisk > 0 && (
+                  <p className="text-caption text-warning">注入風險：{q.injectionRisk}</p>
+                )}
                 <div>
                   <p className="text-caption text-ink-soft">回饋</p>
                   <p className="whitespace-pre-wrap break-words">{q.feedback ?? '—'}</p>

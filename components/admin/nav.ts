@@ -4,6 +4,7 @@ import {
   LayoutDashboard,
   ListChecks,
   Briefcase,
+  ClipboardCheck,
   ClipboardList,
   Gauge,
   EyeOff,
@@ -38,6 +39,13 @@ export const ADMIN_NAV: readonly NavItem[] = [
   { href: '/admin', label: '儀表板', group: '總覽', icon: LayoutDashboard, roles: BOTH },
   { href: '/admin/students', label: '學生', group: '學生', icon: Users, roles: BOTH },
   { href: '/admin/interviews', label: '面試紀錄', group: '學生', icon: ClipboardList, roles: BOTH },
+  {
+    href: '/admin/review-queue',
+    label: '待檢視',
+    group: '學生',
+    icon: ClipboardCheck,
+    roles: BOTH,
+  },
   {
     href: '/admin/positions',
     label: '職位庫',

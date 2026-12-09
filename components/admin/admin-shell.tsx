@@ -12,6 +12,7 @@ export function AdminShell({
   role,
   libraryAccess,
   userLabel,
+  pendingReviews = 0,
   notice,
   children,
 }: {
@@ -19,6 +20,8 @@ export function AdminShell({
   /** 這位管理員能不能維護職位庫與備用題庫（系所管理員要看 sAdmin 是否開放）。 */
   libraryAccess: boolean;
   userLabel: string;
+  /** 待檢視的面試數量，顯示在選單的「待檢視」上。 */
+  pendingReviews?: number;
   /** 每一頁頂端都要看到的提醒，例如超級管理員不足兩位（ADM-11）。 */
   notice?: React.ReactNode;
   children: React.ReactNode;
@@ -38,6 +41,7 @@ export function AdminShell({
                     <SidebarLink
                       href={item.href}
                       label={item.label}
+                      badge={item.href === '/admin/review-queue' ? pendingReviews : undefined}
                       icon={<item.icon className="size-4" aria-hidden />}
                     />
                   </li>

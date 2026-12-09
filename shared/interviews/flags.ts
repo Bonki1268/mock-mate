@@ -50,3 +50,19 @@ export const FLAG_LABEL: Record<FlagReason['kind'], string> = {
 
 /** 總分達到這個分數才算「高分」，回答過短的檢查只在高分時成立（SCO-05）。 */
 export const HIGH_SCORE = 60;
+
+const seqText = (seqs: number[]) => `第 ${seqs.join('、')} 題`;
+
+/** 一個標記原因用一句話說明，細節（命中的規則、分數與平均）一併列出。 */
+export function describeFlag(reason: FlagReason): string {
+  switch (reason.kind) {
+    case 'injection_rule':
+      return `${seqText(reason.detail.seqs)}的回答命中規則：${reason.detail.rules.map((r) => r.name).join('、')}`;
+    case 'injection_model':
+      return `${seqText(reason.detail.seqs)}的回答被 AI 判為疑似注入（風險 ${reason.detail.risk}）`;
+    case 'short_answer_high_score':
+      return `${seqText(reason.detail.seqs)}的回答少於 ${reason.detail.minChars} 字，總分卻有 ${reason.detail.totalScore}`;
+    case 'far_from_position_mean':
+      return `總分 ${reason.detail.totalScore}，與同職位 ${reason.detail.samples} 場的平均 ${reason.detail.mean} 相差達 ${reason.detail.gap} 分以上`;
+  }
+}

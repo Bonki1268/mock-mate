@@ -4,6 +4,7 @@ import { requirePage } from '@/server/auth/page';
 import { getDb } from '@/server/db';
 import { countActiveSuperAdmins } from '@/server/services/admins';
 import { hasLibraryAccess } from '@/server/services/library-access';
+import { countPendingReviews } from '@/server/services/review-queue';
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const actor = await requirePage(['dept_admin', 'super_admin']);
@@ -14,6 +15,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       role={actor.role}
       libraryAccess={await hasLibraryAccess(actor)}
       userLabel={user.email}
+      pendingReviews={await countPendingReviews(actor)}
       notice={showBackupWarning ? <SuperAdminBanner /> : undefined}
     >
       {children}

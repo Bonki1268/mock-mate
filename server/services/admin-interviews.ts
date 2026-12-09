@@ -4,6 +4,7 @@ import { AppError } from '@/server/errors';
 import type { Actor } from '@/server/auth/actor';
 import { interviewScope } from '@/server/repos/scope';
 import { requireUuid } from '@/server/services/ids';
+import { parseFlagReasons } from '@/shared/interviews/flags';
 import type { InterviewListQuery } from '@/shared/schemas/admin';
 
 type Admin = Extract<Actor, { role: 'dept_admin' | 'super_admin' }>;
@@ -94,6 +95,10 @@ export async function getAdminInterview(actor: Admin, id: string) {
     summary: row.feedbackSummary,
     rating: row.rating,
     ratingComment: row.ratingComment,
+    flagReasons: parseFlagReasons(row.flagReasons),
+    reviewStatus: row.reviewStatus,
+    reviewNote: row.reviewNote,
+    excludedFromStats: row.excludedFromStats,
     generationPrompt: row.promptText,
     generationModel: row.modelName,
     scoringPrompt: row.scoringPromptText,
@@ -114,6 +119,7 @@ export async function getAdminInterview(actor: Admin, id: string) {
       maskedAnswer: q.answer?.maskedText ?? '',
       autoSubmitted: q.answer?.autoSubmitted ?? false,
       feedback: q.answer?.feedback ?? null,
+      injectionRisk: q.answer?.injectionRisk == null ? null : Number(q.answer.injectionRisk),
     })),
   };
 }

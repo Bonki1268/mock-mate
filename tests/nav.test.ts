@@ -20,7 +20,7 @@ describe('後台選單', () => {
     ]) {
       expect(items).not.toContain(hidden);
     }
-    expect(items).toEqual(expect.arrayContaining(['儀表板', '學生', '面試紀錄']));
+    expect(items).toEqual(expect.arrayContaining(['儀表板', '學生', '面試紀錄', '待檢視']));
   });
 
   it('超級管理員看得到全部項目，依群組排列', () => {
