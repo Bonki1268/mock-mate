@@ -1,6 +1,7 @@
-import type { GenerateRequest, GenerateResult, LLMProvider } from './provider';
+import type { ConnectionCheck, GenerateRequest, GenerateResult, LLMProvider } from './provider';
 
 type Responder = (req: GenerateRequest<unknown>) => unknown;
+type Health = ConnectionCheck | (() => ConnectionCheck);
 
 /** 測試用：固定回傳，並照真實流程以 schema 驗證，CI 不產生費用。 */
 export class FakeProvider implements LLMProvider {
@@ -8,7 +9,7 @@ export class FakeProvider implements LLMProvider {
 
   constructor(
     private readonly respond: Responder,
-    private readonly health: { ok: boolean; message: string } = { ok: true, message: '假服務商' },
+    private readonly health: Health = { ok: true, message: '假服務商' },
   ) {}
 
   async generate<T>(req: GenerateRequest<T>): Promise<GenerateResult<T>> {
@@ -18,6 +19,6 @@ export class FakeProvider implements LLMProvider {
   }
 
   async testConnection() {
-    return this.health;
+    return typeof this.health === 'function' ? this.health() : this.health;
   }
 }

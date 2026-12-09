@@ -3,6 +3,7 @@ import type { AiPurpose } from '@/shared/schemas/ai';
 
 export type GenerateRequest<T> = {
   purpose: AiPurpose;
+  model: string;
   system: string;
   user: string;
   schema: z.ZodType<T>;
@@ -11,8 +12,20 @@ export type GenerateRequest<T> = {
 
 export type GenerateResult<T> = { data: T; inputTokens: number; outputTokens: number };
 
-/** 所有模型呼叫的唯一介面；真實服務商在階段 3 實作。 */
+export type ConnectionCheck = { ok: boolean; message: string };
+
+/** 路由執行器把 timeout、error、invalid 記進 ai_call_logs，所以服務商要用這個錯誤說明是哪一種。 */
+export class ProviderError extends Error {
+  constructor(
+    readonly reason: 'timeout' | 'error' | 'invalid',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** 所有模型呼叫的唯一介面。 */
 export interface LLMProvider {
   generate<T>(req: GenerateRequest<T>): Promise<GenerateResult<T>>;
-  testConnection(): Promise<{ ok: boolean; message: string }>;
+  testConnection(): Promise<ConnectionCheck>;
 }
