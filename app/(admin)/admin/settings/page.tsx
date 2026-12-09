@@ -1,12 +1,15 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { AiSettingsForm } from '@/components/admin/settings/ai-settings-form';
+import { BudgetUsage } from '@/components/admin/settings/budget-usage';
+import { monthlySpend } from '@/server/ai/budget';
 import { SettingsSection, type FieldMeta } from '@/components/admin/settings/settings-section';
 import { TemplatesSection } from '@/components/admin/settings/templates-section';
 import { cn } from '@/lib/cn';
 import { requirePage } from '@/server/auth/page';
 import { getDb } from '@/server/db';
 import { SETTINGS, type SettingKey } from '@/server/settings/registry';
-import { readEditableSettings } from '@/server/services/settings-admin';
+import { readAiSettings, readEditableSettings } from '@/server/services/settings-admin';
 import { MailTemplates } from '@/shared/schemas/mail';
 
 export const metadata: Metadata = { title: '系統設定' };
@@ -14,8 +17,11 @@ export const dynamic = 'force-dynamic';
 
 const TABS = [
   { id: 'general', label: '一般' },
+  { id: 'ai', label: 'AI 服務' },
   { id: 'mail', label: '信件' },
+  { id: 'budget', label: '費用' },
 ] as const;
+type Tab = (typeof TABS)[number]['id'];
 
 function meta(key: SettingKey): FieldMeta {
   const def = SETTINGS[key];
@@ -40,6 +46,8 @@ function meta(key: SettingKey): FieldMeta {
 const keysOf = (tab: string) =>
   (Object.keys(SETTINGS) as SettingKey[]).filter((k) => SETTINGS[k].tab === tab);
 
+const BUDGET_KEYS: SettingKey[] = ['monthly_budget', 'budget_alert_ratio'];
+
 const MAIL_SERVER_KEYS: SettingKey[] = [
   'smtp_host',
   'smtp_port',
@@ -54,10 +62,13 @@ export default async function SettingsPage({
   searchParams: Promise<{ tab?: string }>;
 }) {
   const actor = await requirePage(['super_admin']);
-  const tab = (await searchParams).tab === 'mail' ? 'mail' : 'general';
-  const [values, me] = await Promise.all([
+  const requested = (await searchParams).tab;
+  const tab: Tab = TABS.find((t) => t.id === requested)?.id ?? 'general';
+  const [values, me, ai, spent] = await Promise.all([
     readEditableSettings(),
     getDb().user.findUniqueOrThrow({ where: { id: actor.userId } }),
+    tab === 'ai' ? readAiSettings() : null,
+    tab === 'budget' ? monthlySpend() : 0,
   ]);
 
   return (
@@ -79,7 +90,20 @@ export default async function SettingsPage({
         ))}
       </nav>
 
-      {tab === 'general' ? (
+      {tab === 'ai' && ai ? (
+        <AiSettingsForm key={JSON.stringify(ai)} {...ai} />
+      ) : tab === 'budget' ? (
+        <>
+          <BudgetUsage spent={spent} budget={Number(values.monthly_budget)} />
+          <SettingsSection
+            key={JSON.stringify(values)}
+            title="預算設定"
+            description="每月 AI 費用的上限與警示。超過預算後，雲端 AI 會暫停，學生不能開始新的面試。"
+            fields={BUDGET_KEYS.map(meta)}
+            values={values}
+          />
+        </>
+      ) : tab === 'general' ? (
         <SettingsSection
           key={JSON.stringify(values)}
           title="一般設定"

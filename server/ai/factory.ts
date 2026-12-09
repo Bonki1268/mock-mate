@@ -5,7 +5,6 @@ import { e2eFakeResponder } from './e2e-fake';
 import {
   ProviderError,
   type ConnectionCheck,
-  type GenerateRequest,
   type GenerateResult,
   type LLMProvider,
 } from './provider';
@@ -17,7 +16,7 @@ export const UNSUPPORTED_MESSAGE = '第一版尚未支援這種連線';
 
 /** 第一版只實作 anthropic；openai_compatible 可以填，但測試一律失敗，所以存不進去。 */
 class UnsupportedProvider implements LLMProvider {
-  async generate<T>(_req: GenerateRequest<T>): Promise<GenerateResult<T>> {
+  async generate<T>(): Promise<GenerateResult<T>> {
     throw new ProviderError('error', UNSUPPORTED_MESSAGE);
   }
   async testConnection(): Promise<ConnectionCheck> {
@@ -26,7 +25,7 @@ class UnsupportedProvider implements LLMProvider {
 }
 
 class MissingKeyProvider implements LLMProvider {
-  async generate<T>(_req: GenerateRequest<T>): Promise<GenerateResult<T>> {
+  async generate<T>(): Promise<GenerateResult<T>> {
     throw new ProviderError('error', '還沒有設定這個連線的金鑰。');
   }
   async testConnection(): Promise<ConnectionCheck> {

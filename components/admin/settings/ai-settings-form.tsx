@@ -1,0 +1,629 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useMutation } from '@tanstack/react-query';
+import { CheckCircle2, CircleDashed, Loader2, MinusCircle, Plus, XCircle } from 'lucide-react';
+import { useUnsavedWarning } from '@/components/admin/use-unsaved-warning';
+import { Alert } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Card, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Field } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
+import { useToast } from '@/components/ui/toast';
+import { api } from '@/lib/api';
+import { cn } from '@/lib/cn';
+import { AiConfig, AI_PURPOSES, AI_PURPOSE_LABELS, type AiPurpose } from '@/shared/schemas/ai';
+import type { AiTestResult, TestItem } from '@/server/services/ai-settings';
+
+type ConnDraft = {
+  id: string;
+  label: string;
+  kind: 'anthropic' | 'openai_compatible';
+  baseUrl: string;
+  isLocal: boolean;
+  structuredOutput: 'json_schema' | 'json_mode' | 'prompt_only';
+  maxConcurrency: string;
+  requiresApiKey: boolean;
+};
+type StepDraft = { connectionId: string; model: string; timeoutSeconds: string };
+type PriceDraft = { input: string; output: string };
+type Draft = {
+  connections: ConnDraft[];
+  routes: Record<AiPurpose, StepDraft[]>;
+  prices: Record<string, PriceDraft>;
+  keys: Record<string, string>;
+  banned: boolean;
+};
+
+const priceKey = (connectionId: string, model: string) => `${connectionId}\u0000${model}`;
+const num = (s: string) => (s.trim() === '' ? Number.NaN : Number(s));
+
+function toDraft(config: AiConfig, banned: boolean): Draft {
+  return {
+    connections: config.connections.map((c) =>
+      c.kind === 'anthropic'
+        ? {
+            id: c.id,
+            label: c.label,
+            kind: c.kind,
+            baseUrl: '',
+            isLocal: false,
+            structuredOutput: 'json_schema',
+            maxConcurrency: '4',
+            requiresApiKey: true,
+          }
+        : { ...c, maxConcurrency: String(c.maxConcurrency) },
+    ),
+    routes: Object.fromEntries(
+      AI_PURPOSES.map((p) => [
+        p,
+        config.routes[p].steps.map((s) => ({
+          connectionId: String(s.connectionId),
+          model: s.model,
+          timeoutSeconds: String(s.timeoutSeconds),
+        })),
+      ]),
+    ) as Draft['routes'],
+    prices: Object.fromEntries(
+      config.prices.map((p) => [
+        priceKey(p.connectionId, p.model),
+        { input: String(p.inputPerMillion), output: String(p.outputPerMillion) },
+      ]),
+    ),
+    keys: {},
+    banned,
+  };
+}
+
+/** 路由用到的（連線，模型）組合，單價表依它列出，不會有沒人用的單價。 */
+function usedModels(d: Draft) {
+  const seen = new Map<string, { connectionId: string; model: string }>();
+  for (const p of AI_PURPOSES) {
+    for (const s of d.routes[p]) {
+      if (s.model.trim()) seen.set(priceKey(s.connectionId, s.model), s);
+    }
+  }
+  return [...seen.entries()];
+}
+
+function toConfigInput(d: Draft) {
+  return {
+    connections: d.connections.map((c) =>
+      c.kind === 'anthropic'
+        ? { id: c.id, label: c.label, kind: c.kind }
+        : { ...c, maxConcurrency: num(c.maxConcurrency) },
+    ),
+    routes: Object.fromEntries(
+      AI_PURPOSES.map((p) => [
+        p,
+        {
+          steps: d.routes[p].map((s) => ({
+            connectionId: s.connectionId,
+            model: s.model.trim(),
+            timeoutSeconds: num(s.timeoutSeconds),
+          })),
+        },
+      ]),
+    ),
+    prices: usedModels(d).map(([key, m]) => {
+      const price = d.prices[key];
+      const local = d.connections.find((c) => c.id === m.connectionId);
+      const blank = local && local.kind === 'openai_compatible' && local.isLocal ? 0 : Number.NaN;
+      return {
+        connectionId: m.connectionId,
+        model: m.model.trim(),
+        inputPerMillion: price?.input.trim() ? num(price.input) : blank,
+        outputPerMillion: price?.output.trim() ? num(price.output) : blank,
+      };
+    }),
+  };
+}
+
+const replacedKeys = (keys: Record<string, string>) =>
+  Object.fromEntries(Object.entries(keys).filter(([, v]) => v.trim() !== ''));
+
+export function AiSettingsForm({
+  config,
+  maskedKeys,
+  bannedCheckWithModel,
+}: {
+  config: AiConfig;
+  maskedKeys: Record<string, string>;
+  bannedCheckWithModel: boolean;
+}) {
+  const router = useRouter();
+  const toast = useToast();
+  const [draft, setDraft] = useState(() => toDraft(config, bannedCheckWithModel));
+  const [replacing, setReplacing] = useState<Record<string, boolean>>({});
+  const [tested, setTested] = useState<{ signature: string; result: AiTestResult } | null>(null);
+  const [showIssues, setShowIssues] = useState(false);
+
+  const parsed = useMemo(() => AiConfig.safeParse(toConfigInput(draft)), [draft]);
+  const signature = JSON.stringify([
+    parsed.success ? parsed.data : toConfigInput(draft),
+    replacedKeys(draft.keys),
+  ]);
+  const initialSignature = useMemo(() => JSON.stringify([config, {}]), [config]);
+  const connectionOrKeysChanged = signature !== initialSignature;
+  const dirty = connectionOrKeysChanged || draft.banned !== bannedCheckWithModel;
+  const warning = useUnsavedWarning(dirty);
+  const testPassed = tested?.signature === signature && tested.result.passed;
+  const canSave = dirty && parsed.success && (!connectionOrKeysChanged || testPassed);
+
+  const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
+  const setConn = (i: number, patch: Partial<ConnDraft>) =>
+    set({ connections: draft.connections.map((c, j) => (j === i ? { ...c, ...patch } : c)) });
+  const setStep = (p: AiPurpose, i: number, patch: Partial<StepDraft>) =>
+    set({
+      routes: {
+        ...draft.routes,
+        [p]: draft.routes[p].map((s, j) => (j === i ? { ...s, ...patch } : s)),
+      },
+    });
+
+  const test = useMutation({
+    mutationFn: () =>
+      api<AiTestResult>('/api/admin/settings/test-ai', {
+        body: { config: toConfigInput(draft), apiKeys: replacedKeys(draft.keys) },
+      }),
+    onSuccess: (result) => setTested({ signature, result }),
+  });
+  const save = useMutation({
+    mutationFn: () =>
+      api('/api/admin/settings/ai', {
+        method: 'PUT',
+        body: {
+          config: toConfigInput(draft),
+          apiKeys: replacedKeys(draft.keys),
+          bannedCheckWithModel: draft.banned,
+          testToken: testPassed ? tested?.result.testToken : undefined,
+        },
+      }),
+    onSuccess: () => {
+      toast.success('已儲存 AI 設定。');
+      router.refresh();
+    },
+  });
+
+  const runTest = () => {
+    setShowIssues(true);
+    if (!parsed.success) return;
+    save.reset();
+    test.mutate();
+  };
+
+  const used = [...new Set(AI_PURPOSES.flatMap((p) => draft.routes[p].map((s) => s.connectionId)))];
+  const plannedItems: TestItem[] = [
+    ...used.map((id) => ({
+      id: `connection:${id}`,
+      label: `連線：${draft.connections.find((c) => c.id === id)?.label ?? id}`,
+      status: 'skipped' as const,
+      message: '',
+    })),
+    { id: 'trial', label: '試出題', status: 'skipped', message: '' },
+  ];
+  const shownItems = test.isPending
+    ? plannedItems
+    : tested && tested.signature === signature
+      ? tested.result.items
+      : plannedItems;
+  const itemState = (i: TestItem) =>
+    test.isPending ? 'running' : tested?.signature === signature ? i.status : 'idle';
+
+  return (
+    <div className="flex max-w-[960px] flex-col gap-6">
+      {warning}
+      <Card className="flex flex-col gap-4">
+        <div>
+          <CardTitle>AI 連線與金鑰</CardTitle>
+          <p className="mt-1 text-ink-soft">
+            要用哪些 AI 服務。金鑰儲存後只顯示末四碼；金鑰留空代表沿用原本的金鑰。
+          </p>
+        </div>
+        {draft.connections.map((c, i) => (
+          <div key={c.id} className="flex flex-col gap-3 rounded-control border border-line p-4">
+            <div className="flex flex-wrap items-end gap-3">
+              <Field label="名稱" className="min-w-48 flex-1">
+                <Input value={c.label} onChange={(e) => setConn(i, { label: e.target.value })} />
+              </Field>
+              <p className="min-h-11 content-center text-ink-soft">
+                {c.kind === 'anthropic' ? 'Anthropic（雲端）' : '相容 OpenAI 的服務'}
+              </p>
+              {c.kind === 'openai_compatible' && (
+                <Button
+                  type="button"
+                  variant="text"
+                  onClick={() => {
+                    const rest = draft.connections.filter((_, j) => j !== i);
+                    set({ connections: rest });
+                  }}
+                >
+                  移除連線
+                </Button>
+              )}
+            </div>
+            {c.kind === 'openai_compatible' && (
+              <>
+                <Alert variant="warning">
+                  第一版尚未支援這種連線，可以先填寫，但測試不會通過，所以還不能儲存。
+                </Alert>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="伺服器網址" help="例如 http://ollama:11434/v1">
+                    <Input
+                      value={c.baseUrl}
+                      onChange={(e) => setConn(i, { baseUrl: e.target.value })}
+                    />
+                  </Field>
+                  <Field label="同時呼叫上限">
+                    <Input
+                      type="number"
+                      value={c.maxConcurrency}
+                      onChange={(e) => setConn(i, { maxConcurrency: e.target.value })}
+                    />
+                  </Field>
+                  <Field label="輸出格式">
+                    <Select
+                      value={c.structuredOutput}
+                      onChange={(e) =>
+                        setConn(i, {
+                          structuredOutput: e.target.value as ConnDraft['structuredOutput'],
+                        })
+                      }
+                    >
+                      <option value="json_schema">json_schema</option>
+                      <option value="json_mode">json_mode</option>
+                      <option value="prompt_only">prompt_only</option>
+                    </Select>
+                  </Field>
+                  <div>
+                    <Checkbox
+                      label="這是校內伺服器（資料不出校外）"
+                      checked={c.isLocal}
+                      onChange={(e) => setConn(i, { isLocal: e.target.checked })}
+                    />
+                    <Checkbox
+                      label="需要金鑰"
+                      checked={c.requiresApiKey}
+                      onChange={(e) => setConn(i, { requiresApiKey: e.target.checked })}
+                    />
+                  </div>
+                </div>
+              </>
+            )}
+            {(c.kind === 'anthropic' || c.requiresApiKey) && (
+              <KeyField
+                label={`${c.label} 金鑰`}
+                masked={maskedKeys[c.id] ?? ''}
+                replacing={Boolean(replacing[c.id])}
+                value={draft.keys[c.id] ?? ''}
+                onReplace={(on) => {
+                  setReplacing({ ...replacing, [c.id]: on });
+                  set({ keys: { ...draft.keys, [c.id]: '' } });
+                }}
+                onChange={(v) => set({ keys: { ...draft.keys, [c.id]: v } })}
+              />
+            )}
+          </div>
+        ))}
+        <div>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() =>
+              set({
+                connections: [
+                  ...draft.connections,
+                  {
+                    id: `local-${draft.connections.length + 1}`,
+                    label: '校內伺服器',
+                    kind: 'openai_compatible',
+                    baseUrl: 'http://',
+                    isLocal: true,
+                    structuredOutput: 'json_mode',
+                    maxConcurrency: '2',
+                    requiresApiKey: false,
+                  },
+                ],
+              })
+            }
+          >
+            <Plus className="size-4" aria-hidden />
+            新增連線
+          </Button>
+        </div>
+      </Card>
+
+      <Card className="flex flex-col gap-4">
+        <div>
+          <CardTitle>各用途使用的模型</CardTitle>
+          <p className="mt-1 text-ink-soft">
+            每個用途依序嘗試最多 3 個步驟，前一步逾時或失敗才換下一步。逾時秒數是這一步最多等多久。
+          </p>
+        </div>
+        {AI_PURPOSES.map((p) => (
+          <fieldset key={p} className="flex flex-col gap-2">
+            <legend className="mb-1 font-medium">{AI_PURPOSE_LABELS[p]}</legend>
+            {draft.routes[p].map((s, i) => (
+              <div key={i} className="flex flex-wrap items-center gap-2">
+                <span className="tabular w-12 text-ink-soft">步驟 {i + 1}</span>
+                <Select
+                  aria-label={`${AI_PURPOSE_LABELS[p]}步驟 ${i + 1} 的連線`}
+                  className="w-44"
+                  value={s.connectionId}
+                  onChange={(e) => setStep(p, i, { connectionId: e.target.value })}
+                >
+                  {draft.connections.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </Select>
+                <Input
+                  aria-label={`${AI_PURPOSE_LABELS[p]}步驟 ${i + 1} 的模型`}
+                  className="w-56 min-w-0 flex-1"
+                  placeholder="模型名稱"
+                  value={s.model}
+                  onChange={(e) => setStep(p, i, { model: e.target.value })}
+                />
+                <Input
+                  aria-label={`${AI_PURPOSE_LABELS[p]}步驟 ${i + 1} 的逾時秒數`}
+                  type="number"
+                  className="w-24"
+                  value={s.timeoutSeconds}
+                  onChange={(e) => setStep(p, i, { timeoutSeconds: e.target.value })}
+                />
+                <span className="text-ink-soft">秒</span>
+                {draft.routes[p].length > 1 && (
+                  <Button
+                    type="button"
+                    variant="text"
+                    onClick={() =>
+                      set({
+                        routes: { ...draft.routes, [p]: draft.routes[p].filter((_, j) => j !== i) },
+                      })
+                    }
+                  >
+                    移除
+                  </Button>
+                )}
+              </div>
+            ))}
+            {draft.routes[p].length < 3 && (
+              <div>
+                <Button
+                  type="button"
+                  variant="text"
+                  onClick={() =>
+                    set({
+                      routes: {
+                        ...draft.routes,
+                        [p]: [
+                          ...draft.routes[p],
+                          {
+                            connectionId: draft.connections[0]?.id ?? '',
+                            model: '',
+                            timeoutSeconds: '60',
+                          },
+                        ],
+                      },
+                    })
+                  }
+                >
+                  <Plus className="size-4" aria-hidden />
+                  新增備援步驟
+                </Button>
+              </div>
+            )}
+          </fieldset>
+        ))}
+      </Card>
+
+      <Card className="flex flex-col gap-4">
+        <div>
+          <CardTitle>模型單價</CardTitle>
+          <p className="mt-1 text-ink-soft">
+            每一百萬個用量的美元價格，費用與月預算都依這裡計算。服務商調價時在這裡修改。校內模型填
+            0。
+          </p>
+        </div>
+        <table className="w-full text-admin">
+          <thead>
+            <tr className="text-left text-ink-soft">
+              <th className="py-1 font-medium">連線</th>
+              <th className="py-1 font-medium">模型</th>
+              <th className="py-1 font-medium">輸入單價</th>
+              <th className="py-1 font-medium">輸出單價</th>
+            </tr>
+          </thead>
+          <tbody>
+            {usedModels(draft).map(([key, m]) => (
+              <tr key={key}>
+                <td className="py-1 pr-2">
+                  {draft.connections.find((c) => c.id === m.connectionId)?.label}
+                </td>
+                <td className="py-1 pr-2">{m.model}</td>
+                {(['input', 'output'] as const).map((field) => (
+                  <td key={field} className="py-1 pr-2">
+                    <Input
+                      aria-label={`${m.model} 的${field === 'input' ? '輸入' : '輸出'}單價`}
+                      type="number"
+                      step="any"
+                      className="w-28"
+                      value={draft.prices[key]?.[field] ?? ''}
+                      onChange={(e) =>
+                        set({
+                          prices: {
+                            ...draft.prices,
+                            [key]: {
+                              input: draft.prices[key]?.input ?? '',
+                              output: draft.prices[key]?.output ?? '',
+                              [field]: e.target.value,
+                            },
+                          },
+                        })
+                      }
+                    />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <Checkbox
+          label={
+            <>
+              <span className="font-medium">用 AI 再檢查禁問題目</span>
+              <span className="block text-caption text-ink-soft">
+                關鍵字比對通過的題目再交給 AI 看一次，較嚴謹但多一筆費用。建議關閉。
+              </span>
+            </>
+          }
+          checked={draft.banned}
+          onChange={(e) => set({ banned: e.target.checked })}
+        />
+      </Card>
+
+      <Card className="flex flex-col gap-4">
+        <div>
+          <CardTitle>測試與儲存</CardTitle>
+          <p className="mt-1 text-ink-soft">
+            測試用表單上還沒儲存的內容，不會影響現在使用中的設定。連線或金鑰有修改時，全部通過才能儲存。
+          </p>
+        </div>
+        <ul className="flex flex-col gap-2" aria-label="測試結果">
+          {shownItems.map((item) => (
+            <TestRow key={item.id} item={item} state={itemState(item)} />
+          ))}
+          <TestRow
+            item={{
+              id: 'scoring',
+              label: '試評分',
+              status: 'skipped',
+              message: '評分功能完成後才會加入。',
+            }}
+            state="later"
+          />
+          <TestRow
+            item={{
+              id: 'injection',
+              label: '注入測試集',
+              status: 'skipped',
+              message: '安全防護完成後才會加入。',
+            }}
+            state="later"
+          />
+        </ul>
+        {showIssues && !parsed.success && (
+          <Alert variant="error">
+            <p>設定還有地方需要修正：</p>
+            <ul className="mt-1 list-disc pl-5">
+              {[...new Set(parsed.error.issues.map((i) => i.message))].map((m) => (
+                <li key={m}>{m}</li>
+              ))}
+            </ul>
+          </Alert>
+        )}
+        {(test.error ?? save.error) && (
+          <Alert variant="error">{(test.error ?? save.error)!.message}</Alert>
+        )}
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="button" variant="secondary" loading={test.isPending} onClick={runTest}>
+            測試
+          </Button>
+          <Button
+            type="button"
+            loading={save.isPending}
+            disabled={!canSave}
+            onClick={() => save.mutate()}
+          >
+            儲存設定
+          </Button>
+          {connectionOrKeysChanged && !testPassed && !test.isPending && (
+            <span className="text-caption text-warning">先通過測試才能儲存</span>
+          )}
+          {dirty && !connectionOrKeysChanged && (
+            <span className="text-caption text-warning">有尚未儲存的修改</span>
+          )}
+        </div>
+      </Card>
+    </div>
+  );
+}
+
+function TestRow({
+  item,
+  state,
+}: {
+  item: TestItem;
+  state: 'running' | 'passed' | 'failed' | 'skipped' | 'idle' | 'later';
+}) {
+  const view = {
+    running: { Icon: Loader2, tone: 'text-primary', text: '進行中', spin: true },
+    passed: { Icon: CheckCircle2, tone: 'text-success', text: '通過', spin: false },
+    failed: { Icon: XCircle, tone: 'text-danger', text: '失敗', spin: false },
+    skipped: { Icon: MinusCircle, tone: 'text-ink-soft', text: '略過', spin: false },
+    idle: { Icon: CircleDashed, tone: 'text-ink-soft', text: '尚未測試', spin: false },
+    later: { Icon: CircleDashed, tone: 'text-ink-soft', text: '之後加入', spin: false },
+  }[state];
+  return (
+    <li className="flex flex-wrap items-start gap-x-3 gap-y-0.5 rounded-control bg-canvas px-3 py-2">
+      <view.Icon
+        className={cn('mt-0.5 size-4 shrink-0', view.tone, view.spin && 'animate-spin')}
+        aria-hidden
+      />
+      <span className="font-medium">{item.label}</span>
+      <span className={cn('text-caption', view.tone)}>{view.text}</span>
+      {item.message && state !== 'running' && (
+        <p className="w-full pl-7 text-caption text-ink-soft">{item.message}</p>
+      )}
+    </li>
+  );
+}
+
+function KeyField({
+  label,
+  masked,
+  replacing,
+  value,
+  onReplace,
+  onChange,
+}: {
+  label: string;
+  masked: string;
+  replacing: boolean;
+  value: string;
+  onReplace: (on: boolean) => void;
+  onChange: (v: string) => void;
+}) {
+  if (replacing) {
+    return (
+      <div className="flex flex-wrap items-end gap-3">
+        <Field label={label} className="min-w-60 flex-1">
+          <Input
+            type="password"
+            autoComplete="new-password"
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+          />
+        </Field>
+        <Button type="button" variant="text" onClick={() => onReplace(false)}>
+          取消更換
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-1.5">
+      <p className="font-medium">{label}</p>
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-ink-soft">{masked ? `已設定（${masked}）` : '尚未設定'}</span>
+        <Button type="button" variant="secondary" onClick={() => onReplace(true)}>
+          {masked ? '更換' : '設定'}
+        </Button>
+      </div>
+    </div>
+  );
+}

@@ -89,7 +89,7 @@ describe('AI 設定：測試通過才能儲存', () => {
       testToken: keep.testToken,
     });
     expect(res.status).toBe(400);
-    expect((await getSetting('ai_api_keys')).anthropic).toBe('key-one');
+    expect(await getSetting('ai_api_keys')).toEqual({ anthropic: 'key-one' });
   });
 
   it('憑證綁定測試時的內容：測試後改了設定或換了金鑰就不能用', async () => {
