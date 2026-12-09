@@ -85,6 +85,7 @@ erDiagram
 | name | text | 系所名稱 |
 | is\_active | boolean | 停用後不出現在註冊選單 |
 | allow\_position\_edit | boolean，預設 false | 是否開放該系管理員維護職位與備用題庫（JOB-07） |
+| student\_id\_code | text，可空，唯一 | 學號裡代表這個系所的代碼，例如 05；由 sAdmin 填寫，註冊時用來判斷系所（ACC-03） |
 
 ### cohorts
 
@@ -92,6 +93,7 @@ erDiagram
 | --- | --- | --- |
 | label | text | 畢業屆別，例如 115 級 |
 | is\_active | boolean | 停用後不出現在註冊選單（ADM-07） |
+| student\_id\_code | text，可空，唯一 | 學號裡代表這個屆別入學年度的代碼，例如 113；對應哪一屆由 sAdmin 決定，註冊時用來判斷畢業屆別（ACC-03） |
 
 ## 4. 職位庫（7 張）
 
@@ -266,7 +268,7 @@ erDiagram
 
 | 分頁 | 設定鍵 |
 | --- | --- |
-| 一般 | allowed\_email\_domains、token\_ttl\_minutes、interview\_limit\_per\_student（全期累計）、interview\_resume\_hours（續答期限，INT-12）、answer\_time\_limit\_seconds、voice\_max\_seconds（單次錄音上限，INT-13）、answer\_max\_chars、score\_anomaly\_min\_chars、score\_anomaly\_gap、score\_anomaly\_min\_samples |
+| 一般 | allowed\_email\_domains、student\_id\_pattern（學號格式；具名群組 year、dept 標出入學年度與系所代碼的位置，ACC-03）、token\_ttl\_minutes、interview\_limit\_per\_student（全期累計）、interview\_resume\_hours（續答期限，INT-12）、answer\_time\_limit\_seconds、voice\_max\_seconds（單次錄音上限，INT-13）、answer\_max\_chars、score\_anomaly\_min\_chars、score\_anomaly\_gap、score\_anomaly\_min\_samples |
 | AI 服務 | ai\_config（連線、各用途路由與逾時、單價：文字模型為每百萬 token 輸入／輸出單價，語音轉寫模型為每分鐘單價，見 TRD §6）、ai\_api\_keys（機密，依連線 id 存放）、banned\_check\_with\_model |
 | 信件 | smtp\_host、smtp\_port、smtp\_user、smtp\_password（機密）、mail\_from、mail\_templates |
 | 費用 | monthly\_budget、interview\_estimated\_cost（每場面試預留的預估費用，美元，預設 0.05）、budget\_alert\_ratio |
