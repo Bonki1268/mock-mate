@@ -16,7 +16,14 @@ import { Table, Td, Th } from '@/components/ui/table';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api';
 
-export type OptionItem = { id: string; name: string; isActive: boolean; count: number };
+export type OptionItem = {
+  id: string;
+  name: string;
+  isActive: boolean;
+  count: number;
+  /** 學號代碼；只有設了 codeField 的清單才會用到。 */
+  code?: string | null;
+};
 
 type Props = {
   /** 例如 /api/admin/departments；新增用 POST 這個路徑，修改用 PATCH 路徑加 id。 */
@@ -30,6 +37,8 @@ type Props = {
   renameHelp: string;
   disableHelp: string;
   emptyMessage: string;
+  /** 有的話，每列多一個學號代碼欄與「設定代碼」；留空代表清除。 */
+  codeField?: { label: string; help: string };
 };
 
 /** 系所、畢業屆別與職位類別共用的維護清單：新增、重新命名、停用與啟用（只停用、不刪除）。 */
@@ -43,6 +52,7 @@ export function OptionList({
   renameHelp,
   disableHelp,
   emptyMessage,
+  codeField,
 }: Props) {
   const router = useRouter();
   const toast = useToast();
@@ -50,6 +60,8 @@ export function OptionList({
   const [renaming, setRenaming] = useState<OptionItem | null>(null);
   const [renameValue, setRenameValue] = useState('');
   const [disabling, setDisabling] = useState<OptionItem | null>(null);
+  const [coding, setCoding] = useState<OptionItem | null>(null);
+  const [codeValue, setCodeValue] = useState('');
 
   const done = (message: string) => {
     toast.success(message);
@@ -68,6 +80,7 @@ export function OptionList({
     onSuccess: (_d, v) => {
       setRenaming(null);
       setDisabling(null);
+      setCoding(null);
       done(v.patch.isActive === false ? `已停用${noun}。` : '已儲存。');
     },
     onError: (e) => toast.error(e.message),
@@ -99,6 +112,7 @@ export function OptionList({
           <thead>
             <tr>
               <Th>{noun}</Th>
+              {codeField && <Th>{codeField.label}</Th>}
               <Th>狀態</Th>
               <Th>{countLabel}</Th>
               <Th className="text-right">操作</Th>
@@ -108,6 +122,7 @@ export function OptionList({
             {items.map((item) => (
               <tr key={item.id}>
                 <Td className="font-medium">{item.name}</Td>
+                {codeField && <Td className="tabular">{item.code ?? '未設定'}</Td>}
                 <Td>
                   <StatusBadge status={item.isActive ? 'enabled' : 'disabled'} />
                 </Td>
@@ -123,6 +138,18 @@ export function OptionList({
                     >
                       重新命名
                     </Button>
+                    {codeField && (
+                      <Button
+                        variant="text"
+                        onClick={() => {
+                          update.reset();
+                          setCoding(item);
+                          setCodeValue(item.code ?? '');
+                        }}
+                      >
+                        設定代碼
+                      </Button>
+                    )}
                     {item.isActive ? (
                       <Button variant="danger" onClick={() => setDisabling(item)}>
                         停用
@@ -168,6 +195,34 @@ export function OptionList({
           </Alert>
         )}
       </ConfirmDialog>
+
+      {codeField && (
+        <ConfirmDialog
+          open={coding !== null}
+          title={`設定「${coding?.name}」的${codeField.label}`}
+          description={codeField.help}
+          confirmLabel="儲存代碼"
+          loading={update.isPending}
+          onCancel={() => setCoding(null)}
+          onConfirm={() =>
+            coding && update.mutate({ id: coding.id, patch: { studentIdCode: codeValue } })
+          }
+        >
+          <Field label={codeField.label} className="mt-4">
+            <Input
+              value={codeValue}
+              onChange={(e) => setCodeValue(e.target.value)}
+              inputMode="numeric"
+              maxLength={6}
+            />
+          </Field>
+          {coding && update.error && (
+            <Alert variant="error" className="mt-3">
+              {update.error.message}
+            </Alert>
+          )}
+        </ConfirmDialog>
+      )}
 
       <ConfirmDialog
         open={disabling !== null}

@@ -24,7 +24,12 @@ export default async function OptionsPage() {
           name: d.name,
           isActive: d.isActive,
           count: d._count.users,
+          code: d.studentIdCode,
         }))}
+        codeField={{
+          label: '學號系所代碼',
+          help: '學號裡代表這個系所的數字，例如學號 b11305012 的 05。學生用有這個代碼的學號註冊時，系所會自動判斷。留空代表清除。需要先在「設定」的學號格式用 dept 群組標出位置。',
+        }}
         emptyMessage="還沒有系所。先新增第一個，學生才能註冊。"
         renameHelp="改名後，所有已經屬於「{name}」的帳號都會顯示新的名稱。"
         disableHelp="停用後，新學生在註冊頁看不到這個系所。已經註冊的學生與歷史紀錄都會保留，之後隨時可以重新啟用。"
@@ -40,7 +45,12 @@ export default async function OptionsPage() {
           name: c.label,
           isActive: c.isActive,
           count: c._count.users,
+          code: c.studentIdCode,
         }))}
+        codeField={{
+          label: '學號入學年度代碼',
+          help: '學號裡代表入學年度的數字，例如學號 b11305012 的 113。入學年度對應哪一屆由你決定，學生用有這個代碼的學號註冊時，畢業屆別會自動判斷。留空代表清除。需要先在「設定」的學號格式用 year 群組標出位置。',
+        }}
         emptyMessage="還沒有畢業屆別。先新增第一個，學生才能註冊。"
         renameHelp="改名後，所有已經屬於「{name}」的帳號都會顯示新的名稱。"
         disableHelp="換屆時請停用舊屆別：新學生在註冊頁看不到它，已經註冊的學生與歷史紀錄都會保留，舊資料依資料保存期限自動處理。"

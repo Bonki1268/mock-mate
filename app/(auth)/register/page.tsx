@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: '註冊' };
 export const dynamic = 'force-dynamic';
 
 export default async function RegisterPage() {
-  const [{ departments, cohorts }, domains, backupDays] = await Promise.all([
+  const [{ departments, cohorts, studentIdPattern }, domains, backupDays] = await Promise.all([
     listPublicOptions(),
     getSetting('allowed_email_domains'),
     getSetting('backup_keep_count'),
@@ -22,6 +22,7 @@ export default async function RegisterPage() {
         <RegisterForm
           departments={departments}
           cohorts={cohorts}
+          studentIdPattern={studentIdPattern}
           domains={domains}
           backupDays={backupDays}
         />

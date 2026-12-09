@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation } from '@tanstack/react-query';
 import { MailCheck } from 'lucide-react';
@@ -14,16 +14,27 @@ import { Select } from '@/components/ui/select';
 import { ResendVerification } from '@/components/auth/resend-verification';
 import { api } from '@/lib/api';
 import { PASSWORD_RULE, RegisterInput } from '@/shared/schemas/auth';
+import { parseStudentId } from '@/shared/student-id';
 
 type Props = {
-  departments: { id: string; name: string }[];
-  cohorts: { id: string; label: string }[];
+  departments: { id: string; name: string; studentIdCode: string | null }[];
+  cohorts: { id: string; label: string; studentIdCode: string | null }[];
+  /** 後台的學號格式；有 year、dept 群組時，輸入信箱就能判斷系所與屆別。 */
+  studentIdPattern: string;
   /** 後台設定的備份保留份數；每日一份，也就是刪除後資料最長還會留在備份的天數。 */
   backupDays: number;
   domains: string[];
 };
 
-export function RegisterForm({ departments, cohorts, backupDays, domains }: Props) {
+const INFERRED_HELP = '依學號判斷，有誤請在註冊後洽系所管理員';
+
+export function RegisterForm({
+  departments,
+  cohorts,
+  studentIdPattern,
+  backupDays,
+  domains,
+}: Props) {
   const form = useForm<RegisterInput>({
     resolver: zodResolver(RegisterInput),
     defaultValues: { departmentId: '', cohortId: '' },
@@ -32,6 +43,24 @@ export function RegisterForm({ departments, cohorts, backupDays, domains }: Prop
     mutationFn: (values: RegisterInput) => api('/api/auth/register', { body: values }),
   });
   const { errors } = form.formState;
+
+  const localPart =
+    (useWatch({ control: form.control, name: 'email' }) ?? '').split('@')[0]?.trim() ?? '';
+  const parts = parseStudentId(localPart, studentIdPattern);
+  const inferredDepartment = parts?.dept
+    ? departments.find((d) => d.studentIdCode === parts.dept)
+    : undefined;
+  const inferredCohort = parts?.year
+    ? cohorts.find((c) => c.studentIdCode === parts.year)
+    : undefined;
+
+  const submit = form.handleSubmit((values) => {
+    const departmentId = inferredDepartment?.id ?? values.departmentId;
+    const cohortId = inferredCohort?.id ?? values.cohortId;
+    if (!departmentId) form.setError('departmentId', { message: '請選擇一個選項。' });
+    if (!cohortId) form.setError('cohortId', { message: '請選擇一個選項。' });
+    if (departmentId && cohortId) register.mutate({ ...values, departmentId, cohortId });
+  });
 
   if (register.isSuccess) {
     const email = form.getValues('email');
@@ -59,11 +88,7 @@ export function RegisterForm({ departments, cohorts, backupDays, domains }: Prop
   }
 
   return (
-    <form
-      onSubmit={form.handleSubmit((v) => register.mutate(v))}
-      noValidate
-      className="flex flex-col gap-4"
-    >
+    <form onSubmit={submit} noValidate className="flex flex-col gap-4">
       {register.error && <Alert variant="error">{register.error.message}</Alert>}
       <Field
         label="學校信箱"
@@ -79,26 +104,38 @@ export function RegisterForm({ departments, cohorts, backupDays, domains }: Prop
       <Field label="密碼" help={PASSWORD_RULE} error={errors.password?.message}>
         <Input type="password" autoComplete="new-password" {...form.register('password')} />
       </Field>
-      <Field label="系所" error={errors.departmentId?.message}>
-        <Select {...form.register('departmentId')}>
-          <option value="">請選擇系所</option>
-          {departments.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.name}
-            </option>
-          ))}
-        </Select>
-      </Field>
-      <Field label="畢業屆別" error={errors.cohortId?.message}>
-        <Select {...form.register('cohortId')}>
-          <option value="">請選擇畢業屆別</option>
-          {cohorts.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.label}
-            </option>
-          ))}
-        </Select>
-      </Field>
+      {inferredDepartment ? (
+        <Field label="系所" help={INFERRED_HELP}>
+          <Input readOnly value={inferredDepartment.name} />
+        </Field>
+      ) : (
+        <Field label="系所" error={errors.departmentId?.message}>
+          <Select {...form.register('departmentId')}>
+            <option value="">請選擇系所</option>
+            {departments.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.name}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
+      {inferredCohort ? (
+        <Field label="畢業屆別" help={INFERRED_HELP}>
+          <Input readOnly value={inferredCohort.label} />
+        </Field>
+      ) : (
+        <Field label="畢業屆別" error={errors.cohortId?.message}>
+          <Select {...form.register('cohortId')}>
+            <option value="">請選擇畢業屆別</option>
+            {cohorts.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
       <div className="rounded-control bg-primary-soft p-4 text-caption text-ink">
         <p className="font-medium">個人資料與 AI 處理說明</p>
         <ul className="mt-1 list-disc space-y-1 pl-5">

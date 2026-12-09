@@ -17,7 +17,11 @@ export const Password = z
 
 const Uuid = z.uuid('請選擇一個選項。');
 // 系所與屆別可以由學號判斷，所以註冊時可以不送；兩者都沒有時由服務層擋下。
-const OptionalUuid = z.preprocess((v) => (v === '' ? undefined : v), Uuid.optional());
+const OptionalUuid = z
+  .string()
+  .transform((v) => v || undefined)
+  .pipe(Uuid.optional())
+  .optional();
 
 /** 密碼不能和信箱相同；信箱不在同一份輸入時由服務層再檢查一次。 */
 export function passwordMatchesEmail(password: string, email: string): boolean {
