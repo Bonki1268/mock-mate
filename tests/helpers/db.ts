@@ -5,7 +5,7 @@ import type { Role } from '@/server/generated/prisma/client';
 
 export async function resetDb() {
   await getDb().$executeRawUnsafe(
-    `TRUNCATE settings, setting_versions, audit_logs, sessions, users, departments, cohorts, position_categories, question_types, positions, position_versions, position_departments, global_rule_versions, fallback_questions RESTART IDENTITY CASCADE`,
+    `TRUNCATE settings, setting_versions, audit_logs, sessions, users, departments, cohorts, position_categories, question_types, positions, position_versions, position_departments, global_rule_versions, fallback_questions, ai_call_logs, scoring_schemes RESTART IDENTITY CASCADE`,
   );
 }
 
