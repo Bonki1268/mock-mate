@@ -9,3 +9,4 @@ test-results
 dist
 .worktrees
 next-env.d.ts
+server/ai/fixtures/sample-zh.ts

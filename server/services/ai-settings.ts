@@ -4,7 +4,9 @@ import { AppError } from '@/server/errors';
 import type { Actor } from '@/server/auth/actor';
 import { loadRouterDeps } from '@/server/ai/deps';
 import { composeQuestionPrompt } from '@/server/ai/prompt';
-import { runRoute } from '@/server/ai/router';
+import { SAMPLE_ZH_SECONDS, SAMPLE_ZH_WAV_BASE64 } from '@/server/ai/fixtures/sample-zh';
+import { ProviderError } from '@/server/ai/provider';
+import { runRoute, runSteps } from '@/server/ai/router';
 import { checkTestToken, issueTestToken, settingsDigest } from '@/server/ai/test-token';
 import { getSetting, updateSettings } from '@/server/settings/service';
 import { DEFAULT_BANNED_TOPICS, DEFAULT_TONE } from '@/shared/ai/default-rules';
@@ -94,6 +96,9 @@ export async function testAiSettings(
 
   const connected = items.every((i) => i.status === 'passed');
   items.push(await trialGeneration(deps, connected));
+  if (config.routes.transcribe.steps.length > 0) {
+    items.push(await trialTranscription(deps, connected));
+  }
 
   const passed = items.every((i) => i.status === 'passed');
   await getDb().$transaction((tx) =>
@@ -146,6 +151,46 @@ async function trialGeneration(
       ? result.attempts.map((a) => `${a.step.model}：${a.message}`).join('；')
       : '已超過月預算。';
   return { ...base, status: 'failed', message: `試出題失敗。${why}` };
+}
+
+/** 把內建的短音檔交給語音轉寫路由；轉出非空的文字就算通過，文字內容不顯示（來自對方服務）。 */
+async function trialTranscription(
+  deps: Awaited<ReturnType<typeof loadRouterDeps>>,
+  connected: boolean,
+): Promise<TestItem> {
+  const base = { id: 'transcribe', label: '試轉寫' };
+  if (!connected) return { ...base, status: 'skipped', message: '連線沒有通過，先不試轉寫。' };
+
+  const audio = Buffer.from(SAMPLE_ZH_WAV_BASE64, 'base64');
+  const startedAt = Date.now();
+  const result = await runSteps(deps, {
+    purpose: 'transcribe',
+    invoke: async (provider, step, timeoutMs) => {
+      if (!provider.transcribe) throw new ProviderError('error', '這個連線不支援語音轉寫。');
+      const { text, audioSeconds } = await provider.transcribe({
+        model: step.model,
+        audio,
+        mimeType: 'audio/wav',
+        durationSeconds: SAMPLE_ZH_SECONDS,
+        timeoutMs,
+      });
+      return { data: text, usage: { audioSeconds } };
+    },
+    accept: async (text) => text.length > 0,
+  });
+  if (result.kind === 'ok') {
+    const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
+    return {
+      ...base,
+      status: 'passed',
+      message: `範例音檔轉出了 ${result.data.length} 個字（${result.step.model}，${seconds} 秒）。`,
+    };
+  }
+  const why =
+    result.kind === 'failed'
+      ? result.attempts.map((a) => `${a.step.model}：${a.message}`).join('；')
+      : '已超過月預算。';
+  return { ...base, status: 'failed', message: `試轉寫失敗。${why}` };
 }
 
 const NEEDS_TEST = '請先按「測試」，全部通過後才能儲存。';
