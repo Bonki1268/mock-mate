@@ -9,8 +9,9 @@ import { generateForInterview } from '@/server/services/interview-generation';
 import { generationTimeoutMs, sweepInterviews } from '@/server/services/interview-sweep';
 import { startInterview } from '@/server/services/interview-start';
 import { getInterview, saveDraft } from '@/server/services/interviews';
-import { updateSettings, type SettingsPatch } from '@/server/settings/service';
+import { getSetting, updateSettings, type SettingsPatch } from '@/server/settings/service';
 import type { UserId } from '@/shared/ids';
+import { DEFAULT_MAIL_TEMPLATES } from '@/shared/schemas/mail';
 import { aiConfig, routerDeps } from './helpers/ai';
 import { configureMail, startMailWorker, stopMailWorker } from './helpers/app';
 import { resetDb, seedUser } from './helpers/db';
@@ -139,6 +140,21 @@ describe('出題工作', () => {
     expect(await own.isOverBudget()).toBe(false);
     expect(await (await loadRouterDeps()).isOverBudget()).toBe(true);
     expect(first.id).not.toBe(second.id);
+  });
+});
+
+describe('信件範本', () => {
+  it('舊的設定裡沒有出題失敗範本時，補上預設範本', async () => {
+    const stored = { ...DEFAULT_MAIL_TEMPLATES } as Partial<typeof DEFAULT_MAIL_TEMPLATES>;
+    delete stored.generation_failed;
+    await getDb().setting.upsert({
+      where: { key: 'mail_templates' },
+      create: { key: 'mail_templates', value: stored },
+      update: { value: stored },
+    });
+    expect((await getSetting('mail_templates')).generation_failed).toEqual(
+      DEFAULT_MAIL_TEMPLATES.generation_failed,
+    );
   });
 });
 
