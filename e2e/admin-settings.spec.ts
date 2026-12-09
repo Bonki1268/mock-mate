@@ -1,5 +1,5 @@
 import { ADMIN } from './global-setup';
-import { expect, test, linkInMail, signIn, uniqueEmail } from './helpers';
+import { expect, test, linkInMail, resetSetting, signIn, uniqueEmail } from './helpers';
 
 const MAILPIT = 'http://127.0.0.1:8025/api/v1';
 
@@ -36,6 +36,9 @@ test('一般設定：不合格的值會說明原因，可以恢復建議值並�
   await page.getByRole('button', { name: '儲存設定' }).click();
   await expect(page.getByText('已儲存設定。')).toBeVisible();
 });
+
+// 這個測試會改驗證信的標題；後面的測試靠標題找信，所以一定要還原。
+test.afterAll(() => resetSetting('mail_templates'));
 
 test('信件設定：寄測試信成功；設定錯誤時顯示原因；改範本後新的信用新範本', async ({
   page,
@@ -91,9 +94,4 @@ test('信件設定：寄測試信成功；設定錯誤時顯示原因；改範�
   await student.getByRole('button', { name: '註冊' }).click();
   await expect(student.getByText('請到信箱收驗證信')).toBeVisible();
   await linkInMail(email, subject);
-
-  // 還原範本，避免影響後面靠信件標題找信的測試
-  await verify.getByRole('button', { name: '恢復建議的內容' }).click();
-  await page.getByRole('button', { name: '儲存範本' }).click();
-  await expect(page.getByText('已儲存信件範本。')).toBeVisible();
 });

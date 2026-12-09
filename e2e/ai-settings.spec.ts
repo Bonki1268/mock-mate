@@ -1,5 +1,5 @@
 import { ADMIN } from './global-setup';
-import { expect, resetAiConfig, test, signIn } from './helpers';
+import { expect, resetSetting, test, signIn } from './helpers';
 
 const PURPOSES = ['question', 'scoring', 'classify', 'preview', 'injection_test'];
 const step = { connectionId: 'anthropic', model: 'claude-opus-5-5', timeoutSeconds: 60 };
@@ -74,12 +74,12 @@ test('AI 設定：沒有測試憑證的儲存請求被後端拒絕', async ({ pa
   await expect(page.getByLabel('出題步驟 1 的模型')).toHaveValue('claude-sonnet-5-5');
 });
 
-test.afterAll(() => resetAiConfig());
+test.afterAll(() => resetSetting('ai_config'));
 
 test('AI 設定：新增 openai_compatible 連線、設定語音轉寫與每分鐘單價，試轉寫通過後儲存；改網址後不沿用原金鑰', async ({
   page,
 }) => {
-  await resetAiConfig();
+  await resetSetting('ai_config');
   await signIn(page, ADMIN.email, ADMIN.password);
   await page.goto('/admin/settings?tab=ai');
 
