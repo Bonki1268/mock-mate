@@ -135,7 +135,7 @@ interface LLMProvider {
 
 ### 出題流程（INT-01、INT-10、SEC-08）
 
-1. 在同一個資料庫交易中檢查並佔用學生次數與全站月預算（INT-11）：鎖定該學生的列，建立狀態為 generating 的面試；該學生已有 generating 的面試時直接回傳那一場，不另開新場。預算以「本月已用費用 + 進行中面試的預估費用」計算。
+1. 在同一個資料庫交易中檢查並佔用學生次數與全站月預算（INT-11）：鎖定該學生的列，建立狀態為 generating 的面試；該學生已有 generating 或 in_progress 的面試時直接回傳那一場，不另開新場（INT-12）。次數為該學生 `counts_toward_limit` 為 true 的面試總數，全期累計，不設週期。出題交給背景工作執行，頁面輪詢面試狀態；generating 超過出題逾時總和仍未結束的面試，視同出題失敗處理。預算以「本月已用費用 + 進行中面試的預估費用」計算。
 2. 以職位版本與全域規則組成提示詞：規則放 system，職位資料放 user。
 3. 呼叫模型，要求固定的 JSON 格式。
 4. 驗證 schema、題數、題型比例與禁問清單（關鍵字與同義詞比對；設定開啟時再呼叫一次分類模型）。
@@ -148,6 +148,17 @@ interface LLMProvider {
 - 每題第一次顯示時，後端寫入 `shown_at`；截止時間 = `shown_at` + 回答時間上限。
 - 前端每 10 秒自動暫存草稿；截止後送達的請求不覆寫內容，以最後一次截止前的暫存為準。
 - `POST /interviews/:id/answers` 帶題號，只接受目前題號，其他題號回傳錯誤。
+
+### 續答與中途放棄（INT-12）
+
+面試的狀態推進集中在一個函式：鎖定面試列後，依現在時間把已過截止的目前題目以截止前最後暫存自動送出，再判斷是否超過續答期限（`started_at` + 設定 `interview_resume_hours`），超過就標為 abandoned。學生讀取或寫入面試的每個 API 都先呼叫它；背景工作定期掃描逾期的 in_progress 面試，讓統計不必等學生回來。這個函式重複執行結果相同。下一題在學生畫面顯示時才寫入 `shown_at`。學生按「放棄這場」也標為 abandoned。abandoned 的面試計入次數、不評分、`finished_at` 為空。
+
+### 語音轉寫（INT-13）
+
+- 新增用途 `transcribe`。它的路由可以沒有步驟，沒有步驟代表關閉語音作答。只能使用 openai_compatible 連線（OpenAI 雲端或校內的 Whisper 伺服器），呼叫 `POST {baseUrl}/audio/transcriptions`；Anthropic 沒有語音轉寫。
+- `POST /interviews/:id/transcriptions` 帶題號與音檔，只接受目前題號且在截止前；音檔長度不得超過設定 `voice_max_seconds` 與剩餘作答時間。音檔只存在記憶體，轉寫完就丟棄。
+- 費用依音檔秒數計算：單價表加上每分鐘單價，`ai_call_logs` 記錄音檔秒數。超過月預算時與 `question` 相同跳過雲端步驟。
+- 上線 openai_compatible 連線前必須先處理 issue #2（換網址不可沿用舊金鑰、SSRF）。
 
 ### 評分流程（背景工作）
 
@@ -218,7 +229,7 @@ API 採 REST 與 JSON，路徑以 `/api` 開頭；錯誤格式固定為 `{ error
 | 註冊登入 | `POST /auth/register`、`/auth/verify-email`、`/auth/resend-verification`、`/auth/login`、`/auth/logout`、`/auth/forgot-password`、`/auth/reset-password`；`GET /me` | 公開 | ACC-01、02、09、10、11 |
 | 註冊選單 | `GET /options` | 公開 | ACC-03 |
 | 職位清單 | `GET /positions` | 學生 | JOB-04 |
-| 面試 | `POST /interviews`、`GET /interviews`、`GET /interviews/:id`、`PUT /interviews/:id/draft`、`POST /interviews/:id/answers`、`POST /interviews/:id/finish` | 學生本人 | INT-01 至 INT-11 |
+| 面試 | `POST /interviews`、`GET /interviews`、`GET /interviews/:id`、`PUT /interviews/:id/draft`、`POST /interviews/:id/answers`、`POST /interviews/:id/transcriptions`、`POST /interviews/:id/finish`、`POST /interviews/:id/abandon` | 學生本人 | INT-01 至 INT-13 |
 | 報告 | `GET /interviews/:id/report`、`POST /interviews/:id/rating` | 學生本人 | SCO-03、SCO-07 |
 | 學生管理 | `GET /admin/students`、`PATCH /admin/students/:id`、`POST /admin/students/:id/reset-password`、`DELETE /admin/students/:id` | 管理員（本系） | ACC-06、07、08、12 |
 | 面試紀錄 | `GET /admin/interviews`、`GET /admin/interviews/:id`、`POST /admin/interviews/:id/rescore` | 管理員（本系） | INT-06 |

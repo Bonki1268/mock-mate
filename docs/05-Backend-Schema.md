@@ -265,7 +265,7 @@ erDiagram
 
 | 分頁 | 設定鍵 |
 | --- | --- |
-| 一般 | allowed\_email\_domains、token\_ttl\_minutes、interview\_limit\_per\_student、answer\_time\_limit\_seconds、answer\_max\_chars、score\_anomaly\_min\_chars、score\_anomaly\_gap、score\_anomaly\_min\_samples |
+| 一般 | allowed\_email\_domains、token\_ttl\_minutes、interview\_limit\_per\_student（全期累計）、interview\_resume\_hours（續答期限，INT-12）、answer\_time\_limit\_seconds、voice\_max\_seconds（單次錄音上限，INT-13）、answer\_max\_chars、score\_anomaly\_min\_chars、score\_anomaly\_gap、score\_anomaly\_min\_samples |
 | AI 服務 | ai\_config（連線、各用途路由與逾時、單價，見 TRD §6）、ai\_api\_keys（機密，依連線 id 存放）、banned\_check\_with\_model |
 | 信件 | smtp\_host、smtp\_port、smtp\_user、smtp\_password（機密）、mail\_from、mail\_templates |
 | 費用 | monthly\_budget、budget\_alert\_ratio |
@@ -313,7 +313,7 @@ AI 服務分頁的設定只有在 ADM-02 的四項測試都通過後才能寫入
 
 | 欄位 | 型別 | 說明 |
 | --- | --- | --- |
-| purpose | enum | question、scoring、classify、preview、injection\_test |
+| purpose | enum | question、scoring、classify、preview、injection\_test、transcribe |
 | interview\_id | uuid，可空 | 相關的面試 |
 | provider | text | 服務商 |
 | connection\_id | text | 使用的連線 id |
@@ -322,6 +322,7 @@ AI 服務分頁的設定只有在 ADM-02 的四項測試都通過後才能寫入
 | model | text | 模型 |
 | input\_tokens | int | 輸入用量 |
 | output\_tokens | int | 輸出用量 |
+| audio\_seconds | numeric，可空 | 語音轉寫的音檔秒數；費用依每分鐘單價計算（INT-13） |
 | cost | numeric | 依當時單價計算的金額 |
 | latency\_ms | int | 回應時間 |
 | status | enum | ok、timeout、error、invalid、busy、too\_long（TRD §6） |
