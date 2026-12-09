@@ -53,7 +53,7 @@ export function hasLocalStep(config: AiConfig, purpose: AiPurpose): boolean {
   });
 }
 
-/** 超過預算時學生仍可開始面試：出題與評分兩條路由都有本地步驟，整場不需要雲端（PRD §8）。 */
+/** 超過預算時學生仍可開始面試的條件（PRD §8）。 */
 export function runsWithoutCloud(config: AiConfig): boolean {
   return hasLocalStep(config, 'question') && hasLocalStep(config, 'scoring');
 }

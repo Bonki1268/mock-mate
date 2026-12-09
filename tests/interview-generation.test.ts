@@ -7,7 +7,7 @@ import { readAllocation } from '@/server/ai/prompt';
 import { ProviderError } from '@/server/ai/provider';
 import { generateForInterview } from '@/server/services/interview-generation';
 import {
-  GENERATION_QUEUE_LIMIT_MS,
+  MAX_QUEUE_WAIT_MS,
   generationTimeoutMs,
   sweepInterviews,
 } from '@/server/services/interview-sweep';
@@ -203,7 +203,7 @@ describe('掃描工作', () => {
     });
     await getDb().interview.update({
       where: { id: running.id },
-      data: { startedAt: ago(GENERATION_QUEUE_LIMIT_MS), generationStartedAt: ago(timeout - 1000) },
+      data: { startedAt: ago(MAX_QUEUE_WAIT_MS), generationStartedAt: ago(timeout - 1000) },
     });
     await getDb().interview.update({
       where: { id: slow.id },
@@ -211,7 +211,7 @@ describe('掃描工作', () => {
     });
     await getDb().interview.update({
       where: { id: abandoned.id },
-      data: { startedAt: ago(GENERATION_QUEUE_LIMIT_MS + 1000) },
+      data: { startedAt: ago(MAX_QUEUE_WAIT_MS + 1000) },
     });
 
     expect(await sweepInterviews(now)).toEqual({ failed: 2, synced: 0 });

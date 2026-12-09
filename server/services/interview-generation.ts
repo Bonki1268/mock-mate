@@ -12,8 +12,7 @@ export type GenerationResult = 'in_progress' | 'system_failed' | 'skipped';
 
 /**
  * INT-09：出題失敗的場次退回佔用的次數，並通知每一位啟用中的超級管理員。
- * 信件工作和狀態變更在同一個交易裡寫入，不會只改狀態卻漏寄；只有真的把狀態從 generating 改掉的那一方才寄信，
- * 所以出題工作與掃描工作搶著處理也只會寄一次。
+ * 只有真的把狀態從 generating 改掉的那一方才寄信，所以出題工作與掃描工作搶著處理也只會寄一次。
  */
 export async function failGeneration(interviewId: string): Promise<boolean> {
   return getDb().$transaction(async (tx) => {

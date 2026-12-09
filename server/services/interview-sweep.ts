@@ -6,8 +6,7 @@ import { getSetting } from '@/server/settings/service';
 import type { AiConfig } from '@/shared/schemas/ai';
 
 const MARGIN_MS = 60_000;
-/** 出題工作一直沒有開始處理（佇列塞住或 worker 沒在跑）的面試，等這麼久才視同失敗。 */
-export const GENERATION_QUEUE_LIMIT_MS = 15 * 60_000;
+export const MAX_QUEUE_WAIT_MS = 15 * 60_000;
 
 /** 出題逾時：出題路由每一步的逾時秒數加總，乘以 2（不合格會重生一次），再加一分鐘的餘裕（TRD §6）。 */
 export function generationTimeoutMs(config: AiConfig): number {
@@ -16,8 +15,7 @@ export function generationTimeoutMs(config: AiConfig): number {
 }
 
 /**
- * 讓統計不必等學生回來：把卡在出題的面試標為系統故障（從出題工作開始處理起算逾時；
- * 一直排不到的面試等更久），並把已過截止或已過續答期限的面試推進。
+ * 讓統計不必等學生回來：把卡在出題的面試標為系統故障，並把已過截止或已過續答期限的面試推進。
  * 一場面試出錯不影響其他場。
  */
 export async function sweepInterviews(now = new Date()) {
@@ -35,7 +33,7 @@ export async function sweepInterviews(now = new Date()) {
           { generationStartedAt: { lt: new Date(now.getTime() - generationTimeoutMs(config)) } },
           {
             generationStartedAt: null,
-            startedAt: { lt: new Date(now.getTime() - GENERATION_QUEUE_LIMIT_MS) },
+            startedAt: { lt: new Date(now.getTime() - MAX_QUEUE_WAIT_MS) },
           },
         ],
       },
