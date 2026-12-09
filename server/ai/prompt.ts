@@ -26,8 +26,7 @@ export type QuestionPrompt = { system: string; user: string; allocation: TypeAll
 const FORMAT_RULE =
   '只回傳 JSON，格式為 {"questions":[{"typeKey":"題型代號","content":"題目全文"}]}，不要加任何說明文字。';
 
-const POSITION_TAG = /<\/?position>/gi;
-const unwrap = (text: string) => text.replace(POSITION_TAG, '');
+const unwrap = (text: string) => text.replace(/[<＜]/g, '‹').replace(/[>＞]/g, '›');
 
 /**
  * INT-01：全域規則放在 system、職位資料放在 user，管理員只填欄位、看不到也改不了這段文字。
