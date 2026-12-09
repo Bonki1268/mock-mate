@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2, Mic, Square } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { api, ApiError } from '@/lib/api';
+import { VOICE_BITS_PER_SECOND } from '@/shared/voice';
 
 export const MIC_ERROR = '無法使用麥克風，請改用打字';
 export const TRANSCRIBE_ERROR = '語音轉文字失敗，請改用打字';
@@ -152,7 +153,7 @@ export function useVoiceAnswer({
     const mimeType = pickMimeType();
     let recorder: MediaRecorder;
     try {
-      recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+      recorder = new MediaRecorder(stream, { mimeType, audioBitsPerSecond: VOICE_BITS_PER_SECOND });
     } catch {
       stream.getTracks().forEach((t) => t.stop());
       setError(MIC_ERROR);

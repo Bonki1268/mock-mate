@@ -23,5 +23,5 @@ export const FAKE_TRANSCRIPT = '這是語音轉出來的測試句子。';
 export function e2eFakeTranscriber(req: TranscribeRequest) {
   if (req.model.includes(FAKE_FAIL_MARKER))
     throw new ProviderError('error', '假服務商：模擬失敗。');
-  return { text: FAKE_TRANSCRIPT, audioSeconds: req.durationSeconds };
+  return { text: FAKE_TRANSCRIPT, reportedSeconds: req.durationSeconds };
 }

@@ -133,6 +133,6 @@ export class OpenAiCompatibleProvider implements LLMProvider {
     } catch {
       throw new ProviderError('error', 'AI 服務的回覆不是預期的格式。');
     }
-    return { text: parsed.text.trim(), audioSeconds: parsed.duration ?? req.durationSeconds };
+    return { text: parsed.text.trim(), reportedSeconds: parsed.duration };
   }
 }

@@ -98,7 +98,7 @@ describe('openai_compatible：語音轉寫', () => {
   it('以 multipart 送到 /audio/transcriptions，帶 model、language=zh、verbose_json，回傳文字與秒數', async () => {
     respond = () => ({ status: 200, body: JSON.stringify({ text: '  你好嗎 ', duration: 9.5 }) });
     const result = await provider({ requiresApiKey: true }, 'sk-1').transcribe!(request);
-    expect(result).toEqual({ text: '你好嗎', audioSeconds: 9.5 });
+    expect(result).toEqual({ text: '你好嗎', reportedSeconds: 9.5 });
     const [call] = seen;
     expect(call).toMatchObject({
       method: 'POST',
@@ -115,9 +115,9 @@ describe('openai_compatible：語音轉寫', () => {
     expect(call!.body.includes(Buffer.from([1, 2, 3, 4]))).toBe(true);
   });
 
-  it('回應沒有 duration 時，用呼叫端給的秒數', async () => {
+  it('回應沒有 duration 時，不回報秒數，由呼叫端用自己知道的秒數計費', async () => {
     respond = () => ({ status: 200, body: '{"text":"好"}' });
-    expect(await provider().transcribe!(request)).toEqual({ text: '好', audioSeconds: 12 });
+    expect(await provider().transcribe!(request)).toEqual({ text: '好' });
   });
 
   it('失敗時丟出固定訊息的 ProviderError，不含對方的內容', async () => {

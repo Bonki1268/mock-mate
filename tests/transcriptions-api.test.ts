@@ -8,24 +8,28 @@ import { resetRateLimits } from '@/server/http/rate-limit';
 import { updateSettings, type SettingsPatch } from '@/server/settings/service';
 import type { UserId } from '@/shared/ids';
 import { getEnv } from '@/server/env';
+import { audioByteLimit } from '@/shared/voice';
 import { resetDb, seedDepartment, seedUser } from './helpers/db';
 import { seedInProgress, seedOpenPosition } from './helpers/interview';
 import { cookieFor, json, params } from './helpers/library';
 import { voiceConfig, voiceProvider } from './helpers/ai';
 
 // 預設用假服務商；個別測試把 hook 設成函式，改成在轉寫當下檢查資料庫的鎖。
-const hook = vi.hoisted(() => ({ onTranscribe: undefined as undefined | (() => Promise<void>) }));
+const hook = vi.hoisted(() => ({
+  onTranscribe: undefined as undefined | (() => Promise<void>),
+  reported: undefined as undefined | number,
+}));
 vi.mock('@/server/ai/factory', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/server/ai/factory')>();
   return {
     ...real,
     createProvider: (input: Parameters<typeof real.createProvider>[0]) => {
-      if (!hook.onTranscribe) return real.createProvider(input);
+      if (!hook.onTranscribe && hook.reported === undefined) return real.createProvider(input);
       return {
         ...voiceProvider(),
         transcribe: async () => {
-          await hook.onTranscribe!();
-          return { text: '鎖檢查', audioSeconds: 1 };
+          await hook.onTranscribe?.();
+          return { text: '鎖檢查', reportedSeconds: hook.reported };
         },
       };
     },
@@ -35,6 +39,7 @@ vi.mock('@/server/ai/factory', async (importOriginal) => {
 beforeEach(async () => {
   process.env.MOCKMATE_FAKE_AI = '1';
   hook.onTranscribe = undefined;
+  hook.reported = undefined;
   resetRateLimits();
   await resetDb();
 });
@@ -128,14 +133,48 @@ describe('POST /interviews/:id/transcriptions', () => {
     expect(await getDb().aiCallLog.count()).toBe(0);
   });
 
-  it('音檔超過 5 MB、長度超過上限或剩餘時間，分別被拒絕', async () => {
+  it('音檔大小上限依該次的秒數上限推算，超過就拒絕', async () => {
     await withVoice(['ollama']);
     const { id, cookie } = await setup();
-    const big = new Blob([new Uint8Array(5 * 1024 * 1024 + 1)], { type: 'audio/webm' });
-    const tooBig = await send(cookie, id, { audio: big });
+    await configure({ voice_max_seconds: 30 });
+    const audio = (bytes: number) => new Blob([new Uint8Array(bytes)], { type: 'audio/webm' });
+    const tooBig = await send(cookie, id, { duration: 1, audio: audio(audioByteLimit(30) + 1) });
     expect(tooBig.status).toBe(400);
     expect((await errorOf(tooBig)).details?.kind).toBe('too_large');
+    expect(await getDb().aiCallLog.count()).toBe(0);
+    expect((await send(cookie, id, { duration: 1, audio: audio(audioByteLimit(30)) })).status).toBe(
+      200,
+    );
+  });
 
+  it('服務回報的長度超過上限就丟掉文字回 too_long，仍照回報的秒數計費；略超過在容許內', async () => {
+    await withVoice(['ollama']);
+    const { id, cookie } = await setup();
+    await configure({ voice_max_seconds: 30 });
+    hook.reported = 90;
+    const res = await send(cookie, id, { duration: 1 });
+    expect(res.status).toBe(400);
+    expect((await errorOf(res)).details).toMatchObject({ kind: 'too_long', limitSeconds: 30 });
+    expect(Number((await getDb().aiCallLog.findFirstOrThrow()).audioSeconds)).toBe(90);
+
+    hook.reported = 31;
+    expect((await send(cookie, id, { duration: 1 })).status).toBe(200);
+  });
+
+  it('計費取宣告秒數與回報秒數中較大的', async () => {
+    await withVoice(['ollama']);
+    const { id, cookie } = await setup();
+    hook.reported = 3;
+    expect((await send(cookie, id, { duration: 10 })).status).toBe(200);
+    hook.reported = 12;
+    expect((await send(cookie, id, { duration: 10 })).status).toBe(200);
+    const logs = await getDb().aiCallLog.findMany({ orderBy: { createdAt: 'asc' } });
+    expect(logs.map((l) => Number(l.audioSeconds))).toEqual([10, 12]);
+  });
+
+  it('長度超過上限或剩餘時間，被拒絕', async () => {
+    await withVoice(['ollama']);
+    const { id, cookie } = await setup();
     await configure({ voice_max_seconds: 30 });
     const longer = await send(cookie, id, { duration: 31 });
     expect(longer.status).toBe(400);

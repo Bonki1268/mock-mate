@@ -159,14 +159,14 @@ async function trialTranscription(
     purpose: 'transcribe',
     invoke: async (provider, step, timeoutMs) => {
       if (!provider.transcribe) throw new ProviderError('error', '這個連線不支援語音轉寫。');
-      const { text, audioSeconds } = await provider.transcribe({
+      const { text, reportedSeconds } = await provider.transcribe({
         model: step.model,
         audio,
         mimeType: 'audio/wav',
         durationSeconds: SAMPLE_ZH_SECONDS,
         timeoutMs,
       });
-      return { data: text, usage: { audioSeconds } };
+      return { data: text, usage: { audioSeconds: reportedSeconds ?? SAMPLE_ZH_SECONDS } };
     },
     accept: async (text) => text.length > 0,
   });

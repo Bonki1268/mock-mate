@@ -12,14 +12,14 @@ const audio = new Uint8Array([1, 2, 3]);
 const transcribeOp = (): RouteOperation<{ text: string }> => ({
   purpose: 'transcribe',
   invoke: async (provider, step, timeoutMs) => {
-    const { text, audioSeconds } = await provider.transcribe!({
+    const { text, reportedSeconds } = await provider.transcribe!({
       model: step.model,
       audio,
       mimeType: 'audio/webm',
       durationSeconds: 30,
       timeoutMs,
     });
-    return { data: { text }, usage: { audioSeconds } };
+    return { data: { text }, usage: { audioSeconds: reportedSeconds ?? 30 } };
   },
 });
 const deps = (
@@ -31,7 +31,7 @@ const logs = () => getDb().aiCallLog.findMany({ orderBy: { createdAt: 'asc' } })
 
 describe('語音轉寫路由', () => {
   it('成功時記錄音檔秒數，費用 = 秒數 ÷ 60 × 每分鐘單價', async () => {
-    const openai = voiceProvider(() => ({ text: '你好', audioSeconds: 90 }));
+    const openai = voiceProvider(() => ({ text: '你好', reportedSeconds: 90 }));
     const result = await runSteps(deps({ openai }, ['openai']), transcribeOp());
     expect(result).toMatchObject({ kind: 'ok', data: { text: '你好' } });
     const [row] = await logs();

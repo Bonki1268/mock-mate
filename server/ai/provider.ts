@@ -17,12 +17,13 @@ export type TranscribeRequest = {
   /** 音檔只存在記憶體，轉寫完就丟棄。 */
   audio: Uint8Array;
   mimeType: string;
-  /** 呼叫端知道的錄音秒數；服務沒有回報長度時用它計費。 */
+  /** 呼叫端宣告的錄音秒數；計費取它與服務回報秒數中較大的。 */
   durationSeconds: number;
   timeoutMs: number;
 };
 
-export type TranscribeResult = { text: string; audioSeconds: number };
+/** reportedSeconds 是服務自己量到的音檔長度；沒有回報時是 undefined。 */
+export type TranscribeResult = { text: string; reportedSeconds?: number };
 
 export type ConnectionCheck = { ok: boolean; message: string };
 

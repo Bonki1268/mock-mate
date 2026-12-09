@@ -50,7 +50,7 @@ describe('MOCKMATE_FAKE_AI', () => {
       durationSeconds: 5,
       timeoutMs: 1,
     };
-    expect(await fake.transcribe!(req)).toEqual({ text: FAKE_TRANSCRIPT, audioSeconds: 5 });
+    expect(await fake.transcribe!(req)).toEqual({ text: FAKE_TRANSCRIPT, reportedSeconds: 5 });
     await expect(fake.transcribe!({ ...req, model: 'whisper-FAKE_FAIL' })).rejects.toThrow();
   });
 });
