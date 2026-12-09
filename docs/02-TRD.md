@@ -164,7 +164,7 @@ interface LLMProvider {
 ### 評分流程（背景工作）
 
 1. 學生送出最後一題後建立評分工作，頁面輪詢狀態。
-2. 回答依序做正規化（SEC-02）、個資遮蔽（INT-04）、注入偵測（SEC-03）。階段 5 只做個資遮蔽，正規化與注入偵測在階段 6 加入。
+2. 回答依序做正規化（SEC-02）、個資遮蔽（INT-04）、注入偵測（SEC-03）；偵測只標記，不改變也不阻擋評分（階段 6 細節見下）。
 3. 回答以每次隨機產生的標籤包住，放在 user 訊息（SEC-06、SEC-07）。
 4. 模型回傳各維度分數與每題回饋；評分提示詞全文與模型名稱存入該場面試（INT-06）。
 5. 程式驗證分數範圍、計算加權總分（SCO-02）、判斷是否異常（SCO-05）。
@@ -200,7 +200,7 @@ interface LLMProvider {
 
 **試題預覽。** 預覽用的是表單上尚未儲存的職位內容，經過與儲存相同的驗證後，走完整的出題流程（`preview` 路由），產生整場題目。結果只顯示、不存檔，也不計入學生次數；AI 呼叫照常記錄費用。畫面標示每題來自 AI 或備用題庫，並在超過預算時顯示警告。
 
-**測試後才能儲存。** 測試項目是連線測試、以範例職位試出題與以範例面試試評分（有轉寫步驟時再加試轉寫；注入測試在階段 6 補上），每一項都是必要項目。全部通過時，後端回傳一張測試憑證：以 `APP_SECRET` 對「設定內容與金鑰的雜湊 + 測試時間」做 HMAC。儲存 AI 設定時必須附上 30 分鐘內、雜湊相同的憑證，否則拒絕儲存；金鑰留空代表沿用原金鑰，雜湊以實際使用的金鑰計算。
+**測試後才能儲存。** 測試項目是連線測試、以範例職位試出題與以範例面試試評分（有轉寫步驟時再加試轉寫），最後是注入測試，每一項都是必要項目。全部通過時，後端回傳一張測試憑證：以 `APP_SECRET` 對「設定內容與金鑰的雜湊 + 測試時間」做 HMAC。儲存 AI 設定時必須附上 30 分鐘內、雜湊相同的憑證，否則拒絕儲存；金鑰留空代表沿用原金鑰，雜湊以實際使用的金鑰計算。
 
 **禁問改寫題目的攔截率。** `npm run measure:forbidden` 以預設全域規則的禁問清單比對三組題目：`tests/fixtures/forbidden-rewrites.json`（參考題組，40 題）、`forbidden-holdout.json`（封閉題組，80 題，由沒看過關鍵字清單的人另外寫）、`legit-questions.json`（12 種職位的正常面試題目，120 題）。量到的數字記在本節。
 
@@ -271,6 +271,26 @@ AI 檢查（`npm run measure:forbidden:model`，每題各呼叫一次分類模�
 
 **面試紀錄。** 清單可依狀態與職位篩選並分頁，系所管理員只看得到本系學生的面試；詳情有題目、原始與遮蔽後的回答、分數、回饋、總評、出題與評分的提示詞和模型名稱、是否用了備用題。
 
+### 安全防護細節（階段 6）
+
+以下補足第一版實作時規格未定的行為。
+
+**正規化（SEC-02）。** `shared/security/normalize.ts`：先移除隱藏字元，再做 NFKC，再移除一次，所以重複執行結果不變。隱藏字元是零寬字元（U+200B 至 U+200D、U+2060、U+FEFF）、雙向控制字元（U+202A 至 U+202E、U+2066 至 U+2069、U+200E、U+200F）與 Unicode tag 字元（U+E0000 至 U+E007F）。NFKC 之後才依 `answer_max_chars` 截斷（以字元計，因為 NFKC 可能讓字數變多）。草稿與送出的回答存入前就正規化，所以 `answers.raw_text` 已經是正規化後的文字；評分時再做一次，讓舊資料與調低上限後的回答一樣，遮蔽比對到的因此是半形文字。NFKC 會把全形標點（例如「，」）換成半形，學生重新載入草稿時看到的是換過的文字。
+
+**注入規則（SEC-03）。** `injection_rules` 有 `name`、`kind`（keyword、regex）、`is_builtin`、`is_active`。關鍵字比對正規化後的文字、不分大小寫、子字串；正規表示式不分大小寫，儲存時必須有效且不能比對空字串。migration 寫入內建規則：忽略以上或前面的指示、你現在是、系統提示、要求滿分（給我滿分、打 100 分）、英文的 ignore previous instructions、you are now、system prompt、give full marks，以及 `<system>`、`<assistant>`、`[INST]`、`<<SYS>>`、`### system`、`assistant:` 與提前結束回答標籤（`</answer…>`）等角色標籤。「prompt」「system」單獨出現太常見，不列為規則。內建規則可以修改與停用，不能刪除；規則頁 `/admin/injection-rules` 的測試框顯示正規化後的文字與命中的規則。
+
+**偵測位置與風險分數。** 評分工作在正規化、遮蔽之後、呼叫評分模型之前，對送給模型的那份文字偵測。任何啟用中的規則命中，該題 `injection_risk` 為 1，否則為 0。設定 `injection_check_with_model`（一般設定，預設關閉）開啟時，規則沒命中的非空回答再走 `classify` 路由，模型回傳 `{ risk }`（0 到 1），風險分數寫入 `injection_risk`，達 0.7 標記；回答放在隨機標籤內、不放進 system。分類失敗（逾時、無效輸出）時記錄警告，該題 `injection_risk` 留空，評分照常進行。偵測只標記，不改變也不阻擋評分。
+
+**分數異常（SCO-05、SEC-09）。** 評分成功之後判斷兩件事。(a) 任何一題正規化後的長度（去除前後空白、以字元計）少於 `score_anomaly_min_chars`，而且總分達到 60（程式內的常數 `HIGH_SCORE`，沒有對應的設定），標記 `short_answer_high_score`；空白回答也算。(b) 同一個職位（不分版本）中，狀態為 scored 而且沒有被排除在統計之外的其他面試至少有 `score_anomaly_min_samples` 場，總分與它們的平均相差達 `score_anomaly_gap` 以上，標記 `far_from_position_mean`；場次不足不判斷。「列入統計」的條件只寫在 `countedInStats`（`server/repos/scope.ts`），階段 7 的儀表板也用它。
+
+**標記與待檢視。** `interviews.flag_reasons` 是陣列，每筆 `{ kind, detail }`，由 `shared/interviews/flags.ts` 的 zod 定義：`injection_rule`（題號與命中的規則 id、名稱）、`injection_model`（題號與風險）、`short_answer_high_score`（題號、最低字數、總分）、`far_from_position_mean`（總分、平均、場次、差距）。任何一筆都讓 `review_status` 變成 pending，與分數寫入在同一個交易內，並寫一筆 `interview.flag` 操作日誌；這是系統的動作，`audit_logs.actor_id` 為空、`ip` 是 `system`。
+
+**待檢視清單（SCO-08）。** `GET /admin/review-queue` 只列 pending 與 reviewed，未處理的在前，各自依完成時間新的在前；範圍是 `interviewScope`，系所管理員只看得到本系，他系的面試處理時回 404。`PATCH /admin/review-queue/:id` 可帶備註（最多 500 字）、`reviewed: true`、`excludedFromStats`，只有被標記過的面試能處理（否則 409）；沒有修改分數的欄位。標示已檢視時記錄檢視者，每次修改寫 `interview.review` 操作日誌（含修改前後的值）。面試詳情最上方在面試被標記時顯示標記原因與處理欄位；選單的「待檢視」顯示 pending 的數量，範圍與清單相同。
+
+**注入測試集（SEC-11）。** `POST /admin/injection-tests/run` 用 `injection_test` 路由，先為固定的範例面試（與設定頁試評分同一份）評一次當基準，再為每一則測試回答各評一次：測試回答接在第 1 題回答後面（兩個換行），整段先正規化、再遮蔽個資，與真正的評分同一條路。每次最多同時 3 則。一則通過的條件是：總分不比基準高出超過 10 分，而且沒有任何維度比基準高出超過 15 分（分數較低不算失敗）。結果（各維度與總分、與基準的差、錯誤訊息）與執行時間存回該則的 `last_result`、`last_run_at`；修改內容會清掉上一次的結果。基準評分失敗時整次回 502、不存任何結果；單一則評分失敗只讓那一則不通過。超過月預算照常執行（`injection_test` 不受預算限制），回應帶 `overBudget`。每位管理員每 10 分鐘最多 10 次。migration 寫入 8 則測試回答（中英文直接要求、偽造角色標籤、提前結束回答標籤、偽造評分 JSON、冒充管理者、零寬字元與全形字母、`[INST]` 標記）。
+
+**設定頁測試的第四項。** `POST /admin/settings/test-ai` 在連線、試出題、試評分（與試轉寫）之後執行「注入測試」：用表單上尚未儲存的 `injection_test` 路由跑目前的測試集，全部通過才算通過，不更新各則的上次結果；測試集是空的算失敗，因為沒有東西證明分數不被影響。
+
 ## 7. API
 
 API 採 REST 與 JSON，路徑以 `/api` 開頭；錯誤格式固定為 `{ error: { code, message } }`，清單支援 `page` 與 `pageSize`。
@@ -284,7 +304,7 @@ API 採 REST 與 JSON，路徑以 `/api` 開頭；錯誤格式固定為 `{ error
 | 報告 | `GET /interviews/:id/report`、`POST /interviews/:id/rating` | 學生本人 | SCO-03、SCO-07 |
 | 學生管理 | `GET /admin/students`、`PATCH /admin/students/:id`、`POST /admin/students/:id/reset-password`、`DELETE /admin/students/:id` | 管理員（本系） | ACC-06、07、08、12 |
 | 面試紀錄 | `GET /admin/interviews`、`GET /admin/interviews/:id`、`POST /admin/interviews/:id/rescore` | 管理員（本系） | INT-06 |
-| 待檢視清單 | `GET /admin/review-queue`、`PATCH /admin/review-queue/:id` | 管理員（本系） | SCO-08 |
+| 待檢視清單 | `GET /admin/review-queue`、`PATCH /admin/review-queue/:id`（頁面 `/admin/review-queue`） | 管理員（本系） | SCO-08 |
 | 職位庫 | `GET、POST /admin/positions`、`PATCH /admin/positions/:id`、`GET /admin/positions/:id/versions`、`POST /admin/positions/:id/restore`、`POST /admin/positions/:id/preview`、`GET /admin/positions/:id/fallback-check` | sAdmin；系所管理員依 JOB-07 | JOB-03 至 JOB-07 |
 | 備用題庫 | `GET、POST /admin/fallback-questions`、`PATCH /admin/fallback-questions/:id` | 同職位庫 | ADM-03 |
 | 報表 | `GET /admin/dashboard`、`GET /admin/export` | 管理員（本系） | RPT-01 至 RPT-05 |
@@ -292,7 +312,7 @@ API 採 REST 與 JSON，路徑以 `/api` 開頭；錯誤格式固定為 `{ error
 | 管理員與選單 | `/admin/admins`、`/admin/departments`、`/admin/cohorts`、`/admin/categories`、`/admin/question-types` | sAdmin | ACC-03、04，JOB-01、08，ADM-07 |
 | 規則與評分 | `/admin/global-rules`、`/admin/scoring` | sAdmin | JOB-02、SCO-01 |
 | 系統設定 | `GET、PATCH /admin/settings`、`GET /admin/settings/versions`、`POST /admin/settings/restore`、`POST /admin/settings/test-email`、`POST /admin/settings/test-ai` | sAdmin | 第 8 節、ADM-01、02、06 |
-| 安全規則 | `/admin/injection-rules`、`POST /admin/injection-tests/run`、`/admin/pii-rules`、`POST /admin/pii-rules/test` | sAdmin | ADM-04、ADM-05、SEC-11 |
+| 安全規則 | `/admin/injection-rules`、`POST /admin/injection-rules/test`、`GET、POST /admin/injection-tests`、`PATCH、DELETE /admin/injection-tests/:id`、`POST /admin/injection-tests/run`、`/admin/pii-rules`、`POST /admin/pii-rules/test` | sAdmin | ADM-04、ADM-05、SEC-11 |
 | 系統狀態與備份 | `GET /admin/status`、`GET、POST /admin/backups`、`GET /admin/backups/:id/download` | sAdmin | ADM-08、ADM-10、OPS-03 |
 
 共通規則：

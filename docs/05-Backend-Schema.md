@@ -193,7 +193,7 @@ erDiagram
 | finished\_at | timestamptz，可空 | 完成時間；為空表示未完整完成（INT-09） |
 | total\_score | numeric，可空 | 程式計算的加權總分 |
 | feedback\_summary | text，可空 | 整體改進建議 |
-| flag\_reasons | jsonb | 標記原因：注入風險、分數異常 |
+| flag\_reasons | jsonb | 標記原因：陣列，每筆 `{ kind, detail }`，kind 是 injection\_rule、injection\_model、short\_answer\_high\_score、far\_from\_position\_mean（TRD 階段 6 細節） |
 | review\_status | enum | none、pending、reviewed（SCO-08） |
 | review\_note | text，可空 | 管理員備註 |
 | reviewed\_by | uuid，可空 | 檢視者 |
@@ -288,6 +288,8 @@ AI 服務分頁的設定只有在 ADM-02 的四項測試都通過後才能寫入
 
 | 欄位 | 型別 | 說明 |
 | --- | --- | --- |
+| name | text | 規則名稱 |
+| is\_builtin | boolean | 內建規則可以停用與修改，不能刪除 |
 | pattern | text | 關鍵字或正規表示式 |
 | kind | enum | keyword、regex |
 | is\_active | boolean | 是否啟用（ADM-04） |
@@ -336,7 +338,7 @@ AI 服務分頁的設定只有在 ADM-02 的四項測試都通過後才能寫入
 
 | 欄位 | 型別 | 說明 |
 | --- | --- | --- |
-| actor\_id | uuid | 操作者 |
+| actor\_id | uuid，可空 | 操作者；系統自己做的事（評分時標記待檢視）為空 |
 | action | text | 動作，例如 position.update |
 | target\_type | text | 對象類型 |
 | target\_id | uuid，可空 | 對象 |

@@ -19,7 +19,7 @@
 | 後台 | 儀表板 | `/admin` | 兩種管理員 |
 | 後台 | 學生、學生詳情 | `/admin/students`、`/admin/students/:id` | 兩種管理員 |
 | 後台 | 面試紀錄、面試詳情 | `/admin/interviews`、`/admin/interviews/:id` | 兩種管理員 |
-| 後台 | 待檢視 | `/admin/review` | 兩種管理員 |
+| 後台 | 待檢視 | `/admin/review-queue` | 兩種管理員 |
 | 後台 | 職位庫、職位編輯 | `/admin/positions`、`/admin/positions/:id` | sAdmin；系所管理員需開放 |
 | 後台 | 備用題庫 | `/admin/fallback` | sAdmin；系所管理員需開放 |
 | 後台 | 操作日誌 | `/admin/logs` | 兩種管理員 |
@@ -30,7 +30,7 @@
 | 後台 | 全域規則 | `/admin/rules` | sAdmin |
 | 後台 | 評分設定 | `/admin/scoring` | sAdmin |
 | 後台 | 系統設定 | `/admin/settings` | sAdmin |
-| 後台 | 安全規則 | `/admin/security` | sAdmin |
+| 後台 | 安全規則：注入規則與測試集、個資遮蔽 | `/admin/injection-rules`、`/admin/pii-rules` | sAdmin |
 | 後台 | 系統狀態與備份 | `/admin/status` | sAdmin |
 
 ## 2. 登入後的去向
@@ -99,7 +99,7 @@ flowchart LR
 | 學生 | 學生、面試紀錄、待檢視（顯示待處理數量） |
 | 題庫 | 職位庫、備用題庫、職位類別（sAdmin）、題型清單（sAdmin）、全域規則（sAdmin） |
 | 評分 | 評分設定（sAdmin） |
-| 系統 | 管理員、系所與屆別、系統設定、安全規則、系統狀態（皆為 sAdmin） |
+| 系統 | 管理員、系所與屆別、系統設定、注入規則、個資遮蔽、系統狀態（皆為 sAdmin） |
 | 紀錄 | 操作日誌 |
 
 系統設定頁內再分五個分頁：一般、AI 服務、信件、費用、資料保存。
@@ -121,7 +121,7 @@ flowchart LR
 
 ### 處理待檢視的面試
 
-1. 在待檢視清單點一筆，進入面試詳情，標記原因顯示在最上方。
+1. 在待檢視清單點一筆，進入面試詳情，標記原因與備註欄顯示在最上方。
 2. 查看題目、回答與分數。
 3. 按「標示已檢視」並可留備註；確認為惡意操縱時，勾選「排除在統計之外」。
 
