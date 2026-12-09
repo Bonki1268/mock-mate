@@ -19,7 +19,9 @@
     "db:down": "docker compose -f compose.dev.yaml down",
     "worker": "tsx --env-file-if-exists=.env server/worker.ts",
     "create-admin": "tsx --env-file-if-exists=.env scripts/create-admin.ts",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "measure:forbidden": "tsx scripts/measure-forbidden.ts",
+    "smoke:anthropic": "tsx --env-file-if-exists=.env scripts/smoke-anthropic.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.18.0",
