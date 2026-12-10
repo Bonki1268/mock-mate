@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # 發行流程（release.yml）在建置映像檔前，先重用同一組檢查。
+  workflow_call:
 
 jobs:
   check:
