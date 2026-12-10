@@ -265,3 +265,18 @@ export async function setInterviewStatus(id: string, status: string): Promise<vo
     await client.end();
   }
 }
+
+/** 直接寫一筆操作日誌；departmentName 為 null 代表全站的紀錄（沒有系所）。 */
+export async function insertAudit(action: string, departmentName: string | null): Promise<void> {
+  const client = dbClient();
+  await client.connect();
+  try {
+    await client.query(
+      `INSERT INTO audit_logs (id, actor_id, action, target_type, department_id, ip, updated_at)
+       VALUES (gen_random_uuid(), NULL, $1, 'e2e', (SELECT id FROM departments WHERE name = $2), 'system', now())`,
+      [action, departmentName],
+    );
+  } finally {
+    await client.end();
+  }
+}

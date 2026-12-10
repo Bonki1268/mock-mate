@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { GET as versionsRoute } from '@/app/api/admin/settings/versions/route';
 import { POST as restoreRoute } from '@/app/api/admin/settings/restore/route';
 import { getDb } from '@/server/db';
 import { listSettingVersions } from '@/server/services/settings-admin';
@@ -109,5 +110,19 @@ describe('設定版本（ADM-06）', () => {
     expect(
       (await restoreRoute(jsonRequest('/api/admin/settings/restore', { versionId: id }))).status,
     ).toBe(401);
+  });
+
+  it('版本清單的 API 只給超級管理員，並帶出版本編號', async () => {
+    await updateSettings(admin, { token_ttl_minutes: 30 }, ctx);
+    const get = (cookie?: string) =>
+      versionsRoute(
+        jsonRequest('/api/admin/settings/versions', undefined, { method: 'GET', cookie }),
+      );
+    expect((await get()).status).toBe(401);
+    const root = await seedUser({ role: 'super_admin' });
+    const res = await get((await requestAs(root.id)).headers.get('cookie')!);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { items: { versionNo: number; isCurrent: boolean }[] };
+    expect(body.items).toMatchObject([{ versionNo: 1, isCurrent: true }]);
   });
 });
