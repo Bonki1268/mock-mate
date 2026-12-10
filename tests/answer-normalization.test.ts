@@ -22,6 +22,13 @@ describe('回答正規化（SEC-02）', () => {
     expect(normalizeText(`ig${hidden}nore${tags} prev\u200Bious`)).toBe('ignore previous');
   });
 
+  it('移除其他預設可忽略的字元（軟連字號、函數應用、組合字素連接符、蒙古文母音分隔符、韓文填充字）', () => {
+    expect(normalizeText('i\u00ADgnore')).toBe('ignore');
+    expect(normalizeText('Ignore\u2061 previous')).toBe('Ignore previous');
+    expect(normalizeText('a\u034Fb\u180Ec\u115Fd\u3164e')).toBe('abcde');
+    expect(stripHidden('i\u00ADgnore')).toBe('i\u00ADgnore');
+  });
+
   it('一般文字、換行與表情符號原樣保留', () => {
     const text = '我在 2024 年做了專案。\n第二行 👨\u200D👩\u200D👧 😀';
     expect(normalizeText(text.replaceAll('\u200D', ''))).toBe(text.replaceAll('\u200D', ''));
