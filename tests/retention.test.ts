@@ -6,6 +6,7 @@ import { getDb } from '@/server/db';
 import { login as logIn } from '@/server/services/auth';
 import { getDashboard } from '@/server/services/stats';
 import { runRetention } from '@/server/services/retention';
+import { updateReview } from '@/server/services/review-queue';
 import { updateSettings } from '@/server/settings/service';
 import type { Actor } from '@/server/auth/actor';
 import type { UserId } from '@/shared/ids';
@@ -151,6 +152,52 @@ describe('保存期限的匿名化（OPS-01）', () => {
     const tomorrow = new Date(Date.now() + 86_400_000);
     expect(await runRetention(tomorrow)).toEqual({ anonymizedInterviews: 0, deletedStudents: 0 });
     expect(await getDb().user.count({ where: { id: user.id } })).toBe(1);
+  });
+
+  it('匿名化時操作日誌裡的檢視備註也換掉，其他日誌不動', async () => {
+    const { user } = await seedStudent();
+    const old = await seedRichInterview(user.id, { startedAt: daysAgo(400) });
+    const recent = await seedRichInterview(user.id, { startedAt: daysAgo(30) });
+    await getDb().interview.updateMany({ data: { reviewStatus: 'pending', reviewNote: null } });
+    const root = {
+      role: 'super_admin',
+      userId: (await seedUser({ role: 'super_admin' })).id as UserId,
+    } as const;
+    for (const id of [old, recent]) {
+      await updateReview(root, id, { reviewNote: '學生說家人住院' }, { ip: '127.0.0.1' });
+      await updateReview(
+        root,
+        id,
+        { reviewNote: '已聯絡導師', reviewed: true },
+        { ip: '127.0.0.1' },
+      );
+    }
+
+    await runRetention(NOW);
+
+    const notes = async (id: string) =>
+      (
+        await getDb().auditLog.findMany({
+          where: { action: 'interview.review', targetId: id },
+          orderBy: { createdAt: 'asc' },
+        })
+      ).map((a) => [
+        (a.before as { reviewNote: string | null }).reviewNote,
+        (a.after as { reviewNote: string | null }).reviewNote,
+      ]);
+    expect(await notes(old)).toEqual([
+      [null, '[已匿名化]'],
+      ['[已匿名化]', '[已匿名化]'],
+    ]);
+    expect(await notes(recent)).toEqual([
+      [null, '學生說家人住院'],
+      ['學生說家人住院', '已聯絡導師'],
+    ]);
+    const [review] = await getDb().auditLog.findMany({
+      where: { action: 'interview.review', targetId: old },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(review!.after).toMatchObject({ reviewStatus: 'reviewed' });
   });
 
   it('每次執行寫一筆摘要的操作日誌，沒有操作者', async () => {

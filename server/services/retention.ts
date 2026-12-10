@@ -9,9 +9,11 @@ const DEFAULT_BATCH = 500;
 /** 進行中的面試還會寫入回答與分數，不能在中途匿名化。 */
 const SETTLED_STATUSES = ['scored', 'score_failed', 'abandoned', 'system_failed'] as const;
 
+const ANONYMIZED_NOTE = JSON.stringify('[已匿名化]');
+
 /**
  * 匿名化這些面試（OPS-01、ACC-12）：記下學生當時的系所與屆別、解除與學生的關聯，
- * 清掉回答文字、回饋、評語、備註與提示詞；分數、總分、狀態、職位版本留著供統計。
+ * 清掉回答文字、回饋、評語、備註與提示詞，操作日誌裡的檢視備註換成 [已匿名化]；分數、總分、狀態、職位版本留著供統計。
  * 已經匿名化的面試（沒有學生）不會被選中，重跑不會改變結果。
  */
 export async function anonymizeInterviews(
@@ -29,6 +31,14 @@ export async function anonymizeInterviews(
     UPDATE interview_scores SET comment = NULL, updated_at = now()
     WHERE interview_id IN (
       SELECT id FROM interviews WHERE id = ANY(${interviewIds}::uuid[]))`;
+  await tx.$executeRaw`
+    UPDATE audit_logs SET
+      before = CASE WHEN jsonb_typeof(before -> 'reviewNote') = 'string'
+        THEN jsonb_set(before, '{reviewNote}', ${ANONYMIZED_NOTE}::jsonb) ELSE before END,
+      after = CASE WHEN jsonb_typeof(after -> 'reviewNote') = 'string'
+        THEN jsonb_set(after, '{reviewNote}', ${ANONYMIZED_NOTE}::jsonb) ELSE after END,
+      updated_at = now()
+    WHERE action = 'interview.review' AND target_id = ANY(${interviewIds}::uuid[])`;
   return tx.$executeRaw`
     UPDATE interviews i SET
       archived_department_id = u.department_id,
