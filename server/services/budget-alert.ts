@@ -21,7 +21,6 @@ export async function checkBudgetAlerts(now = new Date()): Promise<BudgetKind[]>
   const db = getDb();
   const month = recentMonths(now, 1)[0]!;
 
-  // 每次 AI 呼叫之後都會檢查，先用一個便宜的查詢確認這個月還有沒有通知沒寄。
   const sent = await db.notification.findMany({
     where: { dedupeKey: { in: KINDS.map((k) => keyOf(k, month)) } },
     select: { type: true },

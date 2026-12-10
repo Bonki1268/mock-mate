@@ -44,7 +44,6 @@ export async function isOverBudget(
   return spent >= budget;
 }
 
-/** 學生開始新面試的預算規則（INT-11）：用量達到預算就暫停，全部路由都只用本地模型時不受預算限制。 */
 export function pausesNewInterviews(config: AiConfig, spent: number, budget: number): boolean {
   return !runsWithoutCloud(config) && spent >= budget;
 }

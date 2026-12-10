@@ -9,7 +9,6 @@ export const INTERVIEW_STATUSES = [
 ] as const;
 export type InterviewStatus = (typeof INTERVIEW_STATUSES)[number];
 
-/** 管理員看到的狀態名稱（匯出的 Excel 也用）。 */
 export const INTERVIEW_STATUS_LABEL: Record<InterviewStatus, string> = {
   generating: '出題中',
   in_progress: '進行中',

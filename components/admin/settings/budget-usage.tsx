@@ -5,7 +5,6 @@ import type { CostOverview } from '@/server/services/cost-overview';
 
 const usd = (n: number) => `$${n.toFixed(n < 1 ? 4 : 2)}`;
 
-/** RPT-03、PRD §8：本月用量與預算的比例、依用途分開的費用，以及最近幾個月的合計。 */
 export function BudgetUsage({ overview }: { overview: CostOverview }) {
   const { spent, budget, groups, pendingEstimate, months } = overview;
   const ratio = budget > 0 ? Math.min(spent / budget, 1) : 1;

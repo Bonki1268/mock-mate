@@ -16,7 +16,6 @@ import type { ReportQuery } from '@/shared/schemas/report';
 
 type Admin = Extract<Actor, { role: 'dept_admin' | 'super_admin' }>;
 
-/** 一次最多匯出的面試場數，再多就請管理員縮小範圍（RPT-04）。 */
 export const EXPORT_ROW_LIMIT = 20_000;
 
 export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -39,7 +38,6 @@ const detailSelect = {
 
 const taipeiIso = (d: Date) => new Date(d.getTime() + 8 * 3_600_000).toISOString();
 
-/** 檔名的日期用台北時間：mockmate-export-YYYYMMDD.xlsx。 */
 export function exportFilename(now: Date): string {
   return `mockmate-export-${taipeiIso(now).slice(0, 10).replaceAll('-', '')}.xlsx`;
 }
@@ -73,11 +71,6 @@ async function describeFilter(filter: StatsFilter) {
   ] as const;
 }
 
-/**
- * RPT-04：目前篩選條件下每一場列入統計的面試一列，加一張摘要。
- * 分數與各維度只填所選評分方式版本的已評分面試，和儀表板的平均用同一組面試。
- * 匯出成功才寫操作日誌，記下條件與列數。
- */
 export async function exportReport(
   actor: Admin,
   query: ReportQuery,

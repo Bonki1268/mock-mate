@@ -23,10 +23,6 @@ export type StatsFilter = {
   schemeId: string | null;
 };
 
-/**
- * 列入統計的面試（RPT-01）：不是系統故障、管理員也沒排除在統計之外。
- * 場次與使用人數算這些；分數與平均另外只看已評分的。
- */
 const REPORTABLE = {
   status: { not: 'system_failed' },
   excludedFromStats: false,
@@ -59,10 +55,6 @@ export function statsWhere(actor: Admin, f: StatsFilter): Prisma.InterviewWhereI
   return { AND: and };
 }
 
-/**
- * 網址上的條件轉成實際使用的篩選：系所管理員一律是本系，指定他系的系所就和別處一樣回 404；
- * 沒指定評分方式版本時用目前版本，指定了不存在的版本回 404。
- */
 export async function resolveStatsFilter(actor: Admin, query: ReportQuery): Promise<StatsFilter> {
   if (
     actor.role === 'dept_admin' &&
@@ -93,14 +85,12 @@ export async function resolveStatsFilter(actor: Admin, query: ReportQuery): Prom
   };
 }
 
-/** 統計一場面試需要的欄位；匯出的完整資料列也符合這個形狀。 */
 export type StatRow = {
   studentId: string | null;
   status: string;
   totalScore: Prisma.Decimal | null;
   rating: number | null;
   scoringSchemeId: string;
-  /** 學生目前的系所；帳號已刪除的看封存時記下的系所。 */
   departmentId: string | null;
   positionId: string;
 };
@@ -144,7 +134,6 @@ export type ReportCards = {
 
 export type BarEntry = { id: string; name: string; average: number; count: number };
 
-/** 分數與評價只看已評分、而且是所選評分方式版本的面試；場次與人數不受版本影響。 */
 function scoredIn(rows: StatRow[], schemeId: string | null): StatRow[] {
   return rows.filter(
     (r) => r.status === 'scored' && r.totalScore !== null && r.scoringSchemeId === schemeId,
@@ -183,7 +172,6 @@ function barsBy(
     .sort((a, b) => b.average - a.average || a.name.localeCompare(b.name, 'zh-TW'));
 }
 
-/** 職位改版後名稱可能不同，圖上用最新版本的名稱。 */
 async function latestPositionNames(positionIds: string[]): Promise<Map<string, string>> {
   const versions = await getDb().positionVersion.findMany({
     where: { positionId: { in: positionIds } },
@@ -250,7 +238,6 @@ export async function getDashboard(actor: Admin, filter: StatsFilter): Promise<D
   };
 }
 
-/** 篩選列的選項：系所只有超級管理員能選，系所管理員固定是本系。 */
 export async function getStatsOptions(actor: Admin) {
   const db = getDb();
   const [cohorts, departments, positions] = await Promise.all([

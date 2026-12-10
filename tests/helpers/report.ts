@@ -3,7 +3,6 @@ import { getDb } from '@/server/db';
 import type { InterviewStatus } from '@/server/generated/prisma/client';
 import { seedUser } from './db';
 
-/** 報表測試用的共用資料：全域規則、類別與評分方式只建一次，職位與面試依需要加。 */
 export async function seedReportBase() {
   const db = getDb();
   const createdBy = randomUUID();

@@ -16,7 +16,6 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-/** RPT-02、RPT-05：篩選放在網址上（GET 表單），書籤與匯出用同一組條件。 */
 export function ReportFilters({
   options,
   schemes,

@@ -28,7 +28,6 @@ async function withDb<T>(run: (c: pg.Client) => Promise<T>): Promise<T> {
 
 type Seeded = { deptA: string; deptB: string; deptBId: string; position: string };
 
-/** 兩個系所、一個職位、幾場已評分與其他狀態的面試；系所與職位名稱每次執行都不同，不受其他測試的資料影響。 */
 async function seedReportData(stamp: number): Promise<Seeded> {
   const deptA = `報表甲系-${stamp}`;
   const deptB = `報表乙系-${stamp}`;

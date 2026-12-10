@@ -3,7 +3,6 @@ import { monthlySpend, taipeiMonthStart } from '@/server/ai/budget';
 import { getSetting } from '@/server/settings/service';
 import type { AiPurpose } from '@/server/generated/prisma/client';
 
-/** PRD §8：學生用掉的費用與管理員試題預覽、注入測試用掉的費用分開看。 */
 export const COST_GROUPS = [
   { id: 'student', label: '學生面試', purposes: ['question', 'scoring', 'transcribe', 'classify'] },
   { id: 'preview', label: '試題預覽與設定測試', purposes: ['preview'] },

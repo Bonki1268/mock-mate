@@ -4,7 +4,6 @@ import { z } from 'zod';
 const optional = <T extends z.ZodType>(schema: T) =>
   z.preprocess((v) => (v === '' ? undefined : v), schema.optional());
 
-/** 儀表板與匯出共用的篩選條件（RPT-02）：放在網址上，書籤與匯出都用同一組。 */
 export const ReportQuery = z
   .object({
     cohortId: optional(z.uuid()),
@@ -20,7 +19,6 @@ export const ReportQuery = z
   });
 export type ReportQuery = z.infer<typeof ReportQuery>;
 
-/** 把篩選條件轉回網址參數，沒有值的欄位不放。 */
 export function reportQueryString(query: ReportQuery): string {
   const params = new URLSearchParams();
   for (const [k, v] of Object.entries(query)) if (v) params.set(k, v);

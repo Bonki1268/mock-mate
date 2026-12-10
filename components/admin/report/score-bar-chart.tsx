@@ -51,10 +51,6 @@ function ScoreTooltip({
   );
 }
 
-/**
- * 平均總分的橫向長條圖：單一數列，長條頂多 24 px，數值只標在長條尾端，場次數放在提示框與下方的表格。
- * 圖本身只是畫面，完整數字以表格呈現給螢幕閱讀器與想複製數字的人。
- */
 export function ScoreBarChart({ title, data }: { title: string; data: BarDatum[] }) {
   return (
     <div className="flex flex-col gap-3">
