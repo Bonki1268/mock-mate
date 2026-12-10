@@ -4,7 +4,13 @@ import { actorFromToken, SESSION_TTL_MS } from '@/server/auth/actor';
 import { hashPassword, NO_PASSWORD, verifyPassword } from '@/server/auth/password';
 import { createSession, revokeAllSessions } from '@/server/auth/session';
 import { consumeEmailToken, issueEmailToken } from '@/server/auth/tokens';
-import { rateLimit, resetRateLimits } from '@/server/http/rate-limit';
+import {
+  ACCOUNT_LIMITS,
+  LIMITS,
+  rateLimit,
+  rateLimitAccount,
+  resetRateLimits,
+} from '@/server/http/rate-limit';
 import type { UserId } from '@/shared/ids';
 import { resetDb, seedDepartment, seedUser } from './helpers/db';
 
@@ -117,8 +123,15 @@ describe('頻率限制', () => {
     const req = new Request('http://localhost/api/x', {
       headers: { 'x-forwarded-for': '1.2.3.4' },
     });
-    for (let i = 0; i < 5; i++) rateLimit(req, 'forgot');
+    for (let i = 0; i < LIMITS.forgot.max; i++) rateLimit(req, 'forgot');
     expect(() => rateLimit(req, 'forgot')).toThrowError(/太頻繁/);
     expect(() => rateLimit(req, 'login')).not.toThrow();
+  });
+
+  it('同一個信箱超過次數後拒絕，不分大小寫；其他信箱不受影響', () => {
+    for (let i = 0; i < ACCOUNT_LIMITS.forgot.max; i++)
+      rateLimitAccount('forgot', 'a@school.edu.tw');
+    expect(() => rateLimitAccount('forgot', ' A@School.edu.tw ')).toThrowError(/太頻繁/);
+    expect(() => rateLimitAccount('forgot', 'b@school.edu.tw')).not.toThrow();
   });
 });

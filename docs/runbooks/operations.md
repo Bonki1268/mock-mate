@@ -86,6 +86,20 @@ services:
 
 把 `fullchain.pem` 與 `privkey.pem` 放進 `/opt/mockmate/certs`。憑證更新後執行 `docker compose restart caddy`。
 
+### 3.4.1 Caddy 前面還有學校的代理時
+
+登入、註冊等頻率限制有一部分依來源 IP 計算，IP 取自 Caddy 寫入的 `X-Forwarded-For`。如果學校在 Caddy 前面再放一層反向代理或負載平衡，所有請求看起來都來自那台代理，全校共用同一個 IP 上限（登入每 10 分鐘 200 次）。這種架構要讓 Caddy 信任那台代理，才拿得到學生的真實 IP（`Caddyfile` 已經把 `X-Forwarded-For` 改寫成 Caddy 判斷出的來源，只差這個設定）。在 `Caddyfile` 最上面加上全域設定（位址換成學校代理的網段），再 `docker compose restart caddy`：
+
+```
+{
+	servers {
+		trusted_proxies static 10.0.0.0/8
+	}
+}
+```
+
+學生直接連到 Caddy（沒有經過其他代理）時不需要設定。
+
 ### 3.5 啟動
 
 ```sh

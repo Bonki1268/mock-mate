@@ -3,5 +3,9 @@
 {$SITE_ADDRESS:localhost} {
 	tls {$CADDY_TLS:internal}
 	encode zstd gzip
-	reverse_proxy web:3000
+	# X-Forwarded-For 只留一筆：Caddy 判斷出的真實來源。沒有設定 trusted_proxies 時就是連線的位址
+	# （和預設一樣，偽造的值會被丟掉）；學校在前面加代理時見維運手冊 3.4.1。
+	reverse_proxy web:3000 {
+		header_up X-Forwarded-For {client_ip}
+	}
 }

@@ -10,7 +10,7 @@ import { POST as changePassword } from '@/app/api/auth/change-password/route';
 import { GET as me } from '@/app/api/me/route';
 import { GET as options } from '@/app/api/options/route';
 import { getDb } from '@/server/db';
-import { resetRateLimits } from '@/server/http/rate-limit';
+import { ACCOUNT_LIMITS, LIMITS, rateLimit, resetRateLimits } from '@/server/http/rate-limit';
 import { hashPassword } from '@/server/auth/password';
 import { issueEmailToken } from '@/server/auth/tokens';
 import {
@@ -262,6 +262,21 @@ describe('註冊', () => {
   });
 });
 
+describe('頻率限制', () => {
+  it('同一個 IP（電腦教室）超過舊上限的人數也都能註冊；同一個信箱連續註冊才被擋', async () => {
+    for (let i = 0; i < 12; i++) {
+      const res = await register(
+        post('/api/auth/register', registration({ email: `s${i}@school.edu.tw` })),
+      );
+      expect(res.status).toBe(200);
+    }
+    for (let i = 0; i < ACCOUNT_LIMITS.register.max; i++) {
+      expect((await register(post('/api/auth/register', registration()))).status).toBe(200);
+    }
+    expect((await register(post('/api/auth/register', registration()))).status).toBe(429);
+  });
+});
+
 describe('驗證信箱', () => {
   it('還沒驗證的帳號不能登入，並提示可重寄驗證信', async () => {
     await register(post('/api/auth/register', registration()));
@@ -376,9 +391,10 @@ describe('登入', () => {
     );
   });
 
-  it('登入次數超過限制後回 429', async () => {
+  it('同一個 IP 的登入次數超過限制後回 429', async () => {
     const user = await seedStudent();
-    for (let i = 0; i < 20; i++) await loginAs(user.email, 'x'.repeat(8) + i);
+    const sameIp = post('/api/auth/login', {});
+    for (let i = 0; i < LIMITS.login.max; i++) rateLimit(sameIp, 'login');
     expect((await loginAs(user.email)).status).toBe(429);
   });
 });
