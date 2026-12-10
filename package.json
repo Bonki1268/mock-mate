@@ -15,6 +15,7 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "db:migrate:dev": "prisma migrate dev",
+    "db:seed-initial": "tsx --env-file-if-exists=.env scripts/seed-initial.ts",
     "db:up": "docker compose -f compose.dev.yaml up -d --wait",
     "db:down": "docker compose -f compose.dev.yaml down",
     "worker": "tsx --env-file-if-exists=.env server/worker.ts",
