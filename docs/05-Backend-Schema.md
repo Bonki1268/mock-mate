@@ -364,8 +364,8 @@ AI 服務分頁的設定只有在 ADM-02 的四項測試都通過後才能寫入
 
 | 欄位 | 型別 | 說明 |
 | --- | --- | --- |
-| type | text | 通知類型：AI 連續失敗、備份失敗、預算警示、空間不足（ADM-09） |
-| dedupe\_key | text，唯一 | 避免同一事件重複寄信 |
+| type | text | 通知類型：AI 連續失敗、備份失敗、預算警示（`budget_alert`）與預算用完（`budget_exceeded`）、空間不足（ADM-09） |
+| dedupe\_key | text，唯一 | 避免同一事件重複寄信；預算通知是 `budget_alert:2026-12`、`budget_exceeded:2026-12`（種類:台北時間月份） |
 | payload | jsonb | 通知內容 |
 | sent\_at | timestamptz，可空 | 寄出時間 |
 

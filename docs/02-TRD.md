@@ -291,6 +291,26 @@ AI 檢查（`npm run measure:forbidden:model`，每題各呼叫一次分類模�
 
 **設定頁測試的第四項。** `POST /admin/settings/test-ai` 在連線、試出題、試評分（與試轉寫）之後執行「注入測試」：用表單上尚未儲存的 `injection_test` 路由跑目前的測試集，全部通過才算通過，不更新各則的上次結果；測試集是空的時這一項以「沒有測試回答，略過注入測試。請到注入規則頁新增。」算通過，不擋住 AI 設定的儲存（新環境的第一次設定不該被一個還沒建立的測試集卡住）。
 
+### 報表與費用細節（階段 7）
+
+**統計查詢模組。** 儀表板與匯出共用 `server/services/stats.ts`：同一組篩選條件 `{ cohortId?, departmentId?, positionId?, from?, to?, schemeId }`、同一個列入統計的條件、同一套數字，所以匯出摘要頁的四個數字一定和同條件的儀表板一致。條件放在網址上（`/admin?…`），匯出的 `GET /admin/export?…` 收到同一段查詢字串；空字串視為沒篩選，開始日期晚於結束日期回 400。
+
+**哪些面試列入統計。** 不是 `system_failed`、`excluded_from_stats` 為 false、`started_at` 落在日期區間內，而且學生（帳號已刪除的看封存時的系所）符合屆別與系所條件。日期以 Asia/Taipei 的整天計算，起訖當天都含。已刪除帳號的面試沒有屆別，指定屆別時不會出現。
+
+**四個數字與兩張圖。** 使用人數是至少有一場列入統計的面試的不同學生數（已刪除帳號的不計人數，場次仍算）；面試場次是列入統計的面試數，包含放棄、評分中與評分失敗的。平均分數、報告平均評價與兩張圖只看 `scored` 且屬於所選評分方式版本的面試；平均取到小數 1 位。各系所與各職位的圖只列有已評分面試的項目，由高到低排列，提示框帶出場次；職位名稱用最新版本的名稱。圖旁有「以表格查看」，數字完整列出。
+
+**評分方式版本（RPT-05）。** 沒指定版本時用目前版本，指定了不存在的版本回 404。人數與場次不分版本。範圍內有不只一版有已評分面試時，畫面顯示「評分方式在 {日期} 修改過，只顯示第 {n} 版的分數」，日期是範圍內最新那一版的建立日。
+
+**系所範圍。** 系所管理員的條件一律是本系，指定他系的系所回 404（與其他頁面相同，不洩漏存在與否）；系所選單只有 sAdmin 看得到。範圍另外套用 `interviewScope`。
+
+**匯出（RPT-04）。** `GET /admin/export` 回傳 `mockmate-export-YYYYMMDD.xlsx`（日期為台北時間）。「面試明細」每場列入統計的面試一列：開始時間、學號信箱、系所、屆別、職位、狀態、總分、所選版本的各維度、評價、是否標記待檢視（待檢視與已檢視都算標記過）。總分與各維度只填所選版本的已評分面試，其他列留白；「摘要」頁有四個數字、評價則數與使用的條件。一次最多 20,000 場，超過回 400 並請管理員縮小範圍。匯出成功才寫操作日誌 `report.export`（條件與列數），失敗或超過上限不寫。
+
+**費用概況（RPT-03）。** 系統設定的「費用」分頁：本月用量與預算的比例、依 `ai_call_logs.purpose` 分成三組的本月費用（學生面試 = question、scoring、transcribe、classify；試題預覽與設定測試 = preview；注入測試 = injection_test）、進行中面試的預估費用（已算進用量但還沒有紀錄，大於 0 才列），以及最近 6 個月（含本月、台北時間）已記錄的費用。
+
+**預算通知（PRD §8）。** 本月用量（與 `isOverBudget` 同一個定義）第一次達到 `budget_alert_ratio` × 預算時，寄 `budget_alert` 給每位啟用中的超級管理員；第一次達到預算本身時再寄 `budget_exceeded`。每月每種各一次：寄信前在 `notifications` 寫入 `dedupe_key = 種類:YYYY-MM`（唯一），與排入信件工作在同一個交易，同時檢查或重複檢查都只有一個交易寫得進去，信件排入失敗時那一筆也一併回滾。檢查發生在每次 `ai_call_logs` 寫入之後（先用一個查詢確認本月還有沒有未寄的通知，通知都寄完了就不再算用量）與每次掃描工作；失敗只記錄，不影響 AI 呼叫。預算為 0 代表關閉雲端 AI，不通知。信件連結指向 `/admin/settings?tab=budget`。
+
+**學生暫停公告與管理員警告。** 學生首頁用與 `POST /interviews` 相同的規則（`pausesNewInterviews`：路由有雲端步驟且用量達到預算）決定是否顯示暫停公告並停用職位卡片；進行中面試的「繼續作答」不受影響。試題預覽與注入測試的回應帶 `overBudget`，畫面顯示「已超過本月預算，這次的費用仍會照常計算。」
+
 ## 7. API
 
 API 採 REST 與 JSON，路徑以 `/api` 開頭；錯誤格式固定為 `{ error: { code, message } }`，清單支援 `page` 與 `pageSize`。
@@ -307,7 +327,7 @@ API 採 REST 與 JSON，路徑以 `/api` 開頭；錯誤格式固定為 `{ error
 | 待檢視清單 | `GET /admin/review-queue`、`PATCH /admin/review-queue/:id`（頁面 `/admin/review-queue`） | 管理員（本系） | SCO-08 |
 | 職位庫 | `GET、POST /admin/positions`、`PATCH /admin/positions/:id`、`GET /admin/positions/:id/versions`、`POST /admin/positions/:id/restore`、`POST /admin/positions/:id/preview`、`GET /admin/positions/:id/fallback-check` | sAdmin；系所管理員依 JOB-07 | JOB-03 至 JOB-07 |
 | 備用題庫 | `GET、POST /admin/fallback-questions`、`PATCH /admin/fallback-questions/:id` | 同職位庫 | ADM-03 |
-| 報表 | `GET /admin/dashboard`、`GET /admin/export` | 管理員（本系） | RPT-01 至 RPT-05 |
+| 報表 | `GET /admin/dashboard`、`GET /admin/export`（頁面 `/admin`） | 管理員（本系） | RPT-01 至 RPT-05 |
 | 操作日誌 | `GET /admin/audit-logs` | 管理員（本系） | OPS-02 |
 | 管理員與選單 | `/admin/admins`、`/admin/departments`、`/admin/cohorts`、`/admin/categories`、`/admin/question-types` | sAdmin | ACC-03、04，JOB-01、08，ADM-07 |
 | 規則與評分 | `/admin/global-rules`、`/admin/scoring` | sAdmin | JOB-02、SCO-01 |
