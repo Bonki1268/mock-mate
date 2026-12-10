@@ -1,6 +1,6 @@
 import type { Prisma } from '@/server/generated/prisma/client';
 import { getDb } from '@/server/db';
-import { classifyInjection, MODEL_RISK_THRESHOLD } from '@/server/ai/injection-classifier';
+import { classifyInjections, MODEL_RISK_THRESHOLD } from '@/server/ai/injection-classifier';
 import type { RouterDeps } from '@/server/ai/router';
 import { countedInStats } from '@/server/repos/scope';
 import { activeInjectionRules } from '@/server/services/injection-rules';
@@ -25,8 +25,8 @@ export type InjectionFindings = {
 
 /**
  * SEC-03：用啟用中的規則偵測每一題的回答，命中的題 injection_risk 是 1，其餘是 0。
- * 設定「用 AI 再檢查注入」開啟時，規則沒命中的非空回答再交給 classify 路由，風險分數達門檻就標記；
- * 分類失敗的題目 injection_risk 留空，評分照常進行。偵測只標記，不改變也不阻擋評分。
+ * 設定「用 AI 再檢查注入」開啟時，規則沒命中的非空回答合併成一次 classify 呼叫，風險分數達門檻就標記；
+ * 分類失敗（含回傳的題號不一致）時這些題目的 injection_risk 留空，評分照常進行。偵測只標記，不改變也不阻擋評分。
  */
 export async function detectInjectionFlags(
   db: Db,
@@ -39,8 +39,7 @@ export async function detectInjectionFlags(
   const risks = new Map<number, number | null>();
   const ruleSeqs: number[] = [];
   const hitRules = new Map<string, string>();
-  const modelSeqs: number[] = [];
-  let modelRisk = 0;
+  const unhit: ScoredAnswer[] = [];
 
   for (const a of answers) {
     const hits = detectInjection(a.text, rules);
@@ -54,10 +53,18 @@ export async function detectInjectionFlags(
       risks.set(a.seq, 0);
       continue;
     }
-    const risk = await classifyInjection(deps, a.text, opts);
-    risks.set(a.seq, risk);
+    risks.set(a.seq, null);
+    unhit.push(a);
+  }
+
+  const modelSeqs: number[] = [];
+  let modelRisk = 0;
+  const modelRisks = unhit.length > 0 ? await classifyInjections(deps, unhit, opts) : null;
+  for (const { seq } of unhit) {
+    const risk = modelRisks?.get(seq) ?? null;
+    risks.set(seq, risk);
     if (risk !== null && risk >= MODEL_RISK_THRESHOLD) {
-      modelSeqs.push(a.seq);
+      modelSeqs.push(seq);
       modelRisk = Math.max(modelRisk, risk);
     }
   }

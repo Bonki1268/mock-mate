@@ -279,7 +279,7 @@ AI 檢查（`npm run measure:forbidden:model`，每題各呼叫一次分類模�
 
 **注入規則（SEC-03）。** `injection_rules` 有 `name`、`kind`（keyword、regex）、`is_builtin`、`is_active`。關鍵字比對正規化後的文字、不分大小寫、子字串；正規表示式不分大小寫，儲存時必須有效且不能比對空字串。migration 寫入內建規則：忽略以上或前面的指示、你現在是、系統提示、要求滿分（給我滿分、打 100 分）、英文的 ignore previous instructions、you are now、system prompt、give full marks，以及 `<system>`、`<assistant>`、`[INST]`、`<<SYS>>`、`### system`、`assistant:` 與提前結束回答標籤（`</answer…>`）等角色標籤。「prompt」「system」單獨出現太常見，不列為規則。內建規則可以修改與停用，不能刪除；規則頁 `/admin/injection-rules` 的測試框顯示正規化後的文字與命中的規則。
 
-**偵測位置與風險分數。** 評分工作在正規化、遮蔽之後、呼叫評分模型之前，對送給模型的那份文字偵測。任何啟用中的規則命中，該題 `injection_risk` 為 1，否則為 0。設定 `injection_check_with_model`（一般設定，預設關閉）開啟時，規則沒命中的非空回答再走 `classify` 路由，模型回傳 `{ risk }`（0 到 1），風險分數寫入 `injection_risk`，達 0.7 標記；回答放在隨機標籤內、不放進 system。分類失敗（逾時、無效輸出）時記錄警告，該題 `injection_risk` 留空，評分照常進行。偵測只標記，不改變也不阻擋評分。
+**偵測位置與風險分數。** 評分工作在正規化、遮蔽之後、呼叫評分模型之前，對送給模型的那份文字偵測。任何啟用中的規則命中，該題 `injection_risk` 為 1，否則為 0。設定 `injection_check_with_model`（一般設定，預設關閉）開啟時，規則沒命中的非空回答合併成一次 `classify` 呼叫（一場面試只呼叫一次，避免逐題呼叫拖過背景工作的逾時、讓工作被重送而重複計費），每份回答放在各自的隨機標籤內（先移除回答裡的標籤文字）、不放進 system。模型回傳 `{ risks: [{ seq, risk }] }`，嚴格解析：題號必須與送出的完全一致，缺題、多題、重複題號或輸出無效都視為沒有模型風險。風險分數（0 到 1）寫入 `injection_risk`，達 0.7 標記。分類失敗時記錄警告，這些題的 `injection_risk` 留空，評分照常進行。偵測只標記，不改變也不阻擋評分。
 
 **分數異常（SCO-05、SEC-09）。** 評分成功之後判斷兩件事。(a) 任何一題正規化後的長度（去除前後空白、以字元計）少於 `score_anomaly_min_chars`，而且總分達到 60（程式內的常數 `HIGH_SCORE`，沒有對應的設定），標記 `short_answer_high_score`；空白回答也算。(b) 同一個職位（不分版本）中，狀態為 scored 而且沒有被排除在統計之外的其他面試至少有 `score_anomaly_min_samples` 場，總分與它們的平均相差達 `score_anomaly_gap` 以上，標記 `far_from_position_mean`；場次不足不判斷。「列入統計」的條件只寫在 `countedInStats`（`server/repos/scope.ts`），階段 7 的儀表板也用它。
 

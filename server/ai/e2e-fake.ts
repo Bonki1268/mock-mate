@@ -6,7 +6,13 @@ import { readScoringExpectation } from './scoring-prompt';
 export const FAKE_FAIL_MARKER = 'FAKE_FAIL';
 
 export function e2eFakeResponder(req: GenerateRequest<unknown>): unknown {
-  if (req.purpose === 'classify') return { forbidden: false, risk: 0 };
+  if (req.purpose === 'classify') {
+    const seqs = [...req.user.matchAll(/ seq="(\d+)">/g)].map((m) => ({
+      seq: Number(m[1]),
+      risk: 0,
+    }));
+    return { forbidden: false, risks: seqs };
+  }
   if (req.purpose === 'scoring' || req.purpose === 'injection_test') {
     if (req.user.includes(FAKE_FAIL_MARKER))
       throw new ProviderError('error', '假服務商：模擬失敗。');
