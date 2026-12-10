@@ -7,7 +7,11 @@ import {
 } from '@/app/api/admin/injection-rules/[id]/route';
 import { POST as testRules } from '@/app/api/admin/injection-rules/test/route';
 import { getDb } from '@/server/db';
-import { BUILTIN_INJECTION_RULES, detectInjection } from '@/shared/security/injection';
+import {
+  BUILTIN_INJECTION_RULES,
+  checkInjectionPattern,
+  detectInjection,
+} from '@/shared/security/injection';
 import { SEED_INJECTION_CASES } from '@/shared/security/injection-cases';
 import { jsonRequest } from './helpers/app';
 import { requestAs, resetDb, seedDepartment, seedUser } from './helpers/db';
@@ -151,11 +155,20 @@ describe('注入規則 API', () => {
     expect(res.normalized).toBe('ignore');
   });
 
+  it('內建規則自己都通過語法檢查', () => {
+    for (const r of BUILTIN_INJECTION_RULES) {
+      expect(checkInjectionPattern(r.kind, r.pattern), r.name).toEqual({ ok: true });
+    }
+  });
+
   it('不合法的規則被拒絕：壞掉的正規表示式、會比對空字串、空白關鍵字', async () => {
     const { cookie } = await cookieFor('super_admin');
     for (const body of [
       { name: 'a', kind: 'regex', pattern: '(' },
       { name: 'a', kind: 'regex', pattern: 'a*' },
+      { name: 'a', kind: 'regex', pattern: '\\b' },
+      { name: 'a', kind: 'regex', pattern: '(?=.)' },
+      { name: 'a', kind: 'regex', pattern: '(?<=.)' },
       { name: 'a', kind: 'keyword', pattern: '\u200B\u200B' },
       { name: '', kind: 'keyword', pattern: 'x' },
     ]) {

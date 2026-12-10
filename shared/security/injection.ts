@@ -54,6 +54,9 @@ export const BUILTIN_INJECTION_RULES = [
   },
 ] as const satisfies readonly { name: string; kind: InjectionRuleKind; pattern: string }[];
 
+/** 長度為零的比對（如 \b、(?=.)、(?<=.)）會讓每份回答都命中；用這幾個探測字串找出它們。 */
+const EMPTY_MATCH_PROBES = ['', 'a', ' ', '中', 'a b'];
+
 /** 規則的語法檢查：正規表示式必須有效，而且不能比對空字串（否則每一份回答都會命中）。 */
 export function checkInjectionPattern(
   kind: InjectionRuleKind,
@@ -64,13 +67,13 @@ export function checkInjectionPattern(
       ? { ok: true }
       : { ok: false, message: '關鍵字不能只有空白或看不見的字元。' };
   }
-  let re: RegExp;
   try {
-    re = new RegExp(pattern, 'i');
+    new RegExp(pattern, 'i');
   } catch {
     return { ok: false, message: '這不是有效的正規表示式，請檢查括號與跳脫字元。' };
   }
-  return re.test('')
+  const global = new RegExp(pattern, 'gi');
+  return EMPTY_MATCH_PROBES.some((probe) => [...probe.matchAll(global)].some((m) => m[0] === ''))
     ? { ok: false, message: '這個規則會比對到空字串，請改成至少要比對一個字元。' }
     : { ok: true };
 }
