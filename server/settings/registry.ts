@@ -264,7 +264,7 @@ export const SETTINGS = {
     secret: false,
     tab: 'budget',
     label: '預算警示比例',
-    help: '用量達到預算的這個比例時通知超級管理員。建議 0.8。',
+    help: '用量達到預算的這個比例時通知超級管理員。建議 0.8；填 0 代表不寄這封警示（用完預算時仍會通知）。',
   }),
   // 資料保存
   retention_days: def({

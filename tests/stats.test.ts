@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { getDb } from '@/server/db';
 import { GET as dashboardRoute } from '@/app/api/admin/dashboard/route';
 import { getDashboard, resolveStatsFilter } from '@/server/services/stats';
 import { requestAs, resetDb, seedCohort, seedDepartment, seedUser } from './helpers/db';
@@ -268,6 +269,24 @@ describe('系所範圍', () => {
     ).rejects.toMatchObject({
       status: 404,
     });
+  });
+
+  it('系所管理員指定只有他系用過的職位：404，摘要不會印出那個職位的名稱', async () => {
+    const { cs, ee } = await twoDepartments();
+    const other = await seedReportPosition(base, '他系才有的職位');
+    const scheme = await getDb().scoringScheme.findFirstOrThrow({ where: { isCurrent: true } });
+    await seedReportInterview(base, {
+      studentId: (await seedReportStudent(ee.id)).id,
+      versionId: other.versionId,
+      schemeId: scheme.id,
+      totalScore: 70,
+    });
+    await expect(
+      resolveStatsFilter(deptAdmin(cs.id), { positionId: other.positionId }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(resolveStatsFilter(root, { positionId: other.positionId })).resolves.toMatchObject(
+      { positionId: other.positionId },
+    );
   });
 
   it('API：系所管理員指定他系是 404、學生是 403、沒登入是 401，條件放在網址上', async () => {

@@ -63,6 +63,13 @@ export async function resolveStatsFilter(actor: Admin, query: ReportQuery): Prom
   ) {
     throw new AppError('not_found', '找不到這個系所。');
   }
+  if (
+    actor.role === 'dept_admin' &&
+    query.positionId &&
+    !(await listInterviewPositions(actor)).some((p) => p.id === query.positionId)
+  ) {
+    throw new AppError('not_found', '找不到這個職位。');
+  }
   const db = getDb();
   let schemeId: string | null;
   if (query.schemeId) {

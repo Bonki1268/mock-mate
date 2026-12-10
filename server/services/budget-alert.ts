@@ -34,7 +34,10 @@ export async function checkBudgetAlerts(now = new Date()): Promise<BudgetKind[]>
   ]);
   if (budget <= 0) return [];
   const spent = await monthlySpend(db, now);
-  const due = pending.filter((k) => spent >= (k === 'budget_alert' ? budget * ratio : budget));
+  // 警示比例 0 代表不寄「接近預算」的警示，否則每月第一次檢查就會寄出。
+  const due = pending.filter((k) =>
+    k === 'budget_alert' ? ratio > 0 && spent >= budget * ratio : spent >= budget,
+  );
   if (due.length === 0) return [];
 
   // 第一次啟動佇列要建立連線與佇列，不能佔用交易的逾時。

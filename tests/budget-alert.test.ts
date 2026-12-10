@@ -126,6 +126,14 @@ describe('預算警示信', () => {
     expect(await queued()).toEqual([]);
   });
 
+  it('警示比例 0 不寄接近預算的警示，用完預算時仍會通知', async () => {
+    await setBudget(10, 0);
+    await log(1);
+    expect(await checkBudgetAlerts(NOW)).toEqual([]);
+    await log(10);
+    expect(await checkBudgetAlerts(NOW)).toEqual(['budget_exceeded']);
+  });
+
   it('進行中面試的預估費用也算，掃描工作會補檢查', async () => {
     await setBudget(10);
     await log(7);
