@@ -1,10 +1,15 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { POST as logout } from '@/app/api/auth/logout/route';
+import { hashPassword } from '@/server/auth/password';
+import { sessionCookie } from '@/server/auth/session';
 import { getDb } from '@/server/db';
+import { login as logIn } from '@/server/services/auth';
 import { getDashboard } from '@/server/services/stats';
 import { runRetention } from '@/server/services/retention';
 import { updateSettings } from '@/server/settings/service';
 import type { Actor } from '@/server/auth/actor';
 import type { UserId } from '@/shared/ids';
+import { jsonRequest } from './helpers/app';
 import { resetDb, seedCohort, seedDepartment, seedUser } from './helpers/db';
 import { seedRichInterview } from './helpers/retention';
 
@@ -129,6 +134,23 @@ describe('保存期限的匿名化（OPS-01）', () => {
       [active.user.id, hasRecentInterview.user.id, newcomer.user.id, admin.id].sort(),
     );
     expect(await getDb().session.count({ where: { userId: idleWithOldLogin.user.id } })).toBe(0);
+  });
+
+  it('昨天登入後登出的學生不會被刪：登出會刪掉 session，所以要看最後登入時間', async () => {
+    const { user } = await seedStudent();
+    await getDb().user.update({
+      where: { id: user.id },
+      data: { passwordHash: await hashPassword('correct horse battery') },
+    });
+    const { token } = await logIn({ email: user.email, password: 'correct horse battery' });
+    const cookie = sessionCookie(token).split(';')[0]!;
+    const res = await logout(jsonRequest('/api/auth/logout', {}, { cookie }));
+    expect(res.status).toBe(200);
+    expect(await getDb().session.count({ where: { userId: user.id } })).toBe(0);
+
+    const tomorrow = new Date(Date.now() + 86_400_000);
+    expect(await runRetention(tomorrow)).toEqual({ anonymizedInterviews: 0, deletedStudents: 0 });
+    expect(await getDb().user.count({ where: { id: user.id } })).toBe(1);
   });
 
   it('每次執行寫一筆摘要的操作日誌，沒有操作者', async () => {

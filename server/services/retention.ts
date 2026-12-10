@@ -85,6 +85,7 @@ export async function runRetention(
       where: {
         role: 'student',
         createdAt: { lt: cutoff },
+        OR: [{ lastLoginAt: null }, { lastLoginAt: { lt: cutoff } }],
         interviews: { none: {} },
         sessions: { none: { lastSeenAt: { gte: cutoff } } },
       },

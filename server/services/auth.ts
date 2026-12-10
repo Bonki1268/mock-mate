@@ -157,7 +157,7 @@ export async function login(input: LoginInput): Promise<{ role: Actor['role']; t
   }
   await db.user.update({
     where: { id: user.id },
-    data: { failedLoginCount: 0, lockedUntil: null },
+    data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() },
   });
   const { token } = await createSession(user.id as UserId);
   return { role: user.role, token };

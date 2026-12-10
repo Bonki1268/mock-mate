@@ -114,6 +114,8 @@ model User {
   consentAt        DateTime?    @map("consent_at") @db.Timestamptz
   failedLoginCount Int          @default(0) @map("failed_login_count")
   lockedUntil      DateTime?    @map("locked_until") @db.Timestamptz
+  // null 代表從沒登入過；保存期限看這個欄位，不看會被登出刪掉的 session
+  lastLoginAt      DateTime?    @map("last_login_at") @db.Timestamptz
   createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz
   department       Department?  @relation(fields: [departmentId], references: [id])
