@@ -69,9 +69,12 @@ export async function getSettingsForAdmin(): Promise<Record<SettingKey, unknown>
 export async function updateSettings(
   actor: SuperAdmin,
   patch: SettingsPatch,
-  ctx: { ip: string },
+  ctx: {
+    ip: string;
+    /** 從哪個版本還原；有值時只寫入和目前不同的設定，操作日誌記為 settings.restore。 */ restoreOf?: string;
+  },
 ): Promise<void> {
-  const entries: [SettingKey, unknown][] = [];
+  let entries: [SettingKey, unknown][] = [];
   const issues: { key: string; message: string }[] = [];
   for (const [key, value] of Object.entries(patch)) {
     if (!(key in SETTINGS)) {
@@ -89,6 +92,12 @@ export async function updateSettings(
 
   await getDb().$transaction(async (tx) => {
     const before = await readAll(tx);
+    if (ctx.restoreOf) {
+      entries = entries.filter(([k, v]) => JSON.stringify(before[k]) !== JSON.stringify(v));
+      if (entries.length === 0) {
+        throw new AppError('validation_error', '目前的設定已經和這個版本一樣，不需要還原。');
+      }
+    }
     for (const [key, value] of entries) {
       const data = {
         value: encode(key, value),
@@ -110,8 +119,9 @@ export async function updateSettings(
       ) as Prisma.InputJsonObject;
     await writeAudit(tx, {
       actorId: actor.userId,
-      action: 'settings.update',
-      targetType: 'settings',
+      action: ctx.restoreOf ? 'settings.restore' : 'settings.update',
+      targetType: ctx.restoreOf ? 'setting_version' : 'settings',
+      targetId: ctx.restoreOf,
       before: view(before),
       after: view(after),
       ip: ctx.ip,

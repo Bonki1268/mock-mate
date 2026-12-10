@@ -72,7 +72,7 @@ describe('系統設定 API', () => {
     const keys = Object.keys(await read(cookie));
     expect(keys).toContain('smtp_host');
     expect(keys).not.toContain('ai_api_keys');
-    expect(keys).not.toContain('retention_days');
+    expect(keys).toContain('retention_days');
   });
 
   it('SMTP 密碼加密儲存，讀取時只看到末四碼，操作日誌不含密碼', async () => {

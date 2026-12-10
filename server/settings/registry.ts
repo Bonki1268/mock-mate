@@ -70,7 +70,7 @@ export const SETTINGS = {
     secret: false,
     tab: 'general',
     label: '可註冊的信箱網域',
-    help: '只有這些網域的信箱能註冊，例如 school.edu.tw。留空代表暫不開放註冊。',
+    help: '只有這些網域的信箱能註冊，例如 school.edu.tw。留空代表暫不開放註冊。建議只填學校發給學生的信箱網域，一行一個。',
   }),
   student_id_pattern: def({
     schema: z.string().refine((v) => {
@@ -85,7 +85,7 @@ export const SETTINGS = {
     secret: false,
     tab: 'general',
     label: '學號格式',
-    help: '信箱 @ 前面必須符合的格式，不分大小寫。例如 b\\d{8} 代表 b 開頭加 8 位數字。留空代表不檢查。想讓系統從學號判斷系所與畢業屆別，就用具名群組標出位置：year 是入學年度，dept 是系所，例如 b(?<year>\\d{3})(?<dept>\\d{2})\\d{3}。再到「系所與屆別」頁填各代碼的意思；沒有這兩個群組就不判斷。',
+    help: '信箱 @ 前面必須符合的格式，不分大小寫。例如 b\\d{8} 代表 b 開頭加 8 位數字。留空代表不檢查，建議填上學校學號的格式。想讓系統從學號判斷系所與畢業屆別，就用具名群組標出位置：year 是入學年度，dept 是系所，例如 b(?<year>\\d{3})(?<dept>\\d{2})\\d{3}。再到「系所與屆別」頁填各代碼的意思；沒有這兩個群組就不判斷。',
   }),
   token_ttl_minutes: def({
     schema: posInt.max(10080),
@@ -174,7 +174,7 @@ export const SETTINGS = {
     secret: false,
     tab: 'ai',
     label: 'AI 連線與用途路由',
-    help: '設定要用哪些 AI 服務，以及每個用途依序嘗試哪些模型。本地端模型放前面、雲端放後面，本地失敗時自動改用雲端。',
+    help: '設定要用哪些 AI 服務，以及每個用途依序嘗試哪些模型。建議本地端模型放前面、雲端放後面，本地失敗時自動改用雲端。',
   }),
   ai_api_keys: def({
     schema: AiApiKeys,
@@ -182,7 +182,7 @@ export const SETTINGS = {
     secret: true,
     tab: 'ai',
     label: 'AI 金鑰',
-    help: '依連線分別保存，儲存後只顯示末四碼。本地端伺服器通常不需要金鑰。',
+    help: '依連線分別保存，儲存後只顯示末四碼。建議只填雲端連線的金鑰；本地端伺服器通常不需要金鑰。',
   }),
   banned_check_with_model: def({
     schema: z.boolean(),
@@ -190,7 +190,7 @@ export const SETTINGS = {
     secret: false,
     tab: 'ai',
     label: '用 AI 再檢查禁問題目',
-    help: '開啟後，出題結果由 AI 判斷是否觸及禁問主題，關鍵字只負責挑出可疑題目；AI 無法判斷時才照關鍵字擋下。量測時擋下 100% 的改寫禁問題、誤擋不到 1%，只用關鍵字是 66% 與 15%。每場約多一筆分類費用，使用「分類檢查」的模型。',
+    help: '開啟後，出題結果由 AI 判斷是否觸及禁問主題，關鍵字只負責挑出可疑題目；AI 無法判斷時才照關鍵字擋下。量測時擋下 100% 的改寫禁問題、誤擋不到 1%，只用關鍵字是 66% 與 15%。每場約多一筆分類費用，使用「分類檢查」的模型。建議預算允許就開啟。',
   }),
   // 信件
   smtp_host: def({
@@ -199,7 +199,7 @@ export const SETTINGS = {
     secret: false,
     tab: 'mail',
     label: 'SMTP 主機',
-    help: '學校提供的寄信伺服器位址。',
+    help: '學校提供的寄信伺服器位址。建議向計算機中心索取，例如 smtp.school.edu.tw。',
   }),
   smtp_port: def({
     schema: z.number().int().min(1).max(65535),
@@ -215,7 +215,7 @@ export const SETTINGS = {
     secret: false,
     tab: 'mail',
     label: 'SMTP 帳號',
-    help: '寄信伺服器的登入帳號。',
+    help: '寄信伺服器的登入帳號。建議使用專用的寄信帳號，不要用個人帳號。',
   }),
   smtp_password: def({
     schema: z.string(),
@@ -223,7 +223,7 @@ export const SETTINGS = {
     secret: true,
     tab: 'mail',
     label: 'SMTP 密碼',
-    help: '儲存後只顯示末四碼。',
+    help: '寄信伺服器的登入密碼，儲存後只顯示末四碼。建議定期更換，更換後按「寄送測試信」確認。',
   }),
   mail_from: def({
     schema: z.string(),
@@ -231,7 +231,7 @@ export const SETTINGS = {
     secret: false,
     tab: 'mail',
     label: '寄件人',
-    help: '信件顯示的寄件人，例如 模擬面試 <mock@school.edu.tw>。',
+    help: '信件顯示的寄件人，例如 模擬面試 <mock@school.edu.tw>。建議用學校網域的信箱，比較不會被當成垃圾信。',
   }),
   mail_templates: def({
     schema: MailTemplates,
@@ -239,7 +239,7 @@ export const SETTINGS = {
     secret: false,
     tab: 'mail',
     label: '信件範本',
-    help: '{{link}} 會換成實際連結，{{email}} 換成收件人的信箱，{{minutes}} 換成連結的有效分鐘數。',
+    help: '{{link}} 會換成實際連結，{{email}} 換成收件人的信箱，{{minutes}} 換成連結的有效分鐘數。建議先用預設範本，只改學校名稱與語氣。',
   }),
   // 費用
   monthly_budget: def({
@@ -273,7 +273,7 @@ export const SETTINGS = {
     secret: false,
     tab: 'retention',
     label: '資料保存天數',
-    help: '超過天數的面試會匿名化。建議 365 天。',
+    help: '超過天數的面試會匿名化，只留分數與系所供統計。建議 365 天（一個學年）。',
   }),
   backup_keep_count: def({
     schema: posInt,
@@ -281,7 +281,7 @@ export const SETTINGS = {
     secret: false,
     tab: 'retention',
     label: '保留備份份數',
-    help: '本機與異地都只保留最近這幾份。建議 14 份。',
+    help: '每天備份一份，本機與異地都只保留最近這幾份，也是刪除後資料最長還會留在備份的天數。建議 14 份。',
   }),
   backup_offsite_endpoint: def({
     schema: z.string(),
@@ -289,7 +289,7 @@ export const SETTINGS = {
     secret: false,
     tab: 'retention',
     label: '異地備份網址',
-    help: 'S3 相容物件儲存的網址。留空代表不做異地備份。',
+    help: 'S3 相容物件儲存的網址，例如 https://s3.example.edu.tw。留空代表不做異地備份；建議一定要設定，備份才不會跟系統放在同一台機器。',
   }),
   backup_offsite_bucket: def({
     schema: z.string(),
@@ -297,7 +297,7 @@ export const SETTINGS = {
     secret: false,
     tab: 'retention',
     label: '異地備份儲存桶',
-    help: '存放備份檔的 bucket 名稱。',
+    help: '存放備份檔的 bucket 名稱。建議專用一個 bucket，不要和其他資料混用。',
   }),
   backup_offsite_access_key: def({
     schema: z.string(),
@@ -305,7 +305,7 @@ export const SETTINGS = {
     secret: false,
     tab: 'retention',
     label: '異地備份存取代號',
-    help: 'Access key。',
+    help: 'Access key。建議使用只能讀寫這個 bucket 的專用金鑰。',
   }),
   backup_offsite_secret_key: def({
     schema: z.string(),
@@ -313,7 +313,7 @@ export const SETTINGS = {
     secret: true,
     tab: 'retention',
     label: '異地備份密鑰',
-    help: '儲存後只顯示末四碼。',
+    help: 'Secret key，儲存後只顯示末四碼。建議定期更換。',
   }),
 } satisfies Record<string, SettingDef<z.ZodType>>;
 

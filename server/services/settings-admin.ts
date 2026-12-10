@@ -1,15 +1,17 @@
 import { writeAudit } from '@/server/audit';
 import { getDb } from '@/server/db';
 import { AppError } from '@/server/errors';
+import { requireUuid } from '@/server/services/ids';
 import type { Actor } from '@/server/auth/actor';
 import { sendMail } from '@/server/mail/send';
 import { isEditable } from '@/server/settings/editable';
 import { getSettingsForAdmin, updateSettings, type SettingsPatch } from '@/server/settings/service';
 import type { AiConfig } from '@/shared/schemas/ai';
-import { SETTING_KEYS, type SettingKey } from '@/server/settings/registry';
+import { SETTING_KEYS, SETTINGS, type SettingKey } from '@/server/settings/registry';
 
 type SuperAdmin = Extract<Actor, { role: 'super_admin' }>;
 type Ctx = { ip: string };
+const NOT_FOUND = '找不到這個設定版本，請重新整理頁面。';
 
 export async function readEditableSettings(): Promise<Partial<Record<SettingKey, unknown>>> {
   const all = await getSettingsForAdmin();
@@ -59,4 +61,58 @@ export async function sendTestEmail(actor: SuperAdmin, to: string, ctx: Ctx): Pr
       ip: ctx.ip,
     }),
   );
+}
+
+export type SettingVersionView = {
+  id: string;
+  versionNo: number;
+  isCurrent: boolean;
+  createdAt: Date;
+  createdBy: string | null;
+  fields: { label: string; value: string }[];
+};
+
+const display = (v: unknown): string =>
+  v === undefined || v === '' ? '' : typeof v === 'string' ? v : JSON.stringify(v, null, 2);
+
+/** ADM-06：每次儲存都存一份快照（不含機密）；最新的一份就是目前的設定。版本號依儲存先後從 1 起算。 */
+export async function listSettingVersions(): Promise<SettingVersionView[]> {
+  const rows = await getDb().settingVersion.findMany({
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  });
+  const ids = [...new Set(rows.flatMap((r) => (r.createdBy ? [r.createdBy] : [])))];
+  const emails = new Map(
+    (
+      await getDb().user.findMany({ where: { id: { in: ids } }, select: { id: true, email: true } })
+    ).map((u) => [u.id, u.email]),
+  );
+  const keys = SETTING_KEYS.filter(isEditable);
+  return rows
+    .map((r, i) => {
+      const snapshot = r.snapshot as Record<string, unknown>;
+      return {
+        id: r.id,
+        versionNo: i + 1,
+        isCurrent: i === rows.length - 1,
+        createdAt: r.createdAt,
+        createdBy: r.createdBy ? (emails.get(r.createdBy) ?? '（帳號已刪除）') : null,
+        fields: keys.map((k) => ({ label: SETTINGS[k].label, value: display(snapshot[k]) })),
+      };
+    })
+    .reverse();
+}
+
+/**
+ * 把設定還原成某一版快照裡的值，存成新的一版。機密（密碼、金鑰）不在快照裡，所以不會被還原；
+ * AI 連線設定要先通過測試才能儲存，也不還原，其餘已開放修改的設定逐項還原。
+ */
+export async function restoreSettingVersion(actor: SuperAdmin, versionId: string, ctx: Ctx) {
+  requireUuid(versionId, NOT_FOUND);
+  const version = await getDb().settingVersion.findUnique({ where: { id: versionId } });
+  if (!version) throw new AppError('not_found', NOT_FOUND);
+  const snapshot = version.snapshot as Record<string, unknown>;
+  const patch = Object.fromEntries(
+    SETTING_KEYS.filter((k) => isEditable(k) && k in snapshot).map((k) => [k, snapshot[k]]),
+  ) as SettingsPatch;
+  await updateSettings(actor, patch, { ...ctx, restoreOf: versionId });
 }

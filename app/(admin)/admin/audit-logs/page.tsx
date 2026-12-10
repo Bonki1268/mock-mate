@@ -60,7 +60,12 @@ export default async function AuditLogsPage({ searchParams }: { searchParams: Pr
         </p>
       </div>
 
-      <form method="GET" action="/admin/audit-logs" role="search" className="flex flex-wrap items-end gap-3">
+      <form
+        method="GET"
+        action="/admin/audit-logs"
+        role="search"
+        className="flex flex-wrap items-end gap-3"
+      >
         <Field label="開始日期">
           <Input type="date" name="from" defaultValue={query.from ?? ''} />
         </Field>
@@ -84,7 +89,10 @@ export default async function AuditLogsPage({ searchParams }: { searchParams: Pr
           </Select>
         </Field>
         <Button type="submit">篩選</Button>
-        <Link href="/admin/audit-logs" className="inline-flex min-h-11 items-center text-primary underline">
+        <Link
+          href="/admin/audit-logs"
+          className="inline-flex min-h-11 items-center text-primary underline"
+        >
           清除篩選
         </Link>
       </form>
@@ -110,7 +118,9 @@ export default async function AuditLogsPage({ searchParams }: { searchParams: Pr
           <tbody>
             {result.items.map((item) => (
               <tr key={item.id}>
-                <Td className="tabular whitespace-nowrap align-top">{formatDateTime(item.createdAt)}</Td>
+                <Td className="tabular whitespace-nowrap align-top">
+                  {formatDateTime(item.createdAt)}
+                </Td>
                 <Td className="break-all align-top">
                   {item.actorId ? (item.actorEmail ?? '（帳號已刪除）') : '系統'}
                   <span className="block text-caption text-ink-soft">{item.ip}</span>
