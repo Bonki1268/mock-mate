@@ -16,6 +16,13 @@ export const SEND_EMAIL_QUEUE_OPTIONS = {
 export const GENERATE_INTERVIEW_QUEUE = 'generate-interview';
 export const SCORE_INTERVIEW_QUEUE = 'score-interview';
 export const SWEEP_INTERVIEWS_QUEUE = 'sweep-interviews';
+export const BACKUP_QUEUE = 'backup';
+
+/** 手動備份帶資料列的 id；每日排程的備份沒有，由工作自己建立資料列。 */
+export type BackupJob = { backupId?: string };
+
+/** 備份失敗會記錄並通知，不自動重試；逾時與「卡住的備份」的判斷一致（2 小時）。 */
+export const BACKUP_QUEUE_OPTIONS = { retryLimit: 0, expireInSeconds: 2 * 3600 } as const;
 
 export type GenerateInterviewJob = { interviewId: string };
 /** round 是進入 scoring 時的輪次；面試之後重新評分，輪次不符的舊工作就不再算數。 */
@@ -46,6 +53,7 @@ const QUEUES = [
   [SEND_EMAIL_QUEUE, SEND_EMAIL_QUEUE_OPTIONS],
   [GENERATE_INTERVIEW_QUEUE, GENERATE_INTERVIEW_QUEUE_OPTIONS],
   [SCORE_INTERVIEW_QUEUE, SCORE_INTERVIEW_QUEUE_OPTIONS],
+  [BACKUP_QUEUE, BACKUP_QUEUE_OPTIONS],
 ] as const;
 
 let bossPromise: Promise<PgBoss> | undefined;
@@ -90,6 +98,10 @@ export async function enqueueEmail(
 /** 同一場面試同時間只排一個出題工作，重複送出也只會處理一次。 */
 export async function enqueueGeneration(job: GenerateInterviewJob): Promise<void> {
   await (await getBoss()).send(GENERATE_INTERVIEW_QUEUE, job, { singletonKey: job.interviewId });
+}
+
+export async function enqueueBackup(job: BackupJob, tx: Prisma.TransactionClient) {
+  await (await getBoss()).send(BACKUP_QUEUE, job, { db: inTransaction(tx) });
 }
 
 export async function enqueueScoring(job: ScoreInterviewJob, tx: Prisma.TransactionClient) {

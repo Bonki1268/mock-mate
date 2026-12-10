@@ -20,6 +20,15 @@ CMD ["npx", "prisma", "migrate", "deploy"]
 
 FROM base AS runtime
 ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0
+# 每日備份由 worker 執行 pg_dump，版本要和資料庫伺服器（postgres:17）的主版本相同；Debian 內建的是 15，所以改用 PostgreSQL 官方套件庫。
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
+  && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor -o /usr/share/keyrings/pgdg.gpg \
+  && echo "deb [signed-by=/usr/share/keyrings/pgdg.gpg] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
+  && apt-get update \
+  && apt-get install -y --no-install-recommends postgresql-client-17 \
+  && apt-get purge -y --auto-remove curl gnupg \
+  && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 mockmate && mkdir -p /backups && chown mockmate /backups
 COPY --from=build --chown=mockmate /app/.next/standalone ./
 COPY --from=build --chown=mockmate /app/.next/static ./.next/static

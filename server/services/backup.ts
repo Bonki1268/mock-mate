@@ -1,0 +1,267 @@
+import { createReadStream, existsSync } from 'node:fs';
+import { mkdir, rename, rm, stat } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import { Prisma, type Backup, type BackupType } from '@/server/generated/prisma/client';
+import { writeAudit } from '@/server/audit';
+import type { Actor } from '@/server/auth/actor';
+import { getDb } from '@/server/db';
+import { getEnv } from '@/server/env';
+import { AppError } from '@/server/errors';
+import { enqueueBackup } from '@/server/jobs/queue';
+import { logger } from '@/server/logger';
+import { loadOffsiteStore } from '@/server/services/offsite-store';
+import { requireUuid } from '@/server/services/ids';
+import { runDump } from '@/server/services/pg-dump';
+import { getSetting } from '@/server/settings/service';
+
+type SuperAdmin = Extract<Actor, { role: 'super_admin' }>;
+type Ctx = { ip: string };
+
+const TAIPEI_OFFSET_MS = 8 * 3_600_000;
+/** 備份工作的處理時限，也是「卡住的備份」的判斷：超過就視為中斷。 */
+export const BACKUP_EXPIRE_SECONDS = 2 * 3600;
+const NOT_FOUND = '找不到這份備份。';
+
+/** mockmate-YYYYMMDD-HHmmss.dump，時間為台北時間。 */
+export function backupFileName(at: Date): string {
+  const t = new Date(at.getTime() + TAIPEI_OFFSET_MS).toISOString();
+  return `mockmate-${t.slice(0, 10).replaceAll('-', '')}-${t.slice(11, 19).replaceAll(':', '')}.dump`;
+}
+
+function freeFileName(dir: string, at: Date): string {
+  let t = at;
+  while (existsSync(join(dir, backupFileName(t)))) t = new Date(t.getTime() + 1000);
+  return backupFileName(t);
+}
+
+const isUniqueViolation = (e: unknown) =>
+  e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
+
+const CONFLICT = '已經有一份備份正在進行，請等它完成後再試。';
+
+/** 上一次備份跑到一半就中斷（程序被關掉、worker 停了），讓它不要永遠擋住之後的備份。 */
+export async function failStaleBackups(now = new Date()): Promise<string[]> {
+  const db = getDb();
+  const stale = await db.backup.findMany({
+    where: {
+      status: 'running',
+      startedAt: { lt: new Date(now.getTime() - BACKUP_EXPIRE_SECONDS * 1000) },
+    },
+    select: { id: true },
+  });
+  if (stale.length === 0) return [];
+  const ids = stale.map((s) => s.id);
+  await db.backup.updateMany({
+    where: { id: { in: ids }, status: 'running' },
+    data: {
+      status: 'failed',
+      finishedAt: now,
+      errorMessage: '備份中斷：超過 2 小時沒有完成，可能是系統重新啟動。',
+    },
+  });
+  return ids;
+}
+
+async function createRunning(
+  db: Prisma.TransactionClient,
+  type: BackupType,
+  now: Date,
+): Promise<Backup> {
+  try {
+    return await db.backup.create({
+      data: { type, startedAt: now, fileName: freeFileName(getEnv().BACKUP_DIR, now) },
+    });
+  } catch (e) {
+    if (isUniqueViolation(e)) throw new AppError('conflict', CONFLICT);
+    throw e;
+  }
+}
+
+/** ADM-10：建立一筆進行中的備份並排入工作；已有備份在跑就回 409。 */
+export async function requestManualBackup(actor: SuperAdmin, ctx: Ctx, now = new Date()) {
+  await failStaleBackups(now);
+  return getDb().$transaction(async (tx) => {
+    const backup = await createRunning(tx, 'manual', now);
+    await writeAudit(tx, {
+      actorId: actor.userId,
+      action: 'backup.create',
+      targetType: 'backup',
+      targetId: backup.id,
+      after: { type: 'manual', fileName: backup.fileName },
+      ip: ctx.ip,
+    });
+    await enqueueBackup({ backupId: backup.id }, tx);
+    return toView(backup);
+  });
+}
+
+/** 備份工作的進入點：手動備份帶 backupId，排程的每日備份沒有，由這裡建立資料列。 */
+export async function runBackup(opts: { backupId?: string } = {}, now = new Date()): Promise<void> {
+  await failStaleBackups(now);
+  const db = getDb();
+  let backup: Backup;
+  if (opts.backupId) {
+    const found = await db.backup.findUnique({ where: { id: opts.backupId } });
+    // 資料列已經被標為中斷或不存在：這個工作過期了，什麼都不做。
+    if (found?.status !== 'running') return;
+    backup = found;
+  } else {
+    try {
+      backup = await createRunning(db, 'auto', now);
+    } catch (e) {
+      if (e instanceof AppError && e.code === 'conflict') {
+        logger.warn('daily backup skipped: another backup is running');
+        return;
+      }
+      throw e;
+    }
+  }
+  await execute(backup);
+}
+
+async function execute(backup: Backup): Promise<void> {
+  const db = getDb();
+  const dir = getEnv().BACKUP_DIR;
+  const finalPath = join(dir, backup.fileName);
+  const partialPath = `${finalPath}.partial`;
+  let sizeBytes: number | undefined;
+  let offsite: Prisma.BackupUpdateInput = {};
+  let error: string | undefined;
+
+  try {
+    await mkdir(dir, { recursive: true });
+    sizeBytes = await runDump(getEnv().PG_DUMP_COMMAND, getEnv().DATABASE_URL, partialPath);
+    await rename(partialPath, finalPath);
+    await db.backup.update({ where: { id: backup.id }, data: { sizeBytes } });
+  } catch (e) {
+    sizeBytes = undefined;
+    error = `本機備份失敗：${message(e)}`;
+    await rm(partialPath, { force: true });
+  }
+
+  if (sizeBytes !== undefined) {
+    try {
+      const store = await loadOffsiteStore();
+      if (!store) {
+        offsite = { offsiteStatus: 'not_configured' };
+      } else {
+        await store.put(backup.fileName, finalPath, sizeBytes);
+        offsite = { offsiteStatus: 'ok' };
+      }
+    } catch (e) {
+      offsite = { offsiteStatus: 'failed' };
+      error = `異地備份失敗：${message(e)}`;
+    }
+  }
+
+  await db.backup.update({
+    where: { id: backup.id },
+    data: {
+      ...offsite,
+      status: error ? 'failed' : 'ok',
+      finishedAt: new Date(),
+      errorMessage: error ?? null,
+    },
+  });
+  // 本機檔案寫成功就輪替，否則異地連續失敗時，本機的備份會一直累積到把磁碟塞滿。
+  if (sizeBytes !== undefined) {
+    await pruneBackups().catch((err) => logger.error({ err }, 'backup pruning failed'));
+  }
+}
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * 只留最新的 backup_keep_count 份（本機有檔案的），更舊的連同異地的那份一起刪。異地刪不掉的先留著，下次再試。
+ * 也順手清掉比最舊保留份更早、沒有檔案的失敗紀錄，不讓紀錄無限增長。
+ */
+export async function pruneBackups(): Promise<number> {
+  const db = getDb();
+  const keep = await getSetting('backup_keep_count');
+  const kept = await db.backup.findMany({
+    where: { sizeBytes: { not: null } },
+    orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+    skip: keep,
+  });
+  const remote = await loadOffsiteStore().catch(() => null);
+  let removed = 0;
+  for (const old of kept) {
+    if (old.offsiteStatus === 'ok' && remote) {
+      try {
+        await remote.delete(old.fileName);
+      } catch (err) {
+        logger.error({ err, backup: old.id }, 'offsite backup delete failed');
+        continue;
+      }
+    }
+    await rm(join(getEnv().BACKUP_DIR, basename(old.fileName)), { force: true });
+    await db.backup.delete({ where: { id: old.id } });
+    removed += 1;
+  }
+  const oldestKept = await db.backup.findFirst({
+    where: { sizeBytes: { not: null } },
+    orderBy: [{ startedAt: 'asc' }, { id: 'asc' }],
+  });
+  if (oldestKept) {
+    await db.backup.deleteMany({
+      where: {
+        sizeBytes: null,
+        status: { not: 'running' },
+        startedAt: { lt: oldestKept.startedAt },
+      },
+    });
+  }
+  return removed;
+}
+
+export type BackupView = ReturnType<typeof toView>;
+
+function toView(b: Backup) {
+  return {
+    id: b.id,
+    type: b.type,
+    status: b.status,
+    offsiteStatus: b.offsiteStatus,
+    fileName: b.fileName,
+    sizeBytes: b.sizeBytes === null ? null : Number(b.sizeBytes),
+    startedAt: b.startedAt,
+    finishedAt: b.finishedAt,
+    errorMessage: b.errorMessage,
+    /** 本機有檔案才能下載。 */
+    downloadable: b.sizeBytes !== null,
+  };
+}
+
+export async function listBackups(limit = 30) {
+  const rows = await getDb().backup.findMany({
+    orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+    take: limit,
+  });
+  return rows.map(toView);
+}
+
+/** ADM-10：開啟備份檔供下載，並寫入操作日誌。檔案不在本機（已被輪替刪除或本機備份失敗）回 404。 */
+export async function openBackupDownload(actor: SuperAdmin, id: string, ctx: Ctx) {
+  requireUuid(id, NOT_FOUND);
+  const backup = await getDb().backup.findUnique({ where: { id } });
+  if (!backup || backup.sizeBytes === null) throw new AppError('not_found', NOT_FOUND);
+  const path = join(getEnv().BACKUP_DIR, basename(backup.fileName));
+  const size = await stat(path).then(
+    (s) => s.size,
+    () => null,
+  );
+  if (size === null) {
+    throw new AppError('not_found', '備份檔已經不在伺服器上了，可能已被輪替刪除。');
+  }
+  await getDb().$transaction((tx) =>
+    writeAudit(tx, {
+      actorId: actor.userId,
+      action: 'backup.download',
+      targetType: 'backup',
+      targetId: backup.id,
+      after: { fileName: backup.fileName },
+      ip: ctx.ip,
+    }),
+  );
+  return { fileName: backup.fileName, size, stream: () => createReadStream(path) };
+}

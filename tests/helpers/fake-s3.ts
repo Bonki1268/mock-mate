@@ -1,0 +1,54 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
+export type FakeS3 = {
+  url: string;
+  /** 路徑（含 bucket）對內容。 */
+  objects: Map<string, Buffer>;
+  authorizations: string[];
+  /** 之後的 PUT 與 DELETE 都回傳 500。 */
+  failing: boolean;
+  close(): Promise<void>;
+};
+
+async function body(req: IncomingMessage): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks);
+}
+
+/** 行程內的 S3 相容 HTTP 伺服器：只支援這支程式用到的 PutObject 與 DeleteObject（路徑式）。 */
+export async function startFakeS3(): Promise<FakeS3> {
+  const fake: FakeS3 = {
+    url: '',
+    objects: new Map(),
+    authorizations: [],
+    failing: false,
+    close: () => new Promise((resolve) => server.close(() => resolve())),
+  };
+  const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    void (async () => {
+      const path = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname.slice(1));
+      const data = await body(req);
+      fake.authorizations.push(String(req.headers.authorization ?? ''));
+      if (fake.failing) {
+        res.writeHead(500, { 'content-type': 'application/xml' });
+        res.end('<Error><Code>InternalError</Code><Message>boom</Message></Error>');
+        return;
+      }
+      if (req.method === 'PUT') {
+        fake.objects.set(path, data);
+        res.writeHead(200, { etag: '"fake"' });
+      } else if (req.method === 'DELETE') {
+        fake.objects.delete(path);
+        res.writeHead(204);
+      } else {
+        res.writeHead(405);
+      }
+      res.end();
+    })();
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  fake.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return fake;
+}
