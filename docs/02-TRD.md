@@ -317,17 +317,17 @@ AI 檢查（`npm run measure:forbidden:model`，每題各呼叫一次分類模�
 
 **備份工作（OPS-03、ADM-10）。** 佇列 `backup`，worker 每天台北時間 03:00 排程執行（pg-boss `schedule` 帶 `tz: Asia/Taipei`），後台也能隨時手動觸發。檔名 `mockmate-YYYYMMDD-HHmmss.dump`（台北時間），內容是 `pg_dump --format=custom` 從標準輸出寫入 `BACKUP_DIR`：先寫成 `.partial`，檢查檔頭是 `PGDMP`、大小不為 0 之後才改名，所以資料夾裡不會有半成品。指令由環境變數 `PG_DUMP_COMMAND`（預設 `pg_dump`，以空白分隔）決定；連線資訊從 `DATABASE_URL` 拆成 `--host`、`--port`、`--username`、`--dbname` 參數，密碼只放在子程序的 `PGPASSWORD`，不會出現在指令列。正式環境的映像檔安裝與資料庫伺服器同主版本的 `postgresql-client-17`（PostgreSQL 官方套件庫）。開發機沒有 `pg_dump` 時，用 `PG_DUMP_COMMAND="sh scripts/pg-dump-dev.sh"`，由 `compose.dev.yaml` 的 Postgres 容器執行；包裝指令會拿掉 `--host`、`--port`（容器內連不到開發機的 127.0.0.1:55432）。
 
-**備份紀錄。** 每次備份一筆 `backups`：手動備份由 API 先建立 `running` 的資料列再排入工作，每日備份由工作自己建立。`backups` 有部分唯一索引（`status = 'running'` 的列最多一筆），所以同一時間只會有一個備份在跑：手動觸發遇到進行中的備份回 409，每日備份略過。進行中超過 2 小時（也是工作的 `expireInSeconds`）的列，在下一次備份或手動觸發時標為失敗（備份中斷）並通知，不會永遠擋住之後的備份。`status` 是本機與異地都成功才是 `ok`；本機是否成功看 `size_bytes` 是否有值。
+**備份紀錄。** 每次備份一筆 `backups`：手動備份由 API 先建立 `running` 的資料列再排入工作，每日備份由工作自己建立。`backups` 有部分唯一索引（`status = 'running'` 的列最多一筆），所以同一時間只會有一個備份在跑：手動觸發遇到進行中的備份回 409，每日備份略過。進行中超過 2 小時（也是工作的 `expireInSeconds`）的列，在下一次備份或手動觸發時標為失敗（備份中斷）並通知，不會永遠擋住之後的備份。`status` 是本機與異地都成功才是 `ok`；本機是否成功看 `size_bytes` 是否有值。備份跑完之後的每一次寫入都只更新仍是 `running` 的列，已經被標為中斷的備份不會變回成功；在記下檔案大小之前就被標為中斷的，刪掉剛寫好的檔案、不上傳。標為中斷時一併刪掉它的 `.partial` 檔。
 
 **異地備份。** 本機備份成功後，經 `OffsiteStore` 介面上傳（實作是 AWS SDK v3 的 `PutObject`，`forcePathStyle: true`，區域固定 `us-east-1`），金鑰取自後台設定（密鑰以 AES-256-GCM 加密儲存）。網址留空時 `offsite_status = not_configured`（狀態頁顯示警告，不算失敗）；填了網址卻缺儲存桶、存取代號或密鑰，備份失敗並通知。異地上傳失敗就是備份失敗（`offsite_status = failed`），但本機的檔案保留、仍可下載。單元測試用行程內的假 S3 HTTP 伺服器。
 
-**保留份數。** 本機寫成功之後（不論異地結果）只留最新的 `backup_keep_count` 份有本機檔案的備份：更舊的先刪異地物件，刪成功才刪本機檔與資料列；異地刪不掉的留到下次再試。比最舊保留份更早、沒有檔案的失敗紀錄一併清掉。
+**保留份數。** 本機寫成功之後（不論異地結果），本機與異地各自輪替：異地只留最新的 `backup_keep_count` 份 `offsite_status = ok` 的副本，本機只留最新的 `backup_keep_count` 份還有本機檔案的備份。最新一份 `status = ok` 的備份兩邊都不刪，所以異地連續失敗好幾天，之前成功的異地副本與最新一份成功的本機檔案都還在。超出異地份數的先刪異地物件，刪成功才刪本機檔與資料列；異地刪不掉、或異地設定清空或不完整時，那一筆連本機檔案整筆留著，下次再試，不會留下沒人管的異地物件。只超出本機份數、異地副本還要留的，刪本機檔並記下 `local_deleted_at`（清單顯示「已輪替刪除」，不能下載）；異地沒有副本的連資料列一起刪。比最舊保留份更早、沒有檔案的失敗紀錄一併清掉。
 
 **下載。** `GET /admin/backups/:id/download` 串流傳送檔案（`application/octet-stream`），只有 sAdmin；本機沒有檔案（失敗或已被輪替刪除）回 404。手動觸發寫 `backup.create`、下載寫 `backup.download` 操作日誌。還原資料庫是工程師的工作（階段 9 的操作手冊），後台沒有還原。
 
-**保存期限（OPS-01）。** 佇列 `retention`，每天台北時間 03:30 執行。`started_at` 早於 `retention_days`、狀態已結束（scored、score_failed、abandoned、system_failed）而且仍有學生的面試，每批 500 筆匿名化：寫入 `archived_department_id`、`archived_cohort_id`（學生當時的系所與屆別），`student_id` 設為空；清掉 `answers.raw_text`、`masked_text`、`feedback`，`interview_scores.comment`，`interviews.prompt_text`、`scoring_prompt_text`、`feedback_summary`、`rating_comment`、`review_note`。分數、總分、狀態、職位版本、評價分數與標記原因保留，統計與匯出改讀封存的系所與屆別。重跑不會再選到已匿名化的面試。接著刪除沒有任何面試、註冊早於期限、`retention_days` 內沒有 session 活動的學生帳號。每次執行寫一筆 `retention.run` 摘要操作日誌（`actor_id` 為空、`ip` 為 `system`，內容是天數、截止時間、匿名化場數與刪除帳號數）。
+**保存期限（OPS-01）。** 佇列 `retention`，每天台北時間 03:30 執行。`started_at` 早於 `retention_days`、狀態已結束（scored、score_failed、abandoned、system_failed）而且仍有學生的面試，每批 500 筆匿名化：寫入 `archived_department_id`、`archived_cohort_id`（學生當時的系所與屆別），`student_id` 設為空；清掉 `answers.raw_text`、`masked_text`、`feedback`，`interview_scores.comment`，`interviews.prompt_text`、`scoring_prompt_text`、`feedback_summary`、`rating_comment`、`review_note`。分數、總分、狀態、職位版本、評價分數與標記原因保留，統計與匯出改讀封存的系所與屆別。重跑不會再選到已匿名化的面試。匿名化時，該場面試 `interview.review` 操作日誌 `before`、`after` 裡的檢視備註（`reviewNote`）換成 `[已匿名化]`。接著刪除沒有任何面試、註冊早於期限、`retention_days` 內沒有登入（`users.last_login_at`，每次成功登入時寫入；從沒登入過為空）也沒有 session 活動的學生帳號。只看 session 不夠：登出、重設密碼與停用都會刪掉 session。每次執行寫一筆 `retention.run` 摘要操作日誌（`actor_id` 為空、`ip` 為 `system`，內容是天數、截止時間、匿名化場數與刪除帳號數）。
 
-**學生資料刪除（ACC-12）。** `DELETE /admin/students/:id`，body `{ email }` 必須等於該學生的信箱（不分大小寫），否則 400。系所管理員限本系，他系回 404。同一個交易內：作答中的面試改為 `abandoned`、全部面試以和保存期限相同的方式匿名化、刪除 `users`（`sessions` 與 `email_tokens` 隨之刪除）。學生還有出題中或評分中的面試時回 409。操作日誌 `student.delete` 的 `before` 只有信箱的 SHA-256 雜湊與面試數，不留明碼。
+**學生資料刪除（ACC-12）。** `DELETE /admin/students/:id`，body `{ email }` 必須等於該學生的信箱（不分大小寫），否則 400。系所管理員限本系，他系回 404。同一個交易內：作答中的面試改為 `abandoned`、全部面試以和保存期限相同的方式匿名化、刪除 `users`（`sessions` 與 `email_tokens` 隨之刪除）。交易先 `SELECT … FOR UPDATE` 鎖住學生（開始面試也鎖這一列）與他所有的面試（送出答案也鎖面試列），再檢查有沒有出題中或評分中的面試，有就回 409；同時送出最後一題的請求完成後才檢查，看得到剛改成的評分中。出題與評分工作寫回結果時也要求面試仍有學生，所以途中被匿名化的面試不會被寫回文字；已匿名化的評分失敗面試不能重新評分（409）。操作日誌 `student.delete` 的 `before` 只有信箱的 SHA-256 雜湊與面試數，不留明碼。
 
 **個資同意說明（ACC-10）。** 註冊頁的說明由 `shared/consent.ts` 產生，保存天數取自 `retention_days`，備份天數取自 `backup_keep_count`（每天一份，所以份數就是天數）。
 
@@ -335,9 +335,9 @@ AI 檢查（`npm run measure:forbidden:model`，每題各呼叫一次分類模�
 
 | 通知 | `type` | `dedupe_key` | 頻率 |
 | --- | --- | --- | --- |
-| AI 連續失敗 | `ai_failures` | `ai_failures:<時間>` | 最近 5 筆 `ai_call_logs`（不分用途）都不是 `ok`，在寫入失敗的紀錄之後檢查；6 小時內最多一封 |
+| AI 連續失敗 | `ai_failures` | `ai_failures:<時間>` | 最近 5 次路由呼叫（不分用途）的最終結果都失敗：每次呼叫依序試完各步驟之後在 `ai_routed_calls` 記一筆，一次呼叫寫幾筆 `ai_call_logs` 都只算一次；管理員的預覽與注入測試、被預算擋下沒有呼叫的不算。6 小時內最多一封 |
 | 備份失敗 | `backup_failed` | `backup_failed:<備份 id>` | 每份失敗的備份一封（含被標為中斷的） |
-| 空間不足 | `storage_low` | `storage_low:<台北日期>` | 每天 08:00 檢查 `BACKUP_DIR` 所在磁碟（`fs.statfs`），剩餘不到 10% 或不到 2 GB，每天最多一封 |
+| 空間不足 | `storage_low` | `storage_low:<台北日期>` | 每天 08:00 檢查 `BACKUP_DIR` 所在磁碟（`fs.statfs`），剩餘不到 10% 或不到 2 GB，每個台北日期最多一封（只看日期，不看距離上一封幾小時） |
 | 預算警示、預算用完 | `budget_alert`、`budget_exceeded` | `種類:YYYY-MM` | 階段 7，改由 `sendAdminAlert` 寄出，行為不變 |
 
 **系統狀態頁（ADM-08）。** `/admin/status` 與 `GET /admin/status`，sAdmin。最近 7 天：每個用途的 AI 呼叫次數與成功率；成功的呼叫中本地端連線的比例；本地端步驟失敗、而該用途的路由後面還有雲端步驟的次數與原因（逾時、錯誤、輸出不合格）；改用備用題的面試場數；本月費用與預算比例；最近一次備份的本機與異地結果（分開顯示，異地未設定是警告）；備份資料夾所在磁碟的剩餘與總量，以及 `pg_database_size`。同一頁有備份清單、「立即備份」與下載連結。

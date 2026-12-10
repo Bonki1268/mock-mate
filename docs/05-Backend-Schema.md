@@ -1,6 +1,6 @@
 # Backend Schema：資料怎麼存
 
-資料庫使用 PostgreSQL，共 27 張資料表，分成五組：帳號、職位庫、面試與評分、設定與安全、紀錄與維運。
+資料庫使用 PostgreSQL，共 28 張資料表，分成五組：帳號、職位庫、面試與評分、設定與安全、紀錄與維運。
 
 共通規則：
 
@@ -58,6 +58,7 @@ erDiagram
 | consent\_at | timestamptz，可空 | 同意個資說明的時間（ACC-10） |
 | failed\_login\_count | int | 連續登入失敗次數 |
 | locked\_until | timestamptz，可空 | 鎖定到期時間 |
+| last\_login\_at | timestamptz，可空 | 最後一次成功登入；從沒登入過為空。保存期限判斷閒置學生看這個欄位，因為登出、重設密碼與停用都會刪掉 session（OPS-01） |
 
 ### sessions
 
@@ -314,7 +315,7 @@ AI 服務分頁的設定只有在 ADM-02 的四項測試都通過後才能寫入
 | is\_builtin | boolean | 內建規則（電話、Email、身分證字號）不可刪除 |
 | is\_active | boolean | 是否啟用（ADM-05） |
 
-## 7. 紀錄與維運（4 張）
+## 7. 紀錄與維運（5 張）
 
 ### ai\_call\_logs
 
@@ -334,6 +335,15 @@ AI 服務分頁的設定只有在 ADM-02 的四項測試都通過後才能寫入
 | latency\_ms | int | 回應時間 |
 | status | enum | ok、timeout、error、invalid、busy、too\_long（TRD §6） |
 | error\_message | text，可空 | 失敗原因 |
+
+### ai\_routed\_calls
+
+每次路由呼叫（依序試過各步驟之後）的最終結果一筆；一次呼叫可能寫好幾筆 `ai_call_logs`。AI 連續失敗通知（ADM-09）看這張表。管理員的預覽與注入測試、以及預算擋下而一步都沒呼叫的不記。
+
+| 欄位 | 型別 | 說明 |
+| --- | --- | --- |
+| purpose | enum | 和 `ai_call_logs.purpose` 相同 |
+| ok | boolean | 有一步成功就是 true |
 
 ### audit\_logs
 
@@ -360,6 +370,7 @@ AI 服務分頁的設定只有在 ADM-02 的四項測試都通過後才能寫入
 | started\_at | timestamptz | 開始時間 |
 | finished\_at | timestamptz，可空 | 完成時間 |
 | error\_message | text，可空 | 失敗原因 |
+| local\_deleted\_at | timestamptz，可空 | 本機檔案已輪替刪除、但異地副本還在的時間；這時不能下載 |
 
 ### notifications
 
@@ -380,6 +391,7 @@ AI 服務分頁的設定只有在 ADM-02 的四項測試都通過後才能寫入
 | global\_rule\_versions | is\_current 為 true 的列唯一（部分唯一索引，同一時間只有一個生效版本） |
 | scoring\_schemes | is\_current 為 true 的列唯一（部分唯一索引，同一時間只有一個生效版本） |
 | ai\_call\_logs | created\_at + purpose |
+| ai\_routed\_calls | created\_at |
 | audit\_logs | department\_id + created\_at |
 
 - 系所歸屬：面試不另存系所，一律由學生的 `department_id` 取得；修改學生系所後，歷史紀錄自動歸入新系所（ACC-08）。
@@ -388,5 +400,6 @@ AI 服務分頁的設定只有在 ADM-02 的四項測試都通過後才能寫入
 - 刪除與備份：刪除或匿名化只作用在資料庫，舊備份仍保有原資料，直到依 `backup_keep_count` 輪替刪除；ACC-10 的同意說明需寫明這段期間。
 - 刪除學生資料（ACC-12）：刪除 `users`、`sessions`、`email_tokens`，清空該生的回答文字、回饋、評語、備註與提示詞；面試的分數保留，`student_id` 設為空並寫入 `archived_department_id` 與 `archived_cohort_id`。
 - 保存期限（OPS-01）：worker 每日對超過期限的面試做同樣的匿名化處理。
+- 匿名化時，該場面試 `interview.review` 操作日誌的 `before`、`after` 裡的 `reviewNote` 換成 `[已匿名化]`。
 - 版本預設值：還沒有目前的全域規則或評分方案時，開始第一場面試的交易會把程式內建的預設值寫成第 1 版，`created_by` 填全零的 UUID（系統）。
 - 第二階段預留：`interviews.resume_version_id`、`interview_questions.source` 的 followup、`interview_scores.source` 的 human。
