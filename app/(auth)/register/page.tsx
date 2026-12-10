@@ -10,11 +10,13 @@ export const metadata: Metadata = { title: '註冊' };
 export const dynamic = 'force-dynamic';
 
 export default async function RegisterPage() {
-  const [{ departments, cohorts, studentIdPattern }, domains, backupDays] = await Promise.all([
-    listPublicOptions(),
-    getSetting('allowed_email_domains'),
-    getSetting('backup_keep_count'),
-  ]);
+  const [{ departments, cohorts, studentIdPattern }, domains, retentionDays, backupDays] =
+    await Promise.all([
+      listPublicOptions(),
+      getSetting('allowed_email_domains'),
+      getSetting('retention_days'),
+      getSetting('backup_keep_count'),
+    ]);
   const open = departments.length > 0 && cohorts.length > 0 && domains.length > 0;
   return (
     <AuthCard title="註冊">
@@ -24,6 +26,7 @@ export default async function RegisterPage() {
           cohorts={cohorts}
           studentIdPattern={studentIdPattern}
           domains={domains}
+          retentionDays={retentionDays}
           backupDays={backupDays}
         />
       ) : (

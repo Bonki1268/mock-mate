@@ -14,6 +14,7 @@ import { Select } from '@/components/ui/select';
 import { ResendVerification } from '@/components/auth/resend-verification';
 import { api } from '@/lib/api';
 import { PASSWORD_RULE, RegisterInput } from '@/shared/schemas/auth';
+import { consentPoints } from '@/shared/consent';
 import { parseStudentId } from '@/shared/student-id';
 
 type Props = {
@@ -21,6 +22,8 @@ type Props = {
   cohorts: { id: string; label: string; studentIdCode: string | null }[];
   /** 後台的學號格式；有 year、dept 群組時，輸入信箱就能判斷系所與屆別。 */
   studentIdPattern: string;
+  /** 後台設定的資料保存天數：面試紀錄超過這個天數就匿名化。 */
+  retentionDays: number;
   /** 後台設定的備份保留份數；每日一份，也就是刪除後資料最長還會留在備份的天數。 */
   backupDays: number;
   domains: string[];
@@ -32,6 +35,7 @@ export function RegisterForm({
   departments,
   cohorts,
   studentIdPattern,
+  retentionDays,
   backupDays,
   domains,
 }: Props) {
@@ -139,14 +143,9 @@ export function RegisterForm({
       <div className="rounded-control bg-primary-soft p-4 text-caption text-ink">
         <p className="font-medium">個人資料與 AI 處理說明</p>
         <ul className="mt-1 list-disc space-y-1 pl-5">
-          <li>
-            系統會蒐集你的信箱、系所、畢業屆別，以及面試的回答與分數，用來提供練習與讓系辦了解練習狀況。
-          </li>
-          <li>
-            你的回答會先遮蔽電話、信箱、身分證字號、學號等個資，再送到校外的 AI 服務評分與產生回饋。
-          </li>
-          <li>申請刪除後，資料仍會留在備份檔中，最長保留 {backupDays} 天才會被新的備份取代。</li>
-          <li>請不要在回答裡填寫真實姓名與地址。</li>
+          {consentPoints(retentionDays, backupDays).map((point) => (
+            <li key={point}>{point}</li>
+          ))}
         </ul>
       </div>
       <Checkbox
