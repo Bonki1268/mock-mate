@@ -1,25 +1,141 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { Download } from 'lucide-react';
+import { ReportFilters } from '@/components/admin/report/report-filters';
+import { ScoreBarChart } from '@/components/admin/report/score-bar-chart';
+import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
+import { Card, CardTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
+import { formatDate } from '@/lib/format';
+import { requirePage } from '@/server/auth/page';
+import { AppError } from '@/server/errors';
+import { getDashboard, getStatsOptions, resolveStatsFilter } from '@/server/services/stats';
+import { ReportQuery, reportQueryString } from '@/shared/schemas/report';
 
 export const metadata: Metadata = { title: '儀表板' };
+export const dynamic = 'force-dynamic';
 
-export default function AdminDashboardPage() {
+type Search = Record<string, string | string[] | undefined>;
+
+function StatCard({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
-    <div className="flex max-w-[720px] flex-col gap-6">
-      <h1 className="text-title font-semibold">儀表板</h1>
-      <Card>
-        <EmptyState
-          message="還沒有面試資料。先到系統設定完成基本設定，學生開始練習後這裡就會出現統計。"
-          action={
-            <Button asChild>
-              <Link href="/admin/settings">前往系統設定</Link>
-            </Button>
-          }
-        />
-      </Card>
+    <Card className="flex flex-col gap-1 p-5">
+      <p className="text-admin text-ink-soft">{label}</p>
+      <p className="tabular text-title font-semibold">{value}</p>
+      {note && <p className="tabular text-caption text-ink-soft">{note}</p>}
+    </Card>
+  );
+}
+
+export default async function AdminDashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<Search>;
+}) {
+  const actor = await requirePage(['dept_admin', 'super_admin']);
+  const raw = Object.fromEntries(
+    Object.entries(await searchParams).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]),
+  );
+  const query = ReportQuery.safeParse(raw).data ?? {};
+
+  const filter = await resolveStatsFilter(actor, query).catch((e: unknown) => {
+    if (e instanceof AppError && e.code === 'not_found') notFound();
+    throw e;
+  });
+  const [dashboard, options] = await Promise.all([
+    getDashboard(actor, filter),
+    getStatsOptions(actor),
+  ]);
+  const { cards } = dashboard;
+  const filtered = Object.values(query).some(Boolean);
+  const qs = reportQueryString(query);
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-title font-semibold">儀表板</h1>
+        {cards.interviews > 0 && (
+          <Button asChild variant="secondary">
+            <a href={`/api/admin/export${qs ? `?${qs}` : ''}`}>
+              <Download className="size-4" aria-hidden />
+              匯出 Excel
+            </a>
+          </Button>
+        )}
+      </div>
+      <ReportFilters
+        options={options}
+        schemes={dashboard.schemes}
+        filter={filter}
+        filtered={filtered}
+      />
+
+      {cards.interviews === 0 ? (
+        <Card>
+          {filtered ? (
+            <EmptyState
+              message="沒有符合條件的面試資料。換個條件再找找看。"
+              action={
+                <Button asChild>
+                  <Link href="/admin">清除條件</Link>
+                </Button>
+              }
+            />
+          ) : (
+            <EmptyState
+              message="還沒有面試資料。先到系統設定完成基本設定，學生開始練習後這裡就會出現統計。"
+              action={
+                actor.role === 'super_admin' ? (
+                  <Button asChild>
+                    <Link href="/admin/settings">前往系統設定</Link>
+                  </Button>
+                ) : null
+              }
+            />
+          )}
+        </Card>
+      ) : (
+        <>
+          {dashboard.schemeNotice && (
+            <Alert variant="info">
+              評分方式在 {formatDate(dashboard.schemeNotice.changedAt)} 修改過，只顯示第{' '}
+              {dashboard.schemeNotice.versionNo} 版的分數。
+            </Alert>
+          )}
+          <section aria-label="重點數字" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard label="使用人數" value={String(cards.students)} />
+            <StatCard label="面試場次" value={String(cards.interviews)} />
+            <StatCard
+              label="平均分數"
+              value={cards.averageScore === null ? '—' : String(cards.averageScore)}
+            />
+            <StatCard
+              label="報告平均評價"
+              value={cards.averageRating === null ? '—' : `${cards.averageRating} / 5`}
+              note={`共 ${cards.ratingCount} 則評價`}
+            />
+          </section>
+          <div className="grid gap-4 xl:grid-cols-2">
+            {(
+              [
+                ['各系所平均分數', dashboard.byDepartment],
+                ['各職位平均分數', dashboard.byPosition],
+              ] as const
+            ).map(([title, data]) => (
+              <Card key={title} className="flex flex-col gap-4">
+                <CardTitle>{title}</CardTitle>
+                {data.length === 0 ? (
+                  <p className="text-ink-soft">這個條件下還沒有已評分的面試。</p>
+                ) : (
+                  <ScoreBarChart title={title} data={data} />
+                )}
+              </Card>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }
