@@ -119,8 +119,13 @@ describe('AI 設定測試：語音轉寫', () => {
     expect(result.items[4]!.message).not.toContain('你好');
     expect(result.passed).toBe(true);
     expect(hits.a.map((h) => h.url)).toEqual(['/v1/models', '/v1/audio/transcriptions']);
-    const log = await getDb().aiCallLog.findFirstOrThrow({ where: { purpose: 'transcribe' } });
+    // 試轉寫是管理員的測試：記為 preview，不算進學生的轉寫，也不算進「AI 連續失敗」。
+    const log = await getDb().aiCallLog.findFirstOrThrow({
+      where: { audioSeconds: { not: null } },
+    });
+    expect(log.purpose).toBe('preview');
     expect(Number(log.audioSeconds)).toBe(1.8);
+    expect(await getDb().aiRoutedCall.count({ where: { purpose: 'transcribe' } })).toBe(0);
   });
 
   it('轉出空白文字時失敗，不發憑證', async () => {

@@ -222,6 +222,7 @@ async function trialTranscription(
   const startedAt = Date.now();
   const result = await runSteps(deps, {
     purpose: 'transcribe',
+    logPurpose: 'preview',
     invoke: async (provider, step, timeoutMs) => {
       if (!provider.transcribe) throw new ProviderError('error', '這個連線不支援語音轉寫。');
       const { text, reportedSeconds } = await provider.transcribe({

@@ -124,6 +124,7 @@ async function execute(backup: Backup): Promise<void> {
   let sizeBytes: number | undefined;
   let offsite: Prisma.BackupUpdateManyMutationInput = {};
   let error: string | undefined;
+  let uploadedTo: Awaited<ReturnType<typeof loadOffsiteStore>> = null;
 
   // 跑太久而被 failStaleBackups 標為中斷的備份，之後的結果都不能再寫回去。
   const stillRunning = async (data: Prisma.BackupUpdateManyMutationInput) =>
@@ -150,6 +151,7 @@ async function execute(backup: Backup): Promise<void> {
         offsite = { offsiteStatus: 'not_configured' };
       } else {
         await store.put(backup.fileName, finalPath, sizeBytes);
+        uploadedTo = store;
         offsite = { offsiteStatus: 'ok' };
       }
     } catch (e) {
@@ -164,7 +166,13 @@ async function execute(backup: Backup): Promise<void> {
     finishedAt: new Date(),
     errorMessage: error ?? null,
   });
-  if (!finished) return;
+  if (!finished) {
+    // 這一筆在上傳時被判定中斷、標成失敗，紀錄上不會是異地 ok，輪替永遠刪不到剛傳上去的檔案。
+    await uploadedTo
+      ?.delete(backup.fileName)
+      .catch((err) => logger.error({ err }, 'orphaned off-site backup delete failed'));
+    return;
+  }
   if (error) await notifyFailure(backup.id, error);
   // 本機檔案寫成功就輪替，否則異地連續失敗時，本機的備份會一直累積到把磁碟塞滿。
   if (sizeBytes !== undefined) {

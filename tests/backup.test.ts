@@ -339,6 +339,8 @@ describe('被標為中斷的備份', () => {
     expect(await getDb().backup.findMany()).toMatchObject([
       { status: 'failed', errorMessage: expect.stringContaining('中斷') },
     ]);
+    // 紀錄不是異地 ok，輪替永遠不會刪它的異地副本，所以剛傳上去的要當場刪掉。
+    expect(s3.objects.size).toBe(0);
   });
 
   it('匯出途中被標為中斷：匯出完成後刪掉檔案、不上傳，紀錄維持失敗', async () => {
