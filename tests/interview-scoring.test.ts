@@ -7,6 +7,8 @@ import { SCORE_INTERVIEW_QUEUE_OPTIONS } from '@/server/jobs/queue';
 import { failScoring, scoreForInterview } from '@/server/services/interview-scoring';
 import { sweepInterviews } from '@/server/services/interview-sweep';
 import { getInterview } from '@/server/services/interviews';
+import { anonymizeInterviews } from '@/server/services/retention';
+import type { LLMProvider } from '@/server/ai/provider';
 import { routerDeps } from './helpers/ai';
 import { configureMail, startMailWorker, stopMailWorker } from './helpers/app';
 import { jsonRequest } from './helpers/app';
@@ -242,6 +244,36 @@ describe('評分', () => {
   });
 });
 
+describe('評分途中被匿名化的面試', () => {
+  it('評分結果不寫回已匿名化的面試：沒有分數、回饋、總評與提示詞', async () => {
+    const { id } = await finishInterview(['我的電話是 0912-345-678']);
+    const inner = scorer();
+    const anonymizing: LLMProvider = {
+      generate: async (req) => {
+        await getDb().$transaction((tx) => anonymizeInterviews(tx, [id]));
+        return inner.generate(req);
+      },
+      testConnection: () => inner.testConnection(),
+    };
+
+    expect(await scoreForInterview(await jobOf(id), routerDeps({ anthropic: anonymizing }))).toBe(
+      'skipped',
+    );
+    const row = await interview(id);
+    expect(row).toMatchObject({
+      studentId: null,
+      status: 'scoring',
+      feedbackSummary: null,
+      scoringPromptText: null,
+      totalScore: null,
+    });
+    expect(row.scores).toEqual([]);
+    expect(
+      row.questions.map((q) => [q.answer?.rawText, q.answer?.maskedText, q.answer?.feedback]),
+    ).toEqual([['', '', null]]);
+  });
+});
+
 describe('評分工作與失敗通知', () => {
   it('不是最後一次嘗試就丟出例外讓佇列重試，面試維持評分中', async () => {
     const { id } = await finishInterview(['答']);
@@ -395,6 +427,15 @@ describe('重新評分', () => {
     await scoreForInterview(await jobOf(scoring.id), routerDeps({ anthropic: scorer() }));
     expect((await rescore(cookie, scoring.id)).status).toBe(409);
     expect((await interview(scoring.id)).status).toBe('scored');
+    expect(await queuedScoring()).toEqual([]);
+  });
+
+  it('已經匿名化的評分失敗面試不能重新評分，回 409', async () => {
+    const root = await seedUser({ role: 'super_admin' });
+    const { id } = await failed();
+    await getDb().$transaction((tx) => anonymizeInterviews(tx, [id]));
+    expect((await rescore(await cookieFor(root.id), id)).status).toBe(409);
+    expect((await interview(id)).status).toBe('score_failed');
     expect(await queuedScoring()).toEqual([]);
   });
 

@@ -4,7 +4,7 @@ import { getDb } from '@/server/db';
 import { loadRouterDeps } from '@/server/ai/deps';
 import { FakeProvider } from '@/server/ai/fake-provider';
 import { readAllocation } from '@/server/ai/prompt';
-import { ProviderError } from '@/server/ai/provider';
+import { ProviderError, type LLMProvider } from '@/server/ai/provider';
 import { generateForInterview } from '@/server/services/interview-generation';
 import {
   MAX_QUEUE_WAIT_MS,
@@ -91,6 +91,21 @@ describe('出題工作', () => {
     expect(await generateForInterview(id, deps)).toBe('skipped');
     expect((await interview(id)).questions).toHaveLength(3);
     expect(await getDb().interview.count({ where: { status: 'in_progress' } })).toBe(1);
+  });
+
+  it('出題途中學生被刪除：題目與提示詞不寫回沒有學生的面試', async () => {
+    const { id } = await startOne();
+    const deleting: LLMProvider = {
+      generate: async (req) => {
+        await getDb().interview.update({ where: { id }, data: { studentId: null } });
+        return good.generate(req);
+      },
+      testConnection: () => good.testConnection(),
+    };
+    expect(await generateForInterview(id, routerDeps({ anthropic: deleting }))).toBe('skipped');
+    const row = await interview(id);
+    expect(row).toMatchObject({ studentId: null, status: 'generating', promptText: null });
+    expect(row.questions).toEqual([]);
   });
 
   it('備用題也湊不齊：標為系統故障、退回次數，並通知每一位啟用中的超級管理員', async () => {

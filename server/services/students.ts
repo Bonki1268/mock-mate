@@ -144,6 +144,10 @@ export async function deleteStudent(actor: Admin, id: string, confirmEmail: stri
     if (confirmEmail.trim().toLowerCase() !== target.email.toLowerCase()) {
       throw new AppError('validation_error', '輸入的信箱和這位學生的信箱不一樣，沒有刪除。');
     }
+    // 鎖住學生（開始面試也鎖這一列）與他的每場面試（送出答案也鎖面試列），
+    // 正在送出最後一題的請求完成後才檢查，看得到它剛改成的評分中。
+    await tx.$queryRaw`SELECT id FROM users WHERE id = ${id}::uuid FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM interviews WHERE student_id = ${id}::uuid ORDER BY id FOR UPDATE`;
     const busy = await tx.interview.count({
       where: { studentId: id, status: { in: ['generating', 'scoring'] } },
     });

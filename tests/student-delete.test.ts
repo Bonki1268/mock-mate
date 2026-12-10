@@ -2,11 +2,24 @@ import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { DELETE as deleteRoute } from '@/app/api/admin/students/[id]/route';
 import { getDb } from '@/server/db';
+import { lockInterview } from '@/server/services/interview-state';
 import { jsonRequest } from './helpers/app';
 import { requestAs, resetDb, seedCohort, seedDepartment, seedUser } from './helpers/db';
 import { seedRichInterview } from './helpers/retention';
 
 beforeEach(resetDb);
+
+/** 等到有一個查詢在等別人持有的列鎖。 */
+async function waitForLockWait() {
+  for (let i = 0; i < 200; i += 1) {
+    const [{ waiting }] = await getDb().$queryRaw<{ waiting: number }[]>`
+      SELECT count(*)::int AS waiting FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+    if (waiting > 0) return;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error('刪除沒有等待列鎖');
+}
 
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 const cookieOf = async (userId: string) => (await requestAs(userId)).headers.get('cookie')!;
@@ -129,6 +142,33 @@ describe('刪除學生資料（ACC-12）', () => {
     const res = await del(rootCookie, student.id, student.email);
     expect(res.status).toBe(409);
     expect(await getDb().user.count({ where: { id: student.id } })).toBe(1);
+  });
+
+  it('學生同時送出最後一題：刪除等送出完成後看到評分中，回 409，不匿名化', async () => {
+    const { student, rootCookie } = await setup();
+    const id = await seedRichInterview(student.id, { status: 'in_progress' });
+    let release!: () => void;
+    let locked!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const hasLock = new Promise<void>((r) => (locked = r));
+    const submit = getDb().$transaction(async (tx) => {
+      await lockInterview(tx, id, student.id);
+      locked();
+      await held;
+      await tx.interview.update({ where: { id }, data: { status: 'scoring' } });
+    });
+    await hasLock;
+    const deletion = del(rootCookie, student.id, student.email);
+    await waitForLockWait();
+    release();
+    await submit;
+
+    expect((await deletion).status).toBe(409);
+    expect(await getDb().interview.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      studentId: student.id,
+      status: 'scoring',
+      promptText: '出題提示詞',
+    });
   });
 
   it('不是學生的帳號與不存在的 id 一律 404', async () => {

@@ -66,11 +66,19 @@ export async function generateForInterview(
   }
 
   return db.$transaction(async (tx) => {
-    const won = await transitionInterview(tx, interviewId, 'generating', 'in_progress', {
-      promptText: outcome.promptText,
-      modelName: outcome.modelName,
-      usedFallback: outcome.source === 'fallback',
-    });
+    // 出題途中學生被刪除的面試已經匿名化，題目與提示詞不寫回去。
+    const won = await transitionInterview(
+      tx,
+      interviewId,
+      'generating',
+      'in_progress',
+      {
+        promptText: outcome.promptText,
+        modelName: outcome.modelName,
+        usedFallback: outcome.source === 'fallback',
+      },
+      { studentId: { not: null } },
+    );
     if (!won) return 'skipped';
     await tx.interviewQuestion.createMany({
       data: outcome.questions.map((q, i) => ({

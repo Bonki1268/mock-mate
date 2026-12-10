@@ -1,4 +1,5 @@
 import { getDb } from '@/server/db';
+import type { Prisma } from '@/server/generated/prisma/client';
 import { writeAudit } from '@/server/audit';
 import { AppError } from '@/server/errors';
 import { loadRouterDeps } from '@/server/ai/deps';
@@ -21,6 +22,9 @@ type Admin = Extract<Actor, { role: 'dept_admin' | 'super_admin' }>;
 
 /** 'failed' 代表這一次嘗試沒有評出結果（模型失敗、輸出無效、預算已滿），是否重試由背景工作決定。 */
 export type ScoringAttempt = 'scored' | 'failed' | 'skipped';
+
+/** 學生被刪除或保存期限到了的面試已經匿名化，評分結果不能再寫回去。 */
+const STILL_HAS_STUDENT = { studentId: { not: null } } satisfies Prisma.InterviewWhereInput;
 
 /**
  * SCO-09：評分失敗的面試通知每一位啟用中的超級管理員。
@@ -80,8 +84,8 @@ export async function scoreForInterview(
   for (const q of interview.questions) {
     const text = masked.find((a) => a.seq === q.seq)!.text;
     if (q.answer) {
-      await db.answer.update({
-        where: { id: q.answer.id },
+      await db.answer.updateMany({
+        where: { id: q.answer.id, question: { interview: STILL_HAS_STUDENT } },
         data: { maskedText: text, injectionRisk: injection.risks.get(q.seq) ?? null },
       });
     }
@@ -133,7 +137,7 @@ export async function scoreForInterview(
         flagReasons: reasons,
         ...(reasons.length > 0 && { reviewStatus: 'pending' }),
       },
-      { scoringRound: round },
+      { scoringRound: round, ...STILL_HAS_STUDENT },
     );
     if (!won) return 'skipped';
     if (reasons.length === 0) {
@@ -189,6 +193,9 @@ export async function rescoreInterview(actor: Admin, id: string, ctx: { ip: stri
     });
     if (!visible) throw new AppError('not_found', NOT_FOUND);
     const locked = await lockInterview(tx, id);
+    if (locked?.studentId === null) {
+      throw new AppError('conflict', '這場面試已經匿名化，不能重新評分。');
+    }
     if (locked?.status !== 'score_failed') {
       throw new AppError(
         'conflict',
