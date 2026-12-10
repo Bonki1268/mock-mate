@@ -136,7 +136,13 @@ export async function scoreForInterview(
       { scoringRound: round },
     );
     if (!won) return 'skipped';
-    if (reasons.length > 0) {
+    if (reasons.length === 0) {
+      // 重新評分這一輪沒有標記：上一輪留下的待處理退回 none；已檢視的與「排除在統計之外」都是管理員的決定，不動。
+      await tx.interview.updateMany({
+        where: { id: interviewId, reviewStatus: 'pending' },
+        data: { reviewStatus: 'none' },
+      });
+    } else {
       await writeAudit(tx, {
         actorId: null,
         action: 'interview.flag',

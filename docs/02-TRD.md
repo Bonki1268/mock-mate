@@ -283,7 +283,7 @@ AI 檢查（`npm run measure:forbidden:model`，每題各呼叫一次分類模�
 
 **分數異常（SCO-05、SEC-09）。** 評分成功之後判斷兩件事。(a) 任何一題正規化後的長度（去除前後空白、以字元計）少於 `score_anomaly_min_chars`，而且總分達到 60（程式內的常數 `HIGH_SCORE`，沒有對應的設定），標記 `short_answer_high_score`；空白回答也算。(b) 同一個職位（不分版本）中，狀態為 scored 而且沒有被排除在統計之外的其他面試至少有 `score_anomaly_min_samples` 場，總分與它們的平均相差達 `score_anomaly_gap` 以上，標記 `far_from_position_mean`；場次不足不判斷。「列入統計」的條件只寫在 `countedInStats`（`server/repos/scope.ts`），階段 7 的儀表板也用它。
 
-**標記與待檢視。** `interviews.flag_reasons` 是陣列，每筆 `{ kind, detail }`，由 `shared/interviews/flags.ts` 的 zod 定義：`injection_rule`（題號與命中的規則 id、名稱）、`injection_model`（題號與風險）、`short_answer_high_score`（題號、最低字數、總分）、`far_from_position_mean`（總分、平均、場次、差距）。任何一筆都讓 `review_status` 變成 pending，與分數寫入在同一個交易內，並寫一筆 `interview.flag` 操作日誌；這是系統的動作，`audit_logs.actor_id` 為空、`ip` 是 `system`。
+**標記與待檢視。** `interviews.flag_reasons` 是陣列，每筆 `{ kind, detail }`，由 `shared/interviews/flags.ts` 的 zod 定義：`injection_rule`（題號與命中的規則 id、名稱）、`injection_model`（題號與風險）、`short_answer_high_score`（題號、最低字數、總分）、`far_from_position_mean`（總分、平均、場次、差距）。任何一筆都讓 `review_status` 變成 pending，與分數寫入在同一個交易內，並寫一筆 `interview.flag` 操作日誌；這是系統的動作，`audit_logs.actor_id` 為空、`ip` 是 `system`。重新評分的新一輪沒有任何標記時，`review_status` 若是 pending 就退回 none，已檢視（reviewed）的維持原樣，`excluded_from_stats` 一律不動。
 
 **待檢視清單（SCO-08）。** `GET /admin/review-queue` 只列 pending 與 reviewed，未處理的在前，各自依完成時間新的在前；範圍是 `interviewScope`，系所管理員只看得到本系，他系的面試處理時回 404。`PATCH /admin/review-queue/:id` 可帶備註（最多 500 字）、`reviewed: true`、`excludedFromStats`，只有被標記過的面試能處理（否則 409）；沒有修改分數的欄位。標示已檢視時記錄檢視者，每次修改寫 `interview.review` 操作日誌（含修改前後的值）。面試詳情最上方在面試被標記時顯示標記原因與處理欄位；選單的「待檢視」顯示 pending 的數量，範圍與清單相同。
 
