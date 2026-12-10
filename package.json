@@ -21,6 +21,7 @@
     "worker": "tsx --env-file-if-exists=.env server/worker.ts",
     "create-admin": "tsx --env-file-if-exists=.env scripts/create-admin.ts",
     "postinstall": "prisma generate",
+    "load-test": "tsx --env-file-if-exists=.env scripts/load-test.ts",
     "measure:forbidden": "tsx scripts/measure-forbidden.ts",
     "measure:forbidden:model": "tsx --env-file-if-exists=.env scripts/measure-forbidden-model.ts",
     "smoke:anthropic": "tsx --env-file-if-exists=.env scripts/smoke-anthropic.ts"
