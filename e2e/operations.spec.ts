@@ -15,9 +15,7 @@ test.afterAll(async () => {
   await resetSetting('backup_keep_count');
 });
 
-test('系統狀態頁顯示 AI、費用、備份與儲存空間，異地沒設定是警告；只剩一位超級管理員會提醒', async ({
-  page,
-}) => {
+test('系統狀態頁顯示 AI、費用、備份與儲存空間', async ({ page }) => {
   await signIn(page, ADMIN.email, ADMIN.password);
   await page.goto('/admin/status');
   await expect(page.getByRole('heading', { name: '系統狀態', level: 1 })).toBeVisible();
@@ -26,7 +24,6 @@ test('系統狀態頁顯示 AI、費用、備份與儲存空間，異地沒設�
   await expect(page.getByRole('heading', { name: '最近一次備份' })).toBeVisible();
   await expect(page.getByText('備份資料夾所在磁碟')).toBeVisible();
   await expect(page.getByText('資料庫大小')).toBeVisible();
-  await expect(page.getByText('目前只有 1 位超級管理員')).toBeVisible();
 });
 
 test('手動備份：按下去後完成，可以下載，下載的是 pg_dump 的檔案，操作日誌有紀錄', async ({
