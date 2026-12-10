@@ -164,6 +164,6 @@ describe('預算警示信', () => {
       await handleSendEmail({ kind, userId: admin.id });
     }
     const mail = await waitForMail(admin.email);
-    expect(mail.link).toBe('http://localhost:3000/admin/settings?tab=budget');
+    expect(mail.link).toBe(`${process.env.APP_URL}/admin/settings?tab=budget`);
   });
 });

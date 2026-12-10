@@ -169,6 +169,6 @@ describe('信件', () => {
     for (const kind of ['ai_failures', 'backup_failed', 'storage_low'] as const) {
       await handleSendEmail({ kind, userId: admin.id });
     }
-    expect((await waitForMail(admin.email)).link).toBe('http://localhost:3000/admin/status');
+    expect((await waitForMail(admin.email)).link).toBe(`${process.env.APP_URL}/admin/status`);
   });
 });
