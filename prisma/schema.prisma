@@ -522,17 +522,19 @@ model AuditLog {
 }
 
 model Backup {
-  id            String        @id @default(uuid()) @db.Uuid
-  type          BackupType
-  status        BackupStatus  @default(running)
-  offsiteStatus OffsiteStatus @default(pending) @map("offsite_status")
-  fileName      String        @map("file_name")
-  sizeBytes     BigInt?       @map("size_bytes")
-  startedAt     DateTime      @default(now()) @map("started_at") @db.Timestamptz
-  finishedAt    DateTime?     @map("finished_at") @db.Timestamptz
-  errorMessage  String?       @map("error_message")
-  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  id             String        @id @default(uuid()) @db.Uuid
+  type           BackupType
+  status         BackupStatus  @default(running)
+  offsiteStatus  OffsiteStatus @default(pending) @map("offsite_status")
+  fileName       String        @map("file_name")
+  sizeBytes      BigInt?       @map("size_bytes")
+  startedAt      DateTime      @default(now()) @map("started_at") @db.Timestamptz
+  finishedAt     DateTime?     @map("finished_at") @db.Timestamptz
+  errorMessage   String?       @map("error_message")
+  // 本機檔案已輪替刪除，紀錄因為異地還有副本而留著
+  localDeletedAt DateTime?     @map("local_deleted_at") @db.Timestamptz
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz
 
   // 另有部分唯一索引 ((true)) WHERE status = 'running'，同一時間只有一個備份在跑，寫在 migration SQL
   @@map("backups")

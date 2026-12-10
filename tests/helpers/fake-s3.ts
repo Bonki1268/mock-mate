@@ -7,6 +7,8 @@ export type FakeS3 = {
   objects: Map<string, Buffer>;
   authorizations: string[];
   failing: boolean;
+  /** 只讓上傳失敗、刪除照常成功（例如儲存桶容量滿了）。 */
+  failingPuts: boolean;
   close(): Promise<void>;
 };
 
@@ -23,6 +25,7 @@ export async function startFakeS3(): Promise<FakeS3> {
     objects: new Map(),
     authorizations: [],
     failing: false,
+    failingPuts: false,
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -30,7 +33,7 @@ export async function startFakeS3(): Promise<FakeS3> {
       const path = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname.slice(1));
       const data = await body(req);
       fake.authorizations.push(String(req.headers.authorization ?? ''));
-      if (fake.failing) {
+      if (fake.failing || (fake.failingPuts && req.method === 'PUT')) {
         res.writeHead(500, { 'content-type': 'application/xml' });
         res.end('<Error><Code>InternalError</Code><Message>boom</Message></Error>');
         return;

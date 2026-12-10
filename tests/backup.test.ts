@@ -13,6 +13,7 @@ import {
   failStaleBackups,
   listBackups,
   openBackupDownload,
+  pruneBackups,
   requestManualBackup,
   runBackup,
 } from '@/server/services/backup';
@@ -50,6 +51,7 @@ beforeEach(async () => {
   s3.objects.clear();
   s3.authorizations.length = 0;
   s3.failing = false;
+  s3.failingPuts = false;
   delete process.env.FAKE_DUMP_MODE;
   delete process.env.FAKE_DUMP_LOG;
   await getBoss();
@@ -209,15 +211,81 @@ describe('保留份數', () => {
   });
 
   it('異地刪不掉時保留那一筆，下次再試', async () => {
-    await configureOffsite({ backup_keep_count: 1 });
+    await configureOffsite({ backup_keep_count: 5 });
     await runBackup({}, at(0));
-    s3.failing = true;
     await runBackup({}, at(1));
-    s3.failing = false;
+    await updateSettings(admin, { backup_keep_count: 1 }, ctx);
+    s3.failing = true;
+    await pruneBackups();
     expect(files()).toHaveLength(2);
+    expect(await getDb().backup.count()).toBe(2);
+
+    s3.failing = false;
+    await pruneBackups();
+    expect(files()).toEqual(['mockmate-20261218-030105.dump']);
+    expect([...s3.objects.keys()]).toEqual(['mm-backups/mockmate-20261218-030105.dump']);
+  });
+
+  it('異地連續失敗 14 天：之前成功的異地備份一份都不刪，最新一份成功的本機備份也留著', async () => {
+    await configureOffsite();
+    for (let i = 0; i < 3; i += 1) await runBackup({}, at(i));
+    const good = await getDb().backup.findMany({ orderBy: { startedAt: 'asc' } });
+    s3.failingPuts = true;
+    for (let i = 3; i < 3 + 14; i += 1) await runBackup({}, at(i));
+    s3.failingPuts = false;
+
+    expect([...s3.objects.keys()].sort()).toEqual(good.map((b) => `mm-backups/${b.fileName}`));
+    const newestOk = good.at(-1)!;
+    expect(files()).toContain(newestOk.fileName);
+    expect(files()).toHaveLength(14 + 1);
+    const views = await listBackups(50);
+    expect(views.find((v) => v.id === newestOk.id)).toMatchObject({ downloadable: true });
+    // 較舊的兩份本機檔案照樣輪替掉，紀錄留著，因為異地還有它們的副本。
+    for (const old of good.slice(0, 2)) {
+      expect(views.find((v) => v.id === old.id)).toMatchObject({
+        offsiteStatus: 'ok',
+        downloadable: false,
+      });
+      expect(files()).not.toContain(old.fileName);
+    }
+  });
+
+  it('異地恢復後，異地副本依成功的份數輪替，本機與異地各自只留最新的', async () => {
+    await configureOffsite({ backup_keep_count: 2 });
+    await runBackup({}, at(0));
+    s3.failingPuts = true;
+    await runBackup({}, at(1));
     await runBackup({}, at(2));
-    expect(files()).toHaveLength(1);
-    expect(s3.objects.size).toBe(1);
+    s3.failingPuts = false;
+    await runBackup({}, at(3));
+    expect([...s3.objects.keys()].sort()).toEqual([
+      'mm-backups/mockmate-20261218-030005.dump',
+      'mm-backups/mockmate-20261218-030305.dump',
+    ]);
+    await runBackup({}, at(4));
+    expect([...s3.objects.keys()].sort()).toEqual([
+      'mm-backups/mockmate-20261218-030305.dump',
+      'mm-backups/mockmate-20261218-030405.dump',
+    ]);
+    expect(files()).toEqual(['mockmate-20261218-030305.dump', 'mockmate-20261218-030405.dump']);
+    expect(await getDb().backup.count()).toBe(2);
+  });
+
+  it('異地設定被清空時，舊的異地副本刪不了：本機檔案與紀錄都留著，之後恢復設定再刪', async () => {
+    await configureOffsite({ backup_keep_count: 5 });
+    await runBackup({}, at(0));
+    await runBackup({}, at(1));
+    await updateSettings(admin, { backup_keep_count: 1, backup_offsite_endpoint: '' }, ctx);
+    await pruneBackups();
+    expect(files()).toHaveLength(2);
+    expect(await getDb().backup.count()).toBe(2);
+    expect(s3.objects.size).toBe(2);
+
+    await configureOffsite({ backup_keep_count: 1 });
+    await pruneBackups();
+    expect(files()).toEqual(['mockmate-20261218-030105.dump']);
+    expect([...s3.objects.keys()]).toEqual(['mm-backups/mockmate-20261218-030105.dump']);
+    expect(await getDb().backup.count()).toBe(1);
   });
 });
 

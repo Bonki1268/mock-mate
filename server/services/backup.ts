@@ -176,33 +176,68 @@ async function notifyFailure(backupId: string, error: string, now = new Date()) 
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+const NEWEST_FIRST = [
+  { startedAt: 'desc' },
+  { id: 'desc' },
+] satisfies Prisma.BackupOrderByWithRelationInput[];
+
+const localPath = (b: Backup) => join(getEnv().BACKUP_DIR, basename(b.fileName));
+
 /**
- * 只留最新的 backup_keep_count 份（本機有檔案的），更舊的連同異地的那份一起刪。異地刪不掉的先留著，下次再試。
- * 也順手清掉比最舊保留份更早、沒有檔案的失敗紀錄，不讓紀錄無限增長。
+ * 本機與異地各自只留最新的 backup_keep_count 份：異地連續失敗時本機照樣輪替，異地之前成功的副本也不會被新的失敗擠掉。
+ * 最新一份成功的備份兩邊都不刪。異地刪不掉、或異地設定不能用時，那一筆連本機檔案整筆留著，下次再試。
+ * 紀錄在本機與異地都沒有檔案時才刪；比最舊保留份更早、沒有檔案的失敗紀錄也一起清掉，不讓紀錄無限增長。
  */
-export async function pruneBackups(): Promise<number> {
+export async function pruneBackups(): Promise<void> {
   const db = getDb();
   const keep = await getSetting('backup_keep_count');
-  const expired = await db.backup.findMany({
-    where: { sizeBytes: { not: null } },
-    orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+  const newestOk = await db.backup.findFirst({
+    where: { status: 'ok' },
+    orderBy: NEWEST_FIRST,
+    select: { id: true },
+  });
+  const held = new Set(newestOk ? [newestOk.id] : []);
+
+  const remote = await loadOffsiteStore().catch(() => null);
+  const offsiteExpired = await db.backup.findMany({
+    where: { offsiteStatus: 'ok' },
+    orderBy: NEWEST_FIRST,
     skip: keep,
   });
-  const remote = await loadOffsiteStore().catch(() => null);
-  let removed = 0;
-  for (const old of expired) {
-    if (old.offsiteStatus === 'ok' && remote) {
-      try {
-        await remote.delete(old.fileName);
-      } catch (err) {
-        logger.error({ err, backup: old.id }, 'offsite backup delete failed');
-        continue;
-      }
+  for (const old of offsiteExpired) {
+    if (held.has(old.id)) continue;
+    const deleted =
+      remote !== null &&
+      (await remote.delete(old.fileName).then(
+        () => true,
+        (err) => {
+          logger.error({ err, backup: old.id }, 'offsite backup delete failed');
+          return false;
+        },
+      ));
+    if (!deleted) {
+      held.add(old.id);
+      continue;
     }
-    await rm(join(getEnv().BACKUP_DIR, basename(old.fileName)), { force: true });
+    await rm(localPath(old), { force: true });
     await db.backup.delete({ where: { id: old.id } });
-    removed += 1;
   }
+
+  const localExpired = await db.backup.findMany({
+    where: { sizeBytes: { not: null }, localDeletedAt: null },
+    orderBy: NEWEST_FIRST,
+    skip: keep,
+  });
+  for (const old of localExpired) {
+    if (held.has(old.id)) continue;
+    await rm(localPath(old), { force: true });
+    if (old.offsiteStatus === 'ok') {
+      await db.backup.update({ where: { id: old.id }, data: { localDeletedAt: new Date() } });
+    } else {
+      await db.backup.delete({ where: { id: old.id } });
+    }
+  }
+
   const oldestKept = await db.backup.findFirst({
     where: { sizeBytes: { not: null } },
     orderBy: [{ startedAt: 'asc' }, { id: 'asc' }],
@@ -216,7 +251,6 @@ export async function pruneBackups(): Promise<number> {
       },
     });
   }
-  return removed;
 }
 
 export type BackupView = ReturnType<typeof toView>;
@@ -232,7 +266,8 @@ function toView(b: Backup) {
     startedAt: b.startedAt,
     finishedAt: b.finishedAt,
     errorMessage: b.errorMessage,
-    downloadable: b.sizeBytes !== null,
+    localDeleted: b.localDeletedAt !== null,
+    downloadable: b.sizeBytes !== null && b.localDeletedAt === null,
   };
 }
 
@@ -249,7 +284,7 @@ export async function openBackupDownload(actor: SuperAdmin, id: string, ctx: Ctx
   requireUuid(id, NOT_FOUND);
   const backup = await getDb().backup.findUnique({ where: { id } });
   if (!backup || backup.sizeBytes === null) throw new AppError('not_found', NOT_FOUND);
-  const path = join(getEnv().BACKUP_DIR, basename(backup.fileName));
+  const path = localPath(backup);
   const size = await stat(path).then(
     (s) => s.size,
     () => null,

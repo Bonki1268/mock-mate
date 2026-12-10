@@ -83,7 +83,13 @@ export function BackupPanel({
                 <Td className="tabular">{formatDateTime(b.startedAt)}</Td>
                 <Td>{b.type === 'auto' ? '每日' : '手動'}</Td>
                 <Td>
-                  {b.status === 'running' ? '進行中' : b.sizeBytes !== null ? '成功' : '失敗'}
+                  {b.status === 'running'
+                    ? '進行中'
+                    : b.localDeleted
+                      ? '已輪替刪除'
+                      : b.sizeBytes !== null
+                        ? '成功'
+                        : '失敗'}
                   {b.errorMessage && (
                     <span className="block text-caption text-danger">{b.errorMessage}</span>
                   )}
