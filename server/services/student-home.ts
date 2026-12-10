@@ -1,12 +1,11 @@
 import { z } from 'zod';
 import type { Prisma } from '@/server/generated/prisma/client';
 import { getDb } from '@/server/db';
-import { monthlySpend } from '@/server/ai/budget';
+import { monthlySpend, pausesNewInterviews } from '@/server/ai/budget';
 import { studentPositionScope } from '@/server/repos/scope';
 import { findUnfinishedInterview } from '@/server/services/interviews';
 import { getSetting } from '@/server/settings/service';
 import type { PositionCard } from '@/shared/interviews/view';
-import { runsWithoutCloud } from '@/shared/schemas/ai';
 
 const withCard = { category: true, currentVersion: true } as const;
 
@@ -68,7 +67,7 @@ export async function getHomeData(studentId: string, departmentId: string, now =
     limit,
     used,
     remaining: Math.max(0, limit - used),
-    budgetPaused: !runsWithoutCloud(aiConfig) && spent >= budget,
+    budgetPaused: pausesNewInterviews(aiConfig, spent, budget),
     unfinished,
   };
 }

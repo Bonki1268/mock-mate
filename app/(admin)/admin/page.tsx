@@ -109,11 +109,11 @@ export default async function AdminDashboardPage({
             <StatCard label="面試場次" value={String(cards.interviews)} />
             <StatCard
               label="平均分數"
-              value={cards.averageScore === null ? '—' : String(cards.averageScore)}
+              value={cards.averageScore === null ? '—' : cards.averageScore.toFixed(1)}
             />
             <StatCard
               label="報告平均評價"
-              value={cards.averageRating === null ? '—' : `${cards.averageRating} / 5`}
+              value={cards.averageRating === null ? '—' : `${cards.averageRating.toFixed(1)} / 5`}
               note={`共 ${cards.ratingCount} 則評價`}
             />
           </section>

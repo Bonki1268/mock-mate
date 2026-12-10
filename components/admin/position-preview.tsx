@@ -59,9 +59,7 @@ export function PositionPreview({ input }: { input: PositionContentInput | null 
       {result?.kind === 'ok' && (
         <>
           {result.overBudget && (
-            <Alert variant="warning">
-              本月 AI 預算已經用完。預覽仍然會呼叫 AI 並計費，但學生現在不能開始新的面試。
-            </Alert>
+            <Alert variant="warning">已超過本月預算，這次的費用仍會照常計算。</Alert>
           )}
           {result.source === 'fallback' ? (
             <Alert variant="warning">

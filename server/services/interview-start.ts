@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { getDb } from '@/server/db';
-import { monthlySpend } from '@/server/ai/budget';
+import { monthlySpend, pausesNewInterviews } from '@/server/ai/budget';
 import { getBoss } from '@/server/jobs/queue';
 import { studentPositionScope } from '@/server/repos/scope';
 import { lockKey } from '@/server/services/locks';
@@ -9,7 +9,6 @@ import { ensureCurrentScoringScheme } from '@/server/services/scoring-scheme';
 import { syncInterview } from '@/server/services/interview-sync';
 import { getSetting } from '@/server/settings/service';
 import { isUnfinished, UNFINISHED } from '@/shared/interviews/status';
-import { runsWithoutCloud } from '@/shared/schemas/ai';
 
 export type StartResult =
   | { kind: 'started'; id: string }
@@ -55,7 +54,7 @@ export async function startInterview(
     if (used >= limit) return { kind: 'limit_reached', used, limit };
 
     await lockKey(tx, BUDGET_LOCK);
-    if (!runsWithoutCloud(aiConfig) && (await monthlySpend(tx, now)) >= budget) {
+    if (pausesNewInterviews(aiConfig, await monthlySpend(tx, now), budget)) {
       return { kind: 'budget_paused' };
     }
 

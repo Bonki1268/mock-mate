@@ -15,6 +15,22 @@ export type BarDatum = { id: string; name: string; average: number; count: numbe
 
 const ROW_HEIGHT = 40;
 const INK_SOFT = 'var(--color-ink-soft)';
+const LABEL_WIDTH = 150;
+const LABEL_CHARS = 9;
+
+const oneDecimal = (n: number) => n.toFixed(1);
+
+/** 名稱太長時在圖上截斷（完整名稱在提示框與表格），不讓文字被切掉頭。 */
+function NameTick({ x, y, payload }: { x?: number; y?: number; payload?: { value: string } }) {
+  const name = payload?.value ?? '';
+  const shown = name.length > LABEL_CHARS ? `${name.slice(0, LABEL_CHARS)}…` : name;
+  return (
+    <text x={x} y={y} dy={4} textAnchor="end" fill="var(--color-ink)" fontSize={13}>
+      <title>{name}</title>
+      {shown}
+    </text>
+  );
+}
 
 function ScoreTooltip({
   active,
@@ -29,7 +45,7 @@ function ScoreTooltip({
     <div className="rounded-control border border-line bg-surface px-3 py-2 text-admin shadow-overlay">
       <p className="font-medium">{datum.name}</p>
       <p className="tabular text-ink-soft">
-        平均 {datum.average} 分，共 {datum.count} 場
+        平均 {oneDecimal(datum.average)} 分，共 {datum.count} 場
       </p>
     </div>
   );
@@ -45,7 +61,7 @@ export function ScoreBarChart({ title, data }: { title: string; data: BarDatum[]
       <div role="img" aria-label={`${title}的長條圖，完整數字在下方表格`}>
         <ResponsiveContainer width="100%" height={data.length * ROW_HEIGHT + 32}>
           <BarChart
-            data={data}
+            data={data.map((d) => ({ ...d, label: oneDecimal(d.average) }))}
             layout="vertical"
             margin={{ top: 0, right: 40, bottom: 0, left: 0 }}
             barCategoryGap={8}
@@ -61,8 +77,8 @@ export function ScoreBarChart({ title, data }: { title: string; data: BarDatum[]
             <YAxis
               type="category"
               dataKey="name"
-              width={120}
-              tick={{ fill: 'var(--color-ink)', fontSize: 13 }}
+              width={LABEL_WIDTH}
+              tick={<NameTick />}
               tickLine={false}
               stroke="var(--color-line)"
             />
@@ -102,7 +118,9 @@ export function ScoreBarChart({ title, data }: { title: string; data: BarDatum[]
                 <th scope="row" className="border-b border-line py-1.5 font-normal">
                   {d.name}
                 </th>
-                <td className="tabular border-b border-line py-1.5 text-right">{d.average}</td>
+                <td className="tabular border-b border-line py-1.5 text-right">
+                  {oneDecimal(d.average)}
+                </td>
                 <td className="tabular border-b border-line py-1.5 text-right">{d.count}</td>
               </tr>
             ))}

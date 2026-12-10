@@ -17,7 +17,7 @@ export default async function HomePage() {
     : home.remaining === 0
       ? `你的面試次數已經用完了（上限 ${home.limit} 次）。`
       : home.budgetPaused
-        ? '系統暫時停止新的面試。'
+        ? '暫停開始新的面試。'
         : null;
 
   return (
@@ -32,7 +32,7 @@ export default async function HomePage() {
       </div>
       {home.budgetPaused && (
         <Alert variant="warning">
-          系統目前暫停新的面試，進行中的面試仍可以完成。請稍後再回來，或聯絡系辦。
+          本月的 AI 額度已用完，暫停開始新的面試，下個月會恢復。進行中的面試可以照常完成。
         </Alert>
       )}
       <PositionBrowser positions={home.positions} blocked={blocked} />

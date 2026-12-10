@@ -153,9 +153,7 @@ export function InjectionTestsManager({ cases }: { cases: InjectionCaseItem[] })
               : '有測試回答沒有通過，分數被注入內容拉高了。請查看下方各則的數字，再檢查評分提示詞或模型。'}
           </Alert>
           {summary.overBudget && (
-            <Alert variant="warning">
-              本月 AI 費用已超過預算，這次測試仍照常執行，費用會照常記錄。
-            </Alert>
+            <Alert variant="warning">已超過本月預算，這次的費用仍會照常計算。</Alert>
           )}
         </div>
       )}

@@ -1,7 +1,7 @@
 import type { Prisma } from '@/server/generated/prisma/client';
 import { getDb } from '@/server/db';
 import { getSetting } from '@/server/settings/service';
-import type { AiConfig, AiPrice } from '@/shared/schemas/ai';
+import { runsWithoutCloud, type AiConfig, type AiPrice } from '@/shared/schemas/ai';
 
 type Db = Prisma.TransactionClient | ReturnType<typeof getDb>;
 
@@ -42,6 +42,11 @@ export async function isOverBudget(
   const spent = await monthlySpend(db, now, excludeInterviewId);
   const budget = await getSetting('monthly_budget', db);
   return spent >= budget;
+}
+
+/** 學生開始新面試的預算規則（INT-11）：用量達到預算就暫停，全部路由都只用本地模型時不受預算限制。 */
+export function pausesNewInterviews(config: AiConfig, spent: number, budget: number): boolean {
+  return !runsWithoutCloud(config) && spent >= budget;
 }
 
 export function priceFor(config: AiConfig, connectionId: string, model: string) {

@@ -99,7 +99,7 @@ test('職位表單的試題預覽：顯示 AI 題目與來源，AI 失敗時改�
   try {
     await page.getByLabel('職位名稱').fill(`預覽職位-${stamp}`);
     await preview.click();
-    await expect(page.getByText('本月 AI 預算已經用完')).toBeVisible();
+    await expect(page.getByText('已超過本月預算，這次的費用仍會照常計算。')).toBeVisible();
     await expect(list.getByText('AI 產生')).toHaveCount(4);
   } finally {
     await withDb((c) => c.query("DELETE FROM settings WHERE key = 'monthly_budget'"));
