@@ -1,12 +1,17 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
+import { FakeProvider } from '@/server/ai/fake-provider';
+import { ProviderError, type LLMProvider } from '@/server/ai/provider';
+import { runRoute, type RouteCall } from '@/server/ai/router';
 import { getDb } from '@/server/db';
 import { getBoss, stopQueue } from '@/server/jobs/queue';
 import { handleSendEmail } from '@/server/jobs/send-email';
-import { checkAiFailureStreak } from '@/server/services/ai-failure-alert';
+import { recordRoutedCall } from '@/server/services/ai-failure-alert';
 import { failStaleBackups, runBackup } from '@/server/services/backup';
 import { checkStorage, isStorageLow } from '@/server/services/storage';
 import { configureMail } from './helpers/app';
 import { waitForMail } from './helpers/mailpit';
+import { routerDeps } from './helpers/ai';
 import { resetDb, seedUser } from './helpers/db';
 
 const NOW = new Date('2026-12-18T09:00:00+08:00');
@@ -28,64 +33,71 @@ const queued = async () =>
     )
   ).map((r) => r.data);
 
-const log = (
-  status: 'ok' | 'error' | 'timeout' | 'invalid',
-  at: Date,
-  purpose: 'question' | 'scoring' = 'question',
-) =>
-  getDb().aiCallLog.create({
-    data: {
-      purpose,
-      provider: 'anthropic',
-      model: 'm',
-      inputTokens: 0,
-      outputTokens: 0,
-      cost: 0,
-      latencyMs: 1,
-      status,
-      errorMessage: status === 'ok' ? null : `失敗 ${status}`,
-      createdAt: at,
-    },
+const Out = z.object({ answer: z.string() });
+const failing = () =>
+  new FakeProvider(() => {
+    throw new ProviderError('invalid', '輸出格式不對');
   });
+const good = () => new FakeProvider(() => ({ answer: 'ok' }));
+const route = (
+  providers: Record<string, LLMProvider>,
+  over: Partial<RouteCall<{ answer: string }>> = {},
+) =>
+  runRoute(routerDeps(providers, { steps: 'local-then-cloud' }), {
+    purpose: 'question',
+    system: 's',
+    user: 'u',
+    schema: Out,
+    ...over,
+  });
+const failedCall = (over: Partial<RouteCall<{ answer: string }>> = {}) =>
+  route({ ollama: failing(), anthropic: failing() }, over);
+const alerts = async () => (await queued()).filter((j) => j.kind === 'ai_failures');
 
 describe('AI 連續失敗', () => {
-  it('最近 5 筆都失敗才通知，不分用途；通知給每位啟用中的超級管理員', async () => {
+  it('連續 5 次路由呼叫的最終結果都失敗才通知，不分用途；通知給每位啟用中的超級管理員', async () => {
     const a = await seedUser({ role: 'super_admin' });
     const b = await seedUser({ role: 'super_admin' });
     await seedUser({ role: 'super_admin', status: 'disabled' });
-    const statuses = ['error', 'timeout', 'invalid', 'error'] as const;
-    for (const [i, s] of statuses.entries()) await log(s, hours(i / 60));
-    expect(await checkAiFailureStreak(NOW)).toBe(false);
-    await log('error', hours(0.5), 'scoring');
-    expect(await checkAiFailureStreak(NOW)).toBe(true);
-    const jobs = await queued();
-    expect(jobs.every((j) => j.kind === 'ai_failures')).toBe(true);
-    expect(jobs.map((j) => j.userId).sort()).toEqual([a.id, b.id].sort());
+    // 每次呼叫兩步、各重生一次，共寫 4 筆失敗的呼叫紀錄；要算的是呼叫，不是紀錄。
+    for (let i = 0; i < 4; i += 1) await failedCall();
+    expect(await getDb().aiCallLog.count()).toBe(16);
+    expect(await alerts()).toEqual([]);
+    await failedCall({ purpose: 'scoring' });
+    expect((await alerts()).map((j) => j.userId).sort()).toEqual([a.id, b.id].sort());
   });
 
-  it('中間有一次成功就不算連續', async () => {
+  it('第一步失敗、下一步成功的呼叫算成功，會中斷連續失敗', async () => {
     await seedUser({ role: 'super_admin' });
-    for (const [i, s] of (['error', 'error', 'ok', 'error', 'error', 'error'] as const).entries()) {
-      await log(s, hours(i / 60));
-    }
-    expect(await checkAiFailureStreak(NOW)).toBe(false);
-    expect(await queued()).toEqual([]);
+    for (let i = 0; i < 3; i += 1) await failedCall();
+    await route({ ollama: failing(), anthropic: good() });
+    for (let i = 0; i < 4; i += 1) await failedCall();
+    expect(await alerts()).toEqual([]);
+    await failedCall();
+    expect(await alerts()).toHaveLength(1);
+  });
+
+  it('管理員的預覽與注入測試不算', async () => {
+    await seedUser({ role: 'super_admin' });
+    for (let i = 0; i < 3; i += 1) await failedCall({ logPurpose: 'preview' });
+    for (let i = 0; i < 3; i += 1) await failedCall({ purpose: 'injection_test' });
+    expect(await alerts()).toEqual([]);
   });
 
   it('6 小時內最多一封，過了才會再寄', async () => {
     await seedUser({ role: 'super_admin' });
-    for (let i = 0; i < 5; i += 1) await log('error', hours(i / 60));
-    expect(await checkAiFailureStreak(NOW)).toBe(true);
-    expect(await checkAiFailureStreak(hours(5.9))).toBe(false);
-    expect(await checkAiFailureStreak(hours(6.1))).toBe(true);
-    expect(await queued()).toHaveLength(2);
+    for (let i = 0; i < 4; i += 1) await recordRoutedCall('question', false, NOW);
+    expect(await recordRoutedCall('question', false, NOW)).toBe(true);
+    expect(await recordRoutedCall('question', false, hours(5.9))).toBe(false);
+    expect(await recordRoutedCall('question', false, hours(6.1))).toBe(true);
+    expect(await alerts()).toHaveLength(2);
   });
 
-  it('同時檢查也只寄一封', async () => {
+  it('同時失敗也只寄一封', async () => {
     await seedUser({ role: 'super_admin' });
-    for (let i = 0; i < 5; i += 1) await log('error', hours(i / 60));
-    await Promise.all(Array.from({ length: 5 }, () => checkAiFailureStreak(NOW)));
-    expect(await queued()).toHaveLength(1);
+    for (let i = 0; i < 4; i += 1) await recordRoutedCall('question', false, NOW);
+    await Promise.all(Array.from({ length: 5 }, () => recordRoutedCall('scoring', false, NOW)));
+    expect(await alerts()).toHaveLength(1);
   });
 });
 

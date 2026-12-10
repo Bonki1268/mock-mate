@@ -504,6 +504,18 @@ model AiCallLog {
   @@map("ai_call_logs")
 }
 
+// 每次路由呼叫（依序試過各步驟之後）的最終結果一筆，AI 連續失敗通知以此計算；管理員的預覽與注入測試不記
+model AiRoutedCall {
+  id        String    @id @default(uuid()) @db.Uuid
+  purpose   AiPurpose
+  ok        Boolean
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([createdAt])
+  @@map("ai_routed_calls")
+}
+
 model AuditLog {
   id           String   @id @default(uuid()) @db.Uuid
   actorId      String?  @map("actor_id") @db.Uuid
