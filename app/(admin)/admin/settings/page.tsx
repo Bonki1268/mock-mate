@@ -2,13 +2,13 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { AiSettingsForm } from '@/components/admin/settings/ai-settings-form';
 import { BudgetUsage } from '@/components/admin/settings/budget-usage';
-import { monthlySpend } from '@/server/ai/budget';
 import { SettingsSection, type FieldMeta } from '@/components/admin/settings/settings-section';
 import { TemplatesSection } from '@/components/admin/settings/templates-section';
 import { cn } from '@/lib/cn';
 import { requirePage } from '@/server/auth/page';
 import { getDb } from '@/server/db';
 import { SETTINGS, type SettingKey } from '@/server/settings/registry';
+import { getCostOverview } from '@/server/services/cost-overview';
 import { readAiSettings, readEditableSettings } from '@/server/services/settings-admin';
 import { MailTemplates } from '@/shared/schemas/mail';
 
@@ -70,11 +70,11 @@ export default async function SettingsPage({
   const actor = await requirePage(['super_admin']);
   const requested = (await searchParams).tab;
   const tab: Tab = TABS.find((t) => t.id === requested)?.id ?? 'general';
-  const [values, me, ai, spent] = await Promise.all([
+  const [values, me, ai, overview] = await Promise.all([
     readEditableSettings(),
     getDb().user.findUniqueOrThrow({ where: { id: actor.userId } }),
     tab === 'ai' ? readAiSettings() : null,
-    tab === 'budget' ? monthlySpend() : 0,
+    tab === 'budget' ? getCostOverview() : null,
   ]);
 
   return (
@@ -98,9 +98,9 @@ export default async function SettingsPage({
 
       {tab === 'ai' && ai ? (
         <AiSettingsForm key={JSON.stringify(ai)} {...ai} />
-      ) : tab === 'budget' ? (
+      ) : tab === 'budget' && overview ? (
         <>
-          <BudgetUsage spent={spent} budget={Number(values.monthly_budget)} />
+          <BudgetUsage overview={overview} />
           <SettingsSection
             key={JSON.stringify(values)}
             title="預算設定"
