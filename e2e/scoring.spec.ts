@@ -109,11 +109,11 @@ test.describe.serial('評分與報告', () => {
       page.getByText('我的電話是 0912-345-678，我做過訂單系統。', { exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByText('我的電話是 [電話]，我做過訂單系統。', { exact: true }),
+      page.getByText('我的電話是 [電話],我做過訂單系統。', { exact: true }),
     ).toBeVisible();
     await page.getByText('評分提示詞').click();
     const prompt = page.locator('pre').last();
-    await expect(prompt).toContainText('我的電話是 [電話]，我做過訂單系統。');
+    await expect(prompt).toContainText('我的電話是 [電話],我做過訂單系統。');
     await expect(prompt).not.toContainText('0912-345-678');
     await expect(page.getByRole('button', { name: '重新評分' })).toHaveCount(0);
 
