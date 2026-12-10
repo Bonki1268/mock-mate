@@ -25,7 +25,6 @@ import { handleSweepInterviews } from '@/server/jobs/sweep-interviews';
 const SWEEP_CRON = '*/2 * * * *';
 // 每日備份在凌晨 3 點（台北時間），避開學生練習的時段。
 const BACKUP_CRON = '0 3 * * *';
-// 保存期限的清除排在備份之後。
 const RETENTION_CRON = '30 3 * * *';
 // 空間檢查排在上班時間，信件才看得到。
 const STORAGE_CHECK_CRON = '0 8 * * *';

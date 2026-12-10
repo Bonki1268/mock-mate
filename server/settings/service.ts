@@ -69,10 +69,7 @@ export async function getSettingsForAdmin(): Promise<Record<SettingKey, unknown>
 export async function updateSettings(
   actor: SuperAdmin,
   patch: SettingsPatch,
-  ctx: {
-    ip: string;
-    /** 從哪個版本還原；有值時只寫入和目前不同的設定，操作日誌記為 settings.restore。 */ restoreOf?: string;
-  },
+  ctx: { ip: string; restoreOf?: string },
 ): Promise<void> {
   let entries: [SettingKey, unknown][] = [];
   const issues: { key: string; message: string }[] = [];

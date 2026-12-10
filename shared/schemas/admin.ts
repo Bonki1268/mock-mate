@@ -65,7 +65,6 @@ export const UpdateStudentInput = z
   .refine((v) => Object.keys(v).length > 0, '沒有要修改的內容。');
 export type UpdateStudentInput = z.infer<typeof UpdateStudentInput>;
 
-/** 刪除學生要輸入他的信箱再確認一次。 */
 export const DeleteStudentInput = z.object({
   email: z.string().trim().min(1, '請輸入學生的信箱。'),
 });

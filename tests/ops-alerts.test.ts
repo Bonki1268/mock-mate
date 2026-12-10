@@ -31,7 +31,7 @@ const queued = async () =>
 const log = (
   status: 'ok' | 'error' | 'timeout' | 'invalid',
   at: Date,
-  purpose = 'question' as const,
+  purpose: 'question' | 'scoring' = 'question',
 ) =>
   getDb().aiCallLog.create({
     data: {
@@ -56,7 +56,7 @@ describe('AI 連續失敗', () => {
     const statuses = ['error', 'timeout', 'invalid', 'error'] as const;
     for (const [i, s] of statuses.entries()) await log(s, hours(i / 60));
     expect(await checkAiFailureStreak(NOW)).toBe(false);
-    await log('error', hours(0.5), 'scoring' as never);
+    await log('error', hours(0.5), 'scoring');
     expect(await checkAiFailureStreak(NOW)).toBe(true);
     const jobs = await queued();
     expect(jobs.every((j) => j.kind === 'ai_failures')).toBe(true);

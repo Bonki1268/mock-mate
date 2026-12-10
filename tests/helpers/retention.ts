@@ -2,7 +2,6 @@ import { getDb } from '@/server/db';
 import type { InterviewStatus } from '@/server/generated/prisma/client';
 import { seedInProgress, seedOpenPosition } from './interview';
 
-/** 一場已經有回答文字、評語、回饋與提示詞的面試，用來確認匿名化清掉了什麼、留下了什麼。 */
 export async function seedRichInterview(
   studentId: string,
   opts: {

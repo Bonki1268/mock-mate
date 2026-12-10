@@ -214,7 +214,6 @@ describe('保留份數', () => {
     s3.failing = true;
     await runBackup({}, at(1));
     s3.failing = false;
-    // 第二次的異地上傳失敗；第一次的異地刪除也失敗，所以第一次的紀錄與檔案都還在。
     expect(files()).toHaveLength(2);
     await runBackup({}, at(2));
     expect(files()).toHaveLength(1);

@@ -156,7 +156,7 @@ export default async function SettingsPage({
             。
           </p>
           <VersionHistory
-            versions={JSON.parse(JSON.stringify(versions))}
+            versions={versions.map((v) => ({ ...v, createdAt: v.createdAt.toISOString() }))}
             restorePath="/api/admin/settings/restore"
             restoreBody={{}}
             consequence="目前的設定會換成這個版本的內容，並存成新的版本，之後仍可以再還原。密碼、金鑰與 AI 連線設定維持現在的值。"

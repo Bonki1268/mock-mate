@@ -19,17 +19,16 @@ export async function anonymizeInterviews(
   interviewIds: string[],
 ): Promise<number> {
   if (interviewIds.length === 0) return 0;
-  // 先清文字：UPDATE interviews 之後就查不到這些面試屬於哪位學生，但文字與學生無關，順序不影響結果。
   await tx.$executeRaw`
     UPDATE answers SET raw_text = '', masked_text = '', feedback = NULL, updated_at = now()
     WHERE question_id IN (
       SELECT q.id FROM interview_questions q
       JOIN interviews i ON i.id = q.interview_id
-      WHERE i.id = ANY(${interviewIds}::uuid[]) AND i.student_id IS NOT NULL)`;
+      WHERE i.id = ANY(${interviewIds}::uuid[]))`;
   await tx.$executeRaw`
     UPDATE interview_scores SET comment = NULL, updated_at = now()
     WHERE interview_id IN (
-      SELECT id FROM interviews WHERE id = ANY(${interviewIds}::uuid[]) AND student_id IS NOT NULL)`;
+      SELECT id FROM interviews WHERE id = ANY(${interviewIds}::uuid[]))`;
   return tx.$executeRaw`
     UPDATE interviews i SET
       archived_department_id = u.department_id,

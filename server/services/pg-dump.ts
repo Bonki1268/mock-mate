@@ -28,7 +28,6 @@ export function dumpInvocation(command: string, databaseUrl: string): DumpInvoca
 const MAGIC = 'PGDMP';
 const STDERR_TAIL = 2000;
 
-/** 執行 pg_dump 並把輸出寫到 destination；指令失敗、輸出不是 pg_dump 的格式、檔案是空的都會丟出錯誤。 */
 export async function runDump(
   command: string,
   databaseUrl: string,

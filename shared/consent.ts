@@ -1,7 +1,3 @@
-/**
- * 註冊頁的個資同意說明（ACC-10）。保存天數與備份天數都來自後台設定，改了設定，說明就跟著變。
- * 備份每天一份、只留 backup_keep_count 份，所以刪除後的資料最長還會留在備份 backup_keep_count 天。
- */
 export function consentPoints(retentionDays: number, backupDays: number): string[] {
   return [
     '系統會蒐集你的信箱、系所、畢業屆別，以及面試的回答與分數，用來提供練習與讓系辦了解練習狀況。',

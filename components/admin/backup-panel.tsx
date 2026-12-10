@@ -24,7 +24,6 @@ const OFFSITE_LABEL = {
 const mb = (bytes: number | null) =>
   bytes === null ? '—' : `${(bytes / 1024 ** 2).toFixed(1)} MB`;
 
-/** 備份清單、手動備份與下載（ADM-10）。有備份在進行時每 3 秒更新一次。 */
 export function BackupPanel({
   backups,
 }: {

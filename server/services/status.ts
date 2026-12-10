@@ -34,7 +34,6 @@ export type SystemStatus = {
   storage: StorageUsage & { low: boolean; databaseBytes: number };
 };
 
-/** ADM-08：最近 7 天的 AI 狀況、本月費用、最近一次備份（本機與異地分開）與儲存空間。 */
 export async function getSystemStatus(now = new Date()): Promise<SystemStatus> {
   const db = getDb();
   const since = new Date(now.getTime() - STATUS_DAYS * DAY_MS);

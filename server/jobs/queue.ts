@@ -23,8 +23,11 @@ export const STORAGE_CHECK_QUEUE = 'storage-check';
 /** 手動備份帶資料列的 id；每日排程的備份沒有，由工作自己建立資料列。 */
 export type BackupJob = { backupId?: string };
 
-/** 備份失敗會記錄並通知，不自動重試；逾時與「卡住的備份」的判斷一致（2 小時）。 */
-export const BACKUP_QUEUE_OPTIONS = { retryLimit: 0, expireInSeconds: 2 * 3600 } as const;
+export const BACKUP_EXPIRE_SECONDS = 2 * 3600;
+export const BACKUP_QUEUE_OPTIONS = {
+  retryLimit: 0,
+  expireInSeconds: BACKUP_EXPIRE_SECONDS,
+} as const;
 
 export type GenerateInterviewJob = { interviewId: string };
 /** round 是進入 scoring 時的輪次；面試之後重新評分，輪次不符的舊工作就不再算數。 */

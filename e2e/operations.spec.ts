@@ -125,6 +125,10 @@ test('刪除學生資料：要輸入信箱確認，刪除後帳號消失，操�
 test('設定版本：還原成上一版；個資同意說明帶出設定的保存天數與備份天數', async ({ page }) => {
   await signIn(page, ADMIN.email, ADMIN.password);
   await page.goto('/admin/settings?tab=retention');
+  await page.getByLabel('資料保存天數').fill('120');
+  await page.getByRole('button', { name: '儲存設定' }).first().click();
+  await expect(page.getByText('已儲存設定。')).toBeVisible();
+  await page.reload();
   await page.getByLabel('資料保存天數').fill('90');
   await page.getByLabel('保留備份份數').fill('7');
   await page.getByRole('button', { name: '儲存設定' }).first().click();
@@ -148,8 +152,7 @@ test('設定版本：還原成上一版；個資同意說明帶出設定的保�
   await expect(page.getByText('已還原成第')).toBeVisible();
 
   await page.goto('/admin/settings?tab=retention');
-  // 上一版是前一個測試存的 200 天；備份份數回到預設的 14。
-  await expect(page.getByLabel('資料保存天數')).toHaveValue('200');
+  await expect(page.getByLabel('資料保存天數')).toHaveValue('120');
   await expect(page.getByLabel('保留備份份數')).toHaveValue('14');
   await page.goto('/admin/audit-logs?action=settings.restore');
   await expect(page.getByRole('cell', { name: 'settings.restore' }).first()).toBeVisible();

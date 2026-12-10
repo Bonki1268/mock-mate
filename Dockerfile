@@ -20,7 +20,7 @@ CMD ["npx", "prisma", "migrate", "deploy"]
 
 FROM base AS runtime
 ENV NODE_ENV=production PORT=3000 HOSTNAME=0.0.0.0
-# 每日備份由 worker 執行 pg_dump，版本要和資料庫伺服器（postgres:17）的主版本相同；Debian 內建的是 15，所以改用 PostgreSQL 官方套件庫。
+# 每日備份由 worker 執行 pg_dump，版本不能低於資料庫伺服器（postgres:17）的主版本，否則 pg_dump 會拒絕備份；Debian 內建的是 15，所以改用 PostgreSQL 官方套件庫。
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
   && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor -o /usr/share/keyrings/pgdg.gpg \

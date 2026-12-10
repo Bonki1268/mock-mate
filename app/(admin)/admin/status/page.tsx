@@ -159,7 +159,13 @@ export default async function StatusPage() {
         </dl>
       </Card>
 
-      <BackupPanel backups={JSON.parse(JSON.stringify(backups))} />
+      <BackupPanel
+        backups={backups.map((b) => ({
+          ...b,
+          startedAt: b.startedAt.toISOString(),
+          finishedAt: b.finishedAt?.toISOString() ?? null,
+        }))}
+      />
     </div>
   );
 }

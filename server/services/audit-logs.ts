@@ -72,7 +72,6 @@ export async function listAuditLogs(actor: Admin, query: AuditLogQuery) {
   };
 }
 
-/** 篩選用的選項：目前紀錄裡出現過的對象類型。 */
 export async function auditTargetTypes(actor: Admin): Promise<string[]> {
   const rows = await getDb().auditLog.findMany({
     where: auditScope(actor),

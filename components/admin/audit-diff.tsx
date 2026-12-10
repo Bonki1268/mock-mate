@@ -8,7 +8,6 @@ const isRecord = (v: Json): v is Record<string, Json> =>
 const show = (v: Json): string =>
   v === undefined ? '（無）' : typeof v === 'string' ? v : JSON.stringify(v, null, 2);
 
-/** 修改前後的值並排比對：每個欄位一列，有變更的標示出來；沒有變更的欄位也列出，方便對照。 */
 export function AuditDiff({ before, after }: { before: Json; after: Json }) {
   if (before == null && after == null) return <span className="text-ink-soft">沒有記錄內容</span>;
   const b = isRecord(before) ? before : { 值: before };

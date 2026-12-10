@@ -22,7 +22,6 @@ type Props = {
   cohorts: { id: string; label: string; studentIdCode: string | null }[];
   /** 後台的學號格式；有 year、dept 群組時，輸入信箱就能判斷系所與屆別。 */
   studentIdPattern: string;
-  /** 後台設定的資料保存天數：面試紀錄超過這個天數就匿名化。 */
   retentionDays: number;
   /** 後台設定的備份保留份數；每日一份，也就是刪除後資料最長還會留在備份的天數。 */
   backupDays: number;

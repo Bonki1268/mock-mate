@@ -7,7 +7,7 @@ import type { Actor } from '@/server/auth/actor';
 import { getDb } from '@/server/db';
 import { getEnv } from '@/server/env';
 import { AppError } from '@/server/errors';
-import { enqueueBackup } from '@/server/jobs/queue';
+import { BACKUP_EXPIRE_SECONDS, enqueueBackup } from '@/server/jobs/queue';
 import { logger } from '@/server/logger';
 import { loadOffsiteStore } from '@/server/services/offsite-store';
 import { sendAdminAlert } from '@/server/services/admin-alerts';
@@ -19,11 +19,8 @@ type SuperAdmin = Extract<Actor, { role: 'super_admin' }>;
 type Ctx = { ip: string };
 
 const TAIPEI_OFFSET_MS = 8 * 3_600_000;
-/** 備份工作的處理時限，也是「卡住的備份」的判斷：超過就視為中斷。 */
-export const BACKUP_EXPIRE_SECONDS = 2 * 3600;
 const NOT_FOUND = '找不到這份備份。';
 
-/** mockmate-YYYYMMDD-HHmmss.dump，時間為台北時間。 */
 export function backupFileName(at: Date): string {
   const t = new Date(at.getTime() + TAIPEI_OFFSET_MS).toISOString();
   return `mockmate-${t.slice(0, 10).replaceAll('-', '')}-${t.slice(11, 19).replaceAll(':', '')}.dump`;
@@ -52,7 +49,7 @@ export async function failStaleBackups(now = new Date()): Promise<string[]> {
   });
   if (stale.length === 0) return [];
   const ids = stale.map((s) => s.id);
-  const errorMessage = '備份中斷：超過 2 小時沒有完成，可能是系統重新啟動。';
+  const errorMessage = `備份中斷：超過 ${BACKUP_EXPIRE_SECONDS / 3600} 小時沒有完成，可能是系統重新啟動。`;
   await db.backup.updateMany({
     where: { id: { in: ids }, status: 'running' },
     data: { status: 'failed', finishedAt: now, errorMessage },
@@ -76,7 +73,6 @@ async function createRunning(
   }
 }
 
-/** ADM-10：建立一筆進行中的備份並排入工作；已有備份在跑就回 409。 */
 export async function requestManualBackup(actor: SuperAdmin, ctx: Ctx, now = new Date()) {
   await failStaleBackups(now);
   return getDb().$transaction(async (tx) => {
@@ -94,7 +90,6 @@ export async function requestManualBackup(actor: SuperAdmin, ctx: Ctx, now = new
   });
 }
 
-/** 備份工作的進入點：手動備份帶 backupId，排程的每日備份沒有，由這裡建立資料列。 */
 export async function runBackup(opts: { backupId?: string } = {}, now = new Date()): Promise<void> {
   await failStaleBackups(now);
   const db = getDb();
@@ -188,14 +183,14 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export async function pruneBackups(): Promise<number> {
   const db = getDb();
   const keep = await getSetting('backup_keep_count');
-  const kept = await db.backup.findMany({
+  const expired = await db.backup.findMany({
     where: { sizeBytes: { not: null } },
     orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
     skip: keep,
   });
   const remote = await loadOffsiteStore().catch(() => null);
   let removed = 0;
-  for (const old of kept) {
+  for (const old of expired) {
     if (old.offsiteStatus === 'ok' && remote) {
       try {
         await remote.delete(old.fileName);
@@ -237,7 +232,6 @@ function toView(b: Backup) {
     startedAt: b.startedAt,
     finishedAt: b.finishedAt,
     errorMessage: b.errorMessage,
-    /** 本機有檔案才能下載。 */
     downloadable: b.sizeBytes !== null,
   };
 }

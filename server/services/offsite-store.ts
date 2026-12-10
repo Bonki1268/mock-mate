@@ -7,7 +7,6 @@ import {
 } from '@aws-sdk/client-s3';
 import { getSetting } from '@/server/settings/service';
 
-/** 異地備份的存放處；只有備份流程會用到，換成別家物件儲存時只需要換這個實作。 */
 export interface OffsiteStore {
   put(key: string, filePath: string, sizeBytes: number): Promise<void>;
   /** 物件不存在也算成功。 */

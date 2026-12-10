@@ -6,7 +6,6 @@ export type FakeS3 = {
   /** 路徑（含 bucket）對內容。 */
   objects: Map<string, Buffer>;
   authorizations: string[];
-  /** 之後的 PUT 與 DELETE 都回傳 500。 */
   failing: boolean;
   close(): Promise<void>;
 };
