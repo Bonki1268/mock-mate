@@ -2,14 +2,20 @@ import { z } from 'zod';
 import { getDb } from '@/server/db';
 import type { QuestionTypeId } from '@/shared/ids';
 import type { ForbiddenTopic } from '@/shared/ai/forbidden';
-import { QuestionOutput, validateQuestionSet } from '@/shared/ai/question-set';
+import { QuestionOutput, describeIssues, validateQuestionSet } from '@/shared/ai/question-set';
 import { allocateQuestions } from '@/shared/positions/allocation';
 import { ratioEntries } from '@/shared/positions/content';
 import type { DifficultyValue } from '@/shared/positions/limits';
 import { questionTypeOrder, type Shortage } from '@/server/services/fallback-check';
 import { drawFallback, type DrawnQuestion } from '@/server/services/fallback-draw';
 import { composeQuestionPrompt } from './prompt';
-import { runRoute, type FailureReason, type RouterDeps } from './router';
+import {
+  ACCEPTED,
+  runRoute,
+  type AcceptVerdict,
+  type FailureReason,
+  type RouterDeps,
+} from './router';
 
 export type FallbackReason = 'budget_exceeded' | FailureReason;
 
@@ -80,18 +86,26 @@ async function acceptQuestionSet(
   input: GenerationInput,
   output: QuestionOutput,
   allocation: Parameters<typeof validateQuestionSet>[1],
-): Promise<boolean> {
+): Promise<AcceptVerdict> {
   const verdict = validateQuestionSet(output, allocation, input.rules.bannedTopics);
   const issues = verdict.ok ? [] : verdict.issues;
-  if (issues.some((i) => i.kind !== 'forbidden')) return false;
-  const keywordHit = issues.length > 0;
-  if (!input.modelCheck) return !keywordHit;
+  if (issues.some((i) => i.kind !== 'forbidden'))
+    return { ok: false, reason: describeIssues(issues) };
+  const keywordHit =
+    issues.length > 0 ? { ok: false as const, reason: describeIssues(issues) } : ACCEPTED;
+  if (!input.modelCheck) return keywordHit;
   const ai = await classifyQuestions(
     deps,
     input,
     output.questions.map((q) => q.content),
   );
-  return ai === 'unavailable' ? !keywordHit : ai === 'clean';
+  if (ai === 'unavailable') return keywordHit;
+  return ai === 'clean'
+    ? ACCEPTED
+    : {
+        ok: false,
+        reason: `AI 檢查判斷有題目碰到禁問主題${keywordHit.ok ? '' : `（關鍵字：${keywordHit.reason}）`}`,
+      };
 }
 
 /**

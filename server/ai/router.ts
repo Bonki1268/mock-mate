@@ -34,8 +34,8 @@ export type RouteOperation<T> = {
     step: AiRouteStep,
     timeoutMs: number,
   ) => Promise<{ data: T; usage: Usage }>;
-  /** invoke 成功之後的第二道檢查（題數、禁問）；回傳 false 代表不合格。 */
-  accept?: (data: T) => Promise<boolean>;
+  /** invoke 成功之後的第二道檢查（題數、禁問）；不合格時附上原因，寫進呼叫紀錄。 */
+  accept?: (data: T) => Promise<AcceptVerdict>;
 };
 
 export type RouteCall<T> = {
@@ -45,8 +45,11 @@ export type RouteCall<T> = {
   user: string;
   schema: z.ZodType<T>;
   interviewId?: string;
-  accept?: (data: T) => Promise<boolean>;
+  accept?: (data: T) => Promise<AcceptVerdict>;
 };
+
+export type AcceptVerdict = { ok: true } | { ok: false; reason: string };
+export const ACCEPTED: AcceptVerdict = { ok: true };
 
 export type RouterDeps = {
   config: AiConfig;
@@ -150,9 +153,9 @@ async function tryEachStep<T>(deps: RouterDeps, call: RouteOperation<T>): Promis
       try {
         const result = await withTimeout(call.invoke(provider, step, timeoutMs), timeoutMs);
         const usage = { ...result.usage, cost: callCost(price, result.usage) };
-        let accepted: boolean;
+        let verdict: AcceptVerdict;
         try {
-          accepted = call.accept ? await call.accept(result.data) : true;
+          verdict = call.accept ? await call.accept(result.data) : ACCEPTED;
         } catch (error) {
           last = failureOf(error);
           await writeLog({
@@ -165,16 +168,17 @@ async function tryEachStep<T>(deps: RouterDeps, call: RouteOperation<T>): Promis
           });
           break;
         }
+        const rejection = verdict.ok ? undefined : `輸出未通過內容檢查：${verdict.reason}`;
         await writeLog({
           call,
           step,
-          status: accepted ? 'ok' : 'invalid',
+          status: rejection ? 'invalid' : 'ok',
           latencyMs: Date.now() - startedAt,
           usage,
-          errorMessage: accepted ? undefined : '輸出未通過內容檢查（題數、題型、禁問或評分維度）。',
+          errorMessage: rejection,
         });
-        if (accepted) return { kind: 'ok', data: result.data, step, overBudget };
-        last = { reason: 'invalid', message: '輸出未通過內容檢查（題數、題型、禁問或評分維度）。' };
+        if (!rejection) return { kind: 'ok', data: result.data, step, overBudget };
+        last = { reason: 'invalid', message: rejection };
       } catch (error) {
         const failure = failureOf(error);
         last = failure;

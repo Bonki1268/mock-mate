@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { getDb } from '@/server/db';
 import { FakeProvider } from '@/server/ai/fake-provider';
 import { ProviderError } from '@/server/ai/provider';
-import { runRoute, type RouteCall } from '@/server/ai/router';
+import { runRoute, type AcceptVerdict, type RouteCall } from '@/server/ai/router';
 import { resetDb } from './helpers/db';
 import { routerDeps } from './helpers/ai';
 
@@ -91,7 +91,8 @@ describe('路由執行器', () => {
   });
 
   it('不合格的輸出重生一次後仍不合格，才換下一步', async () => {
-    const accept = async (d: { answer: string }) => d.answer === 'fine';
+    const accept = async (d: { answer: string }): Promise<AcceptVerdict> =>
+      d.answer === 'fine' ? { ok: true } : { ok: false, reason: `答案是 ${d.answer}` };
     const bad = new FakeProvider(() => ({ answer: 'bad' }));
     const fine = new FakeProvider(() => ({ answer: 'fine' }));
     const result = await runRoute(
@@ -100,10 +101,10 @@ describe('路由執行器', () => {
     );
     expect(result).toMatchObject({ kind: 'ok', step: { connectionId: 'anthropic' } });
     expect(bad.calls).toHaveLength(2);
-    expect((await logs()).map((l) => [l.provider, l.status])).toEqual([
-      ['ollama', 'invalid'],
-      ['ollama', 'invalid'],
-      ['anthropic', 'ok'],
+    expect((await logs()).map((l) => [l.provider, l.status, l.errorMessage])).toEqual([
+      ['ollama', 'invalid', '輸出未通過內容檢查：答案是 bad'],
+      ['ollama', 'invalid', '輸出未通過內容檢查：答案是 bad'],
+      ['anthropic', 'ok', null],
     ]);
   });
 

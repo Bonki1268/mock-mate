@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { matchesForbidden, normalizeForMatch } from '@/shared/ai/forbidden';
-import { QuestionOutput, validateQuestionSet } from '@/shared/ai/question-set';
+import { QuestionOutput, describeIssues, validateQuestionSet } from '@/shared/ai/question-set';
 
 const topics = [
   { name: '年齡', keywords: ['年齡', '幾歲'] },
@@ -60,6 +60,11 @@ describe('validateQuestionSet', () => {
         { kind: 'forbidden', index: 0, topic: '年齡', keyword: '幾歲' },
       ]),
     );
+    const text = describeIssues(verdict.issues);
+    expect(text).toContain('總題數 2，應為 3');
+    expect(text).toContain('出現不存在的題型代號 t3');
+    expect(text).toContain('題型 t2 有 0 題，應為 1');
+    expect(text).toContain('第 1 題碰到禁問「年齡」（關鍵字「幾歲」）');
   });
 
   it('題數對但題型分配不對仍然不合格', () => {

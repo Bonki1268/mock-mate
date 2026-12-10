@@ -9,11 +9,11 @@ import { scoreAnswers } from '@/server/ai/score';
 import { evaluateInjectionCases, listInjectionCases } from '@/server/services/injection-tests';
 import { SAMPLE_ZH_SECONDS, SAMPLE_ZH_WAV_BASE64 } from '@/server/ai/fixtures/sample-zh';
 import { ProviderError } from '@/server/ai/provider';
-import { runRoute, runSteps } from '@/server/ai/router';
+import { ACCEPTED, runRoute, runSteps } from '@/server/ai/router';
 import { checkTestToken, issueTestToken, settingsDigest } from '@/server/ai/test-token';
 import { getSetting, updateSettings } from '@/server/settings/service';
 import { DEFAULT_BANNED_TOPICS, DEFAULT_TONE } from '@/shared/ai/default-rules';
-import { QuestionOutput, validateQuestionSet } from '@/shared/ai/question-set';
+import { QuestionOutput, describeIssues, validateQuestionSet } from '@/shared/ai/question-set';
 import { keyStillBound } from '@/shared/schemas/ai';
 import type { AiConfig, AiSettingsInput, AiSettingsSave } from '@/shared/schemas/ai';
 
@@ -133,7 +133,10 @@ async function trialGeneration(
     system: prompt.system,
     user: prompt.user,
     schema: QuestionOutput,
-    accept: async (out) => validateQuestionSet(out, prompt.allocation, DEFAULT_BANNED_TOPICS).ok,
+    accept: async (out) => {
+      const verdict = validateQuestionSet(out, prompt.allocation, DEFAULT_BANNED_TOPICS);
+      return verdict.ok ? ACCEPTED : { ok: false, reason: describeIssues(verdict.issues) };
+    },
   });
   if (result.kind === 'ok') {
     const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);
@@ -234,7 +237,7 @@ async function trialTranscription(
       });
       return { data: text, usage: { audioSeconds: reportedSeconds ?? SAMPLE_ZH_SECONDS } };
     },
-    accept: async (text) => text.length > 0,
+    accept: async (text) => (text.length > 0 ? ACCEPTED : { ok: false, reason: '轉寫結果是空的' }),
   });
   if (result.kind === 'ok') {
     const seconds = ((Date.now() - startedAt) / 1000).toFixed(1);

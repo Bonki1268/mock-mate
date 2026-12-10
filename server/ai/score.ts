@@ -1,7 +1,12 @@
-import { ScoringOutput, normalizeScoring, type ScoringResult } from '@/shared/ai/scoring';
+import {
+  ScoringOutput,
+  describeScoringMismatch,
+  normalizeScoring,
+  type ScoringResult,
+} from '@/shared/ai/scoring';
 import type { AiPurpose } from '@/shared/schemas/ai';
 import { composeScoringPrompt, type ScoringPromptInput } from './scoring-prompt';
-import { runRoute, type Attempt, type RouterDeps } from './router';
+import { ACCEPTED, runRoute, type Attempt, type RouterDeps } from './router';
 
 export type ScoringOutcome =
   | {
@@ -31,7 +36,10 @@ export async function scoreAnswers(
     system: prompt.system,
     user: prompt.user,
     schema: ScoringOutput,
-    accept: async (output) => normalizeScoring(output, prompt.expected) !== null,
+    accept: async (output) =>
+      normalizeScoring(output, prompt.expected)
+        ? ACCEPTED
+        : { ok: false, reason: describeScoringMismatch(output, prompt.expected) },
   });
   if (result.kind !== 'ok') return result;
   return {

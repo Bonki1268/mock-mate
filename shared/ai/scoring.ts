@@ -39,6 +39,28 @@ export function clampScore(score: number): number {
  * SEC-09 的輸出驗證：每個維度與每一題恰好出現一次，缺少、重複或不認得的代號都是無效輸出（回 null，
  * 由路由重生或換下一步）；分數截回範圍，文字截斷。回傳的順序與期望的順序相同。
  */
+/** normalizeScoring 不收時，說明是維度還是題號對不上（寫進 AI 呼叫紀錄）。 */
+export function describeScoringMismatch(
+  output: ScoringOutput,
+  expected: ScoringExpectation,
+): string {
+  const list = (xs: readonly (string | number)[]) => (xs.length ? xs.join('、') : '無');
+  const gotDims = output.dimensions.map((d) => d.key);
+  const gotSeqs = output.questions.map((q) => q.seq);
+  const parts: string[] = [];
+  const dimsOk =
+    new Set(gotDims).size === gotDims.length &&
+    gotDims.length === expected.dimensionKeys.length &&
+    expected.dimensionKeys.every((k) => gotDims.includes(k));
+  if (!dimsOk) parts.push(`評分維度是 ${list(gotDims)}，應為 ${list(expected.dimensionKeys)}`);
+  const seqsOk =
+    new Set(gotSeqs).size === gotSeqs.length &&
+    gotSeqs.length === expected.questionSeqs.length &&
+    expected.questionSeqs.every((s) => gotSeqs.includes(s));
+  if (!seqsOk) parts.push(`題號是 ${list(gotSeqs)}，應為 ${list(expected.questionSeqs)}`);
+  return parts.join('；');
+}
+
 export function normalizeScoring(
   output: ScoringOutput,
   expected: ScoringExpectation,

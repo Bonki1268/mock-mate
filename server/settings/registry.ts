@@ -252,11 +252,11 @@ export const SETTINGS = {
   }),
   interview_estimated_cost: def({
     schema: z.number().min(0),
-    default: 0.05,
+    default: 0.08,
     secret: false,
     tab: 'budget',
     label: '每場面試的預估費用（美元）',
-    help: '開始面試時先預留這筆費用，避免多人同時開始而超過預算。建議 0.05 美元，可參考實際的單場費用調整。',
+    help: '開始面試時先預留這筆費用，避免多人同時開始而超過預算。建議 0.08 美元（2026-12 實測出題 Sonnet、評分 Opus 每場約 0.077 美元），可參考實際的單場費用調整。',
   }),
   budget_alert_ratio: def({
     schema: z.number().min(0).max(1),

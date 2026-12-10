@@ -20,6 +20,24 @@ export type QuestionIssue =
 export type QuestionSetVerdict =
   { ok: true } | { ok: false; issues: readonly [QuestionIssue, ...QuestionIssue[]] };
 
+/** 寫進 AI 呼叫紀錄的不合格原因，讓管理員看得出是題數、題型還是禁問。 */
+export function describeIssues(issues: readonly QuestionIssue[]): string {
+  return issues
+    .map((i) => {
+      switch (i.kind) {
+        case 'total_count':
+          return `總題數 ${i.actual}，應為 ${i.expected}`;
+        case 'type_count':
+          return `題型 ${i.typeKey} 有 ${i.actual} 題，應為 ${i.expected}`;
+        case 'unknown_type':
+          return `出現不存在的題型代號 ${i.typeKey}`;
+        case 'forbidden':
+          return `第 ${i.index + 1} 題碰到禁問「${i.topic}」（關鍵字「${i.keyword}」）`;
+      }
+    })
+    .join('；');
+}
+
 /** SEC-08 的輸出驗證：總題數、各題型題數、題型代號、禁問比對；schema 由呼叫模型時的 Zod 驗證負責。 */
 export function validateQuestionSet(
   output: QuestionOutput,

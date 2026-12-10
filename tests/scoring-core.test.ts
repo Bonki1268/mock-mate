@@ -4,6 +4,7 @@ import { scoreAnswers } from '@/server/ai/score';
 import { composeScoringPrompt, type ScoringPromptInput } from '@/server/ai/scoring-prompt';
 import {
   computeTotal,
+  describeScoringMismatch,
   normalizeScoring,
   SCORING_CAPS,
   type ScoringExpectation,
@@ -112,6 +113,18 @@ describe('評分輸出的驗證', () => {
     for (const [label, over] of invalid) {
       expect(normalizeScoring(output(over), expected), label).toBeNull();
     }
+  });
+
+  it('不合格的原因說出是維度還是題號對不上', () => {
+    expect(
+      describeScoringMismatch(
+        output({ dimensions: [{ key: 'd1', score: 50, comment: '' }] }),
+        expected,
+      ),
+    ).toBe('評分維度是 d1，應為 d1、d2');
+    expect(describeScoringMismatch(output({ questions: [] }), expected)).toBe(
+      '題號是 無，應為 1、2',
+    );
   });
 });
 
