@@ -40,7 +40,9 @@ export type ScoreInterviewJob = { interviewId: string; round: number };
 export const AI_JOB_EXPIRE_SECONDS = AI_STEP_TIMEOUT_MAX_SECONDS * AI_ROUTE_MAX_STEPS * 2 + 60;
 
 /** 只重試一次；仍失敗的話，面試停在 generating，由掃描工作在逾時後標為系統故障。 */
+// 出題與評分的佇列開啟 notify：學生在等，新工作一放進來就用 LISTEN/NOTIFY 叫醒 worker，不等下一輪輪詢。
 export const GENERATE_INTERVIEW_QUEUE_OPTIONS = {
+  notify: true,
   retryLimit: 1,
   retryDelay: 5,
   expireInSeconds: AI_JOB_EXPIRE_SECONDS,
@@ -48,6 +50,7 @@ export const GENERATE_INTERVIEW_QUEUE_OPTIONS = {
 
 /** SCO-09：第一次嘗試之外自動重試 3 次，間隔逐次加倍；仍失敗由工作本身把面試標為評分失敗。 */
 export const SCORE_INTERVIEW_QUEUE_OPTIONS = {
+  notify: true,
   retryLimit: 3,
   retryDelay: 10,
   retryBackoff: true,

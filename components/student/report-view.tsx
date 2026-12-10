@@ -14,7 +14,7 @@ import { api } from '@/lib/api';
 import type { ReportView } from '@/shared/interviews/report';
 import { RATING_COMMENT_MAX } from '@/shared/schemas/interviews';
 
-const POLL_MS = 3000;
+const POLL_MS = 1000;
 type Scored = Extract<ReportView, { status: 'scored' }>;
 
 /** 回饋報告（SCO-03）：所有文字都以純文字顯示（SCO-06），不使用 dangerouslySetInnerHTML。 */

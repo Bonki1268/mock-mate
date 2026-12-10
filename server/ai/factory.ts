@@ -11,6 +11,7 @@ import { e2eFakeResponder, e2eFakeTranscriber } from './e2e-fake';
 import {
   ProviderError,
   type ConnectionCheck,
+  type GenerateRequest,
   type GenerateResult,
   type LLMProvider,
 } from './provider';
@@ -53,6 +54,39 @@ function e2eFake(): boolean {
 
 export function createProvider(input: ProviderInput): LLMProvider {
   if (!e2eFake()) return BUILDERS[input.connection.kind](input);
+  return withFakeDelay(createFakeProvider(input));
+}
+
+/**
+ * 壓力測試用：MOCKMATE_FAKE_AI_DELAY_MS 讓假服務商每次文字對話先等這麼久，模擬真實 AI 的回應時間，
+ * 不花錢也看得出同時處理數與排隊的效果。只在上面的假服務商模式下有作用。
+ */
+function withFakeDelay(provider: LLMProvider): LLMProvider {
+  const ms = Number(process.env.MOCKMATE_FAKE_AI_DELAY_MS ?? 0);
+  return ms > 0 ? new DelayedProvider(provider, ms) : provider;
+}
+
+class DelayedProvider implements LLMProvider {
+  readonly transcribe?: LLMProvider['transcribe'];
+
+  constructor(
+    private readonly inner: LLMProvider,
+    private readonly ms: number,
+  ) {
+    if (inner.transcribe) this.transcribe = (req) => inner.transcribe!(req);
+  }
+
+  async generate<T>(req: GenerateRequest<T>): Promise<GenerateResult<T>> {
+    await new Promise((r) => setTimeout(r, this.ms));
+    return this.inner.generate(req);
+  }
+
+  testConnection() {
+    return this.inner.testConnection();
+  }
+}
+
+function createFakeProvider(input: ProviderInput): LLMProvider {
   if (input.connection.kind === 'openai_compatible') {
     if (input.connection.requiresApiKey && !input.apiKey) return new MissingKeyProvider();
     return new FakeProvider(

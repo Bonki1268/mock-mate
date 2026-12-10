@@ -21,7 +21,7 @@ const { values } = parseArgs({
 });
 const N = Number(values.students);
 const BASE = values.base!.replace(/\/$/, '');
-const POLL_MS = 2000;
+const POLL_MS = 1000;
 const TIMEOUT_MS = 30 * 60_000;
 
 const ANSWERS = [

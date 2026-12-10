@@ -29,9 +29,11 @@ const RETENTION_CRON = '30 3 * * *';
 // 空間檢查排在上班時間，信件才看得到。
 const STORAGE_CHECK_CRON = '0 8 * * *';
 const SCHEDULE_TIMEZONE = 'Asia/Taipei';
-// 同時出題的場數；本地模型的併發另有連線上的 maxConcurrency 限制。
-const GENERATE_CONCURRENCY = 10;
-const SCORE_CONCURRENCY = 10;
+// 同時出題、評分的場數。AI 呼叫不在資料庫交易內，等待模型時不佔連線，所以可以開到一整班的人數：
+// 2026-12 壓力測試 50 人同時開始時，10 場的上限讓最後一位多等了 4 輪。
+// 本地模型的併發另有連線上的 maxConcurrency 限制；雲端的上限是服務商帳戶等級的速率限制。
+const GENERATE_CONCURRENCY = 50;
+const SCORE_CONCURRENCY = 50;
 
 /** worker 程序（與整合測試）處理的所有佇列。 */
 export async function registerJobs(

@@ -30,7 +30,7 @@ export function InterviewRunner({ id }: { id: string }) {
   const view = useQuery({
     queryKey: ['interview', id],
     queryFn: () => api<InterviewView>(`/api/interviews/${id}`, { method: 'GET' }),
-    refetchInterval: (query) => (query.state.data?.status === 'generating' ? 2000 : false),
+    refetchInterval: (query) => (query.state.data?.status === 'generating' ? 1000 : false),
   });
 
   const router = useRouter();
