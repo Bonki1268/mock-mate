@@ -7,6 +7,8 @@ export const MAIL_KINDS = [
   'already_registered',
   'generation_failed',
   'scoring_failed',
+  'budget_alert',
+  'budget_exceeded',
 ] as const;
 export type MailKind = (typeof MAIL_KINDS)[number];
 
@@ -17,9 +19,11 @@ export const MAIL_KIND_LABELS: Record<MailKind, string> = {
   already_registered: '已經有帳號',
   generation_failed: '出題失敗通知（寄給超級管理員）',
   scoring_failed: '評分失敗通知（寄給超級管理員）',
+  budget_alert: '預算警示通知（寄給超級管理員）',
+  budget_exceeded: '預算用完通知（寄給超級管理員）',
 };
 
-/** 範本裡可用的占位符；{{link}} 在「已經有帳號」信裡是登入頁網址，在「出題失敗通知」裡是後台首頁，在「評分失敗通知」裡是評分失敗的面試清單。 */
+/** 範本裡可用的占位符；{{link}} 在「已經有帳號」信裡是登入頁網址，在「出題失敗通知」裡是後台首頁，在「評分失敗通知」裡是評分失敗的面試清單，在兩種預算通知裡是系統設定的「費用」分頁。 */
 export const MAIL_PLACEHOLDERS = ['{{link}}', '{{email}}', '{{minutes}}'] as const;
 
 export const MailTemplate = z.object({
@@ -38,6 +42,16 @@ const SCORING_FAILED_TEMPLATE: MailTemplate = {
   body: '你好，\n\n有一位學生完成面試後，系統自動重試了 3 次仍然無法評分，這一場已標為評分失敗，學生暫時看不到報告。\n\n請檢查 AI 設定後，在面試詳情頁按「重新評分」：\n{{link}}',
 };
 
+const BUDGET_ALERT_TEMPLATE: MailTemplate = {
+  subject: '本月 AI 費用已接近預算',
+  body: '你好，\n\n本月的 AI 費用已經達到預算的警示比例。預算用完後，出題、評分與語音轉寫的雲端 AI 會暫停，學生不能開始新的面試。\n\n請到「系統設定」的「費用」分頁查看用量，必要時調整預算：\n{{link}}',
+};
+
+const BUDGET_EXCEEDED_TEMPLATE: MailTemplate = {
+  subject: '本月 AI 預算已用完',
+  body: '你好，\n\n本月的 AI 費用已經達到預算，雲端 AI 已暫停，學生暫時不能開始新的面試，進行中的面試可以照常完成。下個月會自動恢復。\n\n如果需要現在恢復，請到「系統設定」的「費用」分頁調整預算：\n{{link}}',
+};
+
 // 之後新增的信件種類在舊的設定裡沒有值，補上預設範本，已儲存的設定才讀得出來。
 export const MailTemplates = z.object({
   verify: MailTemplate,
@@ -46,6 +60,8 @@ export const MailTemplates = z.object({
   already_registered: MailTemplate,
   generation_failed: MailTemplate.default(GENERATION_FAILED_TEMPLATE),
   scoring_failed: MailTemplate.default(SCORING_FAILED_TEMPLATE),
+  budget_alert: MailTemplate.default(BUDGET_ALERT_TEMPLATE),
+  budget_exceeded: MailTemplate.default(BUDGET_EXCEEDED_TEMPLATE),
 });
 export type MailTemplates = z.infer<typeof MailTemplates>;
 
@@ -68,4 +84,6 @@ export const DEFAULT_MAIL_TEMPLATES: MailTemplates = {
   },
   generation_failed: GENERATION_FAILED_TEMPLATE,
   scoring_failed: SCORING_FAILED_TEMPLATE,
+  budget_alert: BUDGET_ALERT_TEMPLATE,
+  budget_exceeded: BUDGET_EXCEEDED_TEMPLATE,
 };

@@ -1,5 +1,6 @@
 import { getDb } from '@/server/db';
 import { logger } from '@/server/logger';
+import { checkBudgetAlerts } from '@/server/services/budget-alert';
 import { getBoss, interviewsWithLiveScoring } from '@/server/jobs/queue';
 import { failGeneration } from '@/server/services/interview-generation';
 import { failScoring } from '@/server/services/interview-scoring';
@@ -82,5 +83,7 @@ export async function sweepInterviews(now = new Date()) {
       .$transaction((tx) => syncInterview(tx, id, now))
       .catch((err) => logger.error({ err, id }, '推進逾期的面試時出錯'));
   }
+  // 開始面試時預留的預估費用不會產生 AI 呼叫紀錄，用量可能只因為它們而越線；掃描時補檢查一次。
+  await checkBudgetAlerts(now).catch((err) => logger.error({ err }, 'budget alert check failed'));
   return { failed: stuck.length, scoringFailed: scoringStuck.length, synced: overdue.length };
 }

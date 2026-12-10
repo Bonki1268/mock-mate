@@ -1,5 +1,7 @@
 import { ZodError, type z } from 'zod';
 import { getDb } from '@/server/db';
+import { logger } from '@/server/logger';
+import { checkBudgetAlerts } from '@/server/services/budget-alert';
 import type { AiCallStatus } from '@/server/generated/prisma/client';
 import type {
   AiChatPurpose,
@@ -99,6 +101,8 @@ async function writeLog(e: LogEntry) {
       errorMessage: e.errorMessage,
     },
   });
+  // 這筆費用可能讓本月用量第一次越過警示線；通知失敗不能讓 AI 呼叫跟著失敗。
+  await checkBudgetAlerts().catch((err) => logger.error({ err }, 'budget alert check failed'));
 }
 
 /**
