@@ -8,6 +8,7 @@ import {
   ClipboardList,
   Gauge,
   Activity,
+  ScrollText,
   EyeOff,
   ShieldAlert,
   Settings,
@@ -85,6 +86,7 @@ export const ADMIN_NAV: readonly NavItem[] = [
     icon: ShieldAlert,
     roles: SUPER,
   },
+  { href: '/admin/audit-logs', label: '操作日誌', group: '紀錄', icon: ScrollText, roles: BOTH },
 ];
 
 export function navForRole(

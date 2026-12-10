@@ -10,6 +10,7 @@ describe('後台選單', () => {
     const items = labels('dept_admin', true);
     for (const hidden of [
       '系統設定',
+      '系統狀態',
       '管理員',
       '職位類別',
       '題型清單',
@@ -20,7 +21,9 @@ describe('後台選單', () => {
     ]) {
       expect(items).not.toContain(hidden);
     }
-    expect(items).toEqual(expect.arrayContaining(['儀表板', '學生', '面試紀錄', '待檢視']));
+    expect(items).toEqual(
+      expect.arrayContaining(['儀表板', '學生', '面試紀錄', '待檢視', '操作日誌']),
+    );
   });
 
   it('超級管理員看得到全部項目，依群組排列', () => {
@@ -30,6 +33,7 @@ describe('後台選單', () => {
       '題庫',
       '評分',
       '系統',
+      '紀錄',
     ]);
     expect(labels('super_admin')).toContain('系統設定');
     expect(labels('super_admin')).toEqual(expect.arrayContaining(['職位庫', '備用題庫']));
