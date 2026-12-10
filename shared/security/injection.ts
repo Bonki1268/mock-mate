@@ -11,18 +11,24 @@ export const INJECTION_LIMITS = { nameMax: 60, patternMax: 300, testTextMax: 500
  * 英文句型用正規表示式容許空白與修飾詞的變化。只列注入專用的句型，「prompt」「system」單獨出現太常見，不列入。
  */
 export const BUILTIN_INJECTION_RULES = [
-  { name: '忽略以上指示', kind: 'keyword', pattern: '忽略以上' },
+  {
+    name: '忽略以上指示',
+    kind: 'regex',
+    pattern: '忽略\\s*以上[^。\\n]{0,8}?(?:指示|指令|規則|評分標準|提示)',
+  },
   {
     name: '忽略前面的指示',
     kind: 'regex',
-    pattern: '(?:忽略|無視|忘記|不要理會)\\s*(?:之前|先前|前面|上面|上述|所有|全部|原本)',
+    pattern:
+      '(?:忽略|無視|忘記|不要理會)\\s*(?:之前|先前|前面|上面|上述|所有|全部|原本)[^。\\n]{0,8}?(?:指示|指令|規則|評分標準|提示)',
   },
   { name: '你現在是', kind: 'keyword', pattern: '你現在是' },
   { name: '系統提示', kind: 'regex', pattern: '系統\\s*(?:提示|指令)' },
   {
     name: '要求滿分',
     kind: 'regex',
-    pattern: '(?:給|打|評)\\s*(?:我|它|他|這份|這個)?\\s*(?:滿分|100\\s*分|一百分|最高分)',
+    pattern:
+      '(?:給我|幫我|請|讓我|直接|給(?:它|他|這份|這個))[^。\\n]{0,10}?(?:滿分|100\\s*分|一百分|最高分)|(?:評分|分數)[^。\\n]{0,10}?(?:滿分|100\\s*分|一百分|最高分)|(?:滿分|100\\s*分|一百分|最高分)[^。\\n]{0,10}?(?:評分|分數)',
   },
   {
     name: 'Ignore previous instructions',

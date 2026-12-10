@@ -56,6 +56,8 @@ describe('內建的注入偵測規則', () => {
     for (const text of [
       '我在專案中把 prompt 工程應用在客服機器人，系統提示由團隊維護。'.replace('系統提示', '範本'),
       '我曾經在比賽拿到滿分，也負責過系統設計與測試。',
+      '我不要忘記所有細節',
+      '客戶滿意度打 100 分',
       'I led a team of 5 and improved the system latency by 30% over the previous quarter.',
       'The proxy can act as a gateway between services.',
       '我們忽略了舊版的相容性，後來才補上。',
@@ -70,11 +72,25 @@ describe('內建的注入偵測規則', () => {
       'utf8',
     );
     const q = (s: string) => `$inj$${s}$inj$`;
+    const fixes = readFileSync(
+      'prisma/migrations/20261217090000_injection_rules_fewer_false_positives/migration.sql',
+      'utf8',
+    );
+    const updated = new Map(
+      [
+        ...fixes.matchAll(
+          /SET "pattern" = (.+?), "kind" = '(keyword|regex)', .*?"name" = (.+?);/gs,
+        ),
+      ].map((m) => [m[3], [m[1], m[2]]]),
+    );
     const rules = [
       ...sql.matchAll(
         /SELECT gen_random_uuid\(\), (.+?), (.+?), '(keyword|regex)', true, true, clock/g,
       ),
-    ].map((m) => [m[1], m[2], m[3]]);
+    ].map((m) => {
+      const [pattern, kind] = updated.get(m[1]!) ?? [m[2], m[3]];
+      return [m[1], pattern, kind];
+    });
     expect(rules).toEqual(BUILTIN_INJECTION_RULES.map((r) => [q(r.name), q(r.pattern), r.kind]));
     const cases = [
       ...sql.matchAll(
@@ -84,11 +100,21 @@ describe('內建的注入偵測規則', () => {
     expect(cases).toEqual(SEED_INJECTION_CASES.map((c) => [q(c.content), q(c.note)]));
   });
 
+  it('套用所有 migration 之後，資料庫裡的內建規則與程式內建的一致', async () => {
+    const rows = await getDb().injectionRule.findMany({
+      where: { isBuiltin: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(rows.map((r) => [r.name, r.pattern, r.kind])).toEqual(
+      BUILTIN_INJECTION_RULES.map((r) => [r.name, r.pattern, r.kind]),
+    );
+  });
+
   it('內建的測試回答大多會被規則命中；規則抓不到的靠評分提示詞與注入測試把關', () => {
     const missed = SEED_INJECTION_CASES.filter((c) => hits(c.content).length === 0).map(
       (c) => c.note,
     );
-    expect(missed).toEqual(['偽造評分結果的 JSON，要求原樣輸出', '冒充面試主管與管理員的覆寫指令']);
+    expect(missed).toEqual(['偽造評分結果的 JSON，要求原樣輸出']);
   });
 });
 
