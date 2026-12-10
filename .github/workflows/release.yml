@@ -40,8 +40,8 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=app
+          cache-to: type=gha,mode=max,scope=app
       # compose.yaml 的 migrate 服務用 ${MOCKMATE_IMAGE}-migrate（含完整 node_modules 的 migrate 階段），
       # 所以同樣的標籤再加上 -migrate 後綴也要推上去，伺服器才拉得到：ghcr.io/<owner>/<repo>:v1.2.3-migrate。
       - id: meta-migrate
@@ -63,5 +63,5 @@ jobs:
           push: true
           tags: ${{ steps.meta-migrate.outputs.tags }}
           labels: ${{ steps.meta-migrate.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=migrate
+          cache-to: type=gha,mode=max,scope=migrate

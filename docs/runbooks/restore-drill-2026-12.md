@@ -91,6 +91,11 @@ TMPDIR=$DRILL_DIR KEEP=1 sh scripts/restore-drill-dev.sh $DRILL_DIR/mockmate-dri
 
 ### 3. 讓應用程式連到還原後的資料庫
 
+> **只限開發機。** 這一步會用還原出來的設定（SMTP、AI 金鑰、異地備份帳號）啟動應用程式與 worker。
+> 在學校伺服器或任何拿得到正式設定的地方，**不要**照這一步啟動 worker：它會重送佇列裡的信、呼叫 AI 花錢，
+> 而且凌晨的備份工作會對同一個異地儲存空間做輪替，可能刪掉正式備份。正式環境的演練只做
+> [維運手冊 §5.5](operations.md) 的還原與筆數比對。
+
 用同一份 `.env`（`APP_SECRET` 必須和備份當時相同，否則已加密的設定讀不出來），只把 `DATABASE_URL` 換成演練資料庫，在別的連接埠啟動：
 
 ```sh

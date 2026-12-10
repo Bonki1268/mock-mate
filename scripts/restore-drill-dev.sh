@@ -5,9 +5,10 @@
 # 永遠不會還原到、刪除或修改 mockmate 與 mockmate_test；來源資料庫只被讀取（筆數）。
 # 設定 KEEP=1 可以保留演練資料庫（讓你另外啟動應用程式檢查），之後用 DROP_ONLY=1 刪除。
 set -eu
-cd "$(dirname "$0")/.." || exit 1
-
 DUMP="${1:?用法：sh scripts/restore-drill-dev.sh <備份檔> [資料庫名稱]}"
+# 先換成絕對路徑，下面 cd 到專案根目錄後才找得到從別的目錄傳進來的相對路徑。
+case "$DUMP" in /*) ;; *) DUMP="$(pwd)/$DUMP" ;; esac
+cd "$(dirname "$0")/.." || exit 1
 DRILL_DB="${2:-mockmate_restore_drill}"
 SOURCE_DB="${SOURCE_DB:-mockmate}"
 case "$DRILL_DB" in
@@ -15,7 +16,13 @@ case "$DRILL_DB" in
     echo "拒絕：${DRILL_DB} 不是演練用的資料庫。" >&2
     exit 1
     ;;
-  mockmate_restore_*) ;;
+  mockmate_restore_*)
+    # 名稱會直接放進 DROP/CREATE DATABASE，只允許小寫英數與底線。
+    if printf '%s' "$DRILL_DB" | grep -qv '^mockmate_restore_[a-z0-9_]*$'; then
+      echo "拒絕：演練資料庫名稱只能用小寫英文、數字與底線。" >&2
+      exit 1
+    fi
+    ;;
   *)
     echo "拒絕：演練資料庫名稱必須以 mockmate_restore_ 開頭。" >&2
     exit 1

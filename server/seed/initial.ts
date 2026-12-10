@@ -111,11 +111,15 @@ export async function seedInitial(now = new Date()): Promise<SeedResult> {
         result.skipped.push(`題型「${typeName}」已停用，沒有補「${c.name}」的備用題`);
         continue;
       }
-      const have = await db.fallbackQuestion.count({
+      // 管理員自己有題目的組合不補；只剩種子題時（上次中途中斷）才補缺的那幾題。
+      const have = await db.fallbackQuestion.findMany({
         where: { categoryId: category.id, questionTypeId: type.id },
+        select: { content: true },
       });
-      if (have > 0) continue;
+      const haveContents = new Set(have.map((q) => q.content));
+      if (have.some((q) => !questions.includes(q.content))) continue;
       for (const content of questions) {
+        if (haveContents.has(content)) continue;
         await createFallback(
           actor,
           { categoryId: category.id, questionTypeId: type.id, difficulty: 'medium', content },
@@ -125,6 +129,16 @@ export async function seedInitial(now = new Date()): Promise<SeedResult> {
       }
     }
 
+    const existingPosition = await db.position.findFirst({
+      where: { categoryId: category.id, currentVersion: { name: c.position.name } },
+      select: { status: true },
+    });
+    if (existingPosition) {
+      if (existingPosition.status !== 'active') {
+        result.skipped.push(`「${c.position.name}」已經存在但沒有上架，請到後台確認後上架`);
+      }
+      continue;
+    }
     if ((await db.position.count({ where: { categoryId: category.id } })) > 0) continue;
     if ([...types.values()].some((t) => !t.isActive)) {
       result.skipped.push(`有題型已停用，沒有建立「${c.position.name}」`);
@@ -163,7 +177,7 @@ export async function seedInitial(now = new Date()): Promise<SeedResult> {
   }
 
   const scheme = await db.$transaction(async (tx) => {
-    const had = (await tx.scoringScheme.count()) > 0;
+    const had = (await tx.scoringScheme.count({ where: { isCurrent: true } })) > 0;
     const current = await ensureCurrentScoringScheme(tx);
     if (!had) {
       await writeAudit(tx, {

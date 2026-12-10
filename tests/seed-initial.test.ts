@@ -236,6 +236,50 @@ describe('初始資料', () => {
     expect(total).toBe(1 + first.fallback.行為.length + first.fallback.情境.length);
   });
 
+  it('上次中途中斷只留下部分種子題時，重跑會補齊缺的題目', async () => {
+    const admin = await asSuperAdmin();
+    const db = getDb();
+    const first = SEED_CATEGORIES[0]!;
+    const seedTech = first.fallback.技術;
+    const type = await db.questionType.create({ data: { name: '技術', sortOrder: 0 } });
+    const category = await db.positionCategory.create({ data: { name: first.name } });
+    for (const content of seedTech.slice(0, 2)) {
+      await db.fallbackQuestion.create({
+        data: {
+          categoryId: category.id,
+          questionTypeId: type.id,
+          difficulty: 'medium',
+          content,
+          createdBy: admin.userId,
+        },
+      });
+    }
+
+    await seedInitial(NOW);
+
+    const tech = await db.fallbackQuestion.findMany({
+      where: { categoryId: category.id, questionTypeId: type.id },
+      select: { content: true },
+    });
+    expect(tech.map((q) => q.content).sort()).toEqual([...seedTech].sort());
+  });
+
+  it('範例職位已經建立但沒有上架時，重跑會在報告裡提醒', async () => {
+    await asSuperAdmin();
+    const db = getDb();
+    await seedInitial(NOW);
+    const first = SEED_CATEGORIES[0]!;
+    await db.position.updateMany({
+      where: { currentVersion: { name: first.position.name } },
+      data: { status: 'disabled' },
+    });
+
+    const { created, skipped } = await seedInitial(NOW);
+
+    expect(created.positions).toBe(0);
+    expect(skipped).toContain(`「${first.position.name}」已經存在但沒有上架，請到後台確認後上架`);
+  });
+
   it('範例職位只靠備用題就能開始並完成出題，不呼叫 AI', async () => {
     await asSuperAdmin();
     await seedInitial(NOW);
