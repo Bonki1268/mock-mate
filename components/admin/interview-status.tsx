@@ -12,16 +12,6 @@ const BADGE: Record<InterviewStatus, Status> = {
   system_failed: 'interview_system_failed',
 };
 
-export const INTERVIEW_STATUS_LABEL: Record<InterviewStatus, string> = {
-  generating: '出題中',
-  in_progress: '進行中',
-  scoring: '評分中',
-  scored: '已完成',
-  score_failed: '評分失敗',
-  abandoned: '中途放棄',
-  system_failed: '系統故障不計次',
-};
-
 export function AdminInterviewStatus({ status }: { status: InterviewStatus }) {
   return <StatusBadge status={BADGE[status]} />;
 }

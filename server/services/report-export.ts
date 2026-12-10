@@ -1,0 +1,191 @@
+import ExcelJS from 'exceljs';
+import { getDb } from '@/server/db';
+import { writeAudit } from '@/server/audit';
+import { AppError } from '@/server/errors';
+import type { Actor } from '@/server/auth/actor';
+import {
+  resolveStatsFilter,
+  statRowSelect,
+  statsWhere,
+  summarize,
+  toStatRow,
+  type StatsFilter,
+} from '@/server/services/stats';
+import { INTERVIEW_STATUS_LABEL } from '@/shared/interviews/status';
+import type { ReportQuery } from '@/shared/schemas/report';
+
+type Admin = Extract<Actor, { role: 'dept_admin' | 'super_admin' }>;
+
+/** 一次最多匯出的面試場數，再多就請管理員縮小範圍（RPT-04）。 */
+export const EXPORT_ROW_LIMIT = 20_000;
+
+export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+const detailSelect = {
+  ...statRowSelect,
+  startedAt: true,
+  reviewStatus: true,
+  student: {
+    select: {
+      departmentId: true,
+      email: true,
+      department: { select: { name: true } },
+      cohort: { select: { label: true } },
+    },
+  },
+  positionVersion: { select: { positionId: true, name: true } },
+  scores: { select: { dimensionId: true, score: true } },
+} as const;
+
+const taipeiIso = (d: Date) => new Date(d.getTime() + 8 * 3_600_000).toISOString();
+
+/** 檔名的日期用台北時間：mockmate-export-YYYYMMDD.xlsx。 */
+export function exportFilename(now: Date): string {
+  return `mockmate-export-${taipeiIso(now).slice(0, 10).replaceAll('-', '')}.xlsx`;
+}
+
+/** 台北時間的 YYYY/MM/DD HH:mm；Intl 的輸出夾著特殊空白字元，貼到別的程式會出問題。 */
+const cellTime = (d: Date) => {
+  const iso = taipeiIso(d);
+  return `${iso.slice(0, 10).replaceAll('-', '/')} ${iso.slice(11, 16)}`;
+};
+
+async function describeFilter(filter: StatsFilter) {
+  const db = getDb();
+  const [cohort, department, position, scheme] = await Promise.all([
+    filter.cohortId ? db.cohort.findUnique({ where: { id: filter.cohortId } }) : null,
+    filter.departmentId ? db.department.findUnique({ where: { id: filter.departmentId } }) : null,
+    filter.positionId
+      ? db.positionVersion.findFirst({
+          where: { positionId: filter.positionId },
+          orderBy: { versionNo: 'desc' },
+        })
+      : null,
+    filter.schemeId ? db.scoringScheme.findUnique({ where: { id: filter.schemeId } }) : null,
+  ]);
+  return [
+    ['畢業屆別', cohort?.label ?? '全部'],
+    ['系所', department?.name ?? '全部'],
+    ['職位', position?.name ?? '全部'],
+    ['開始日期', filter.from ?? '不限'],
+    ['結束日期', filter.to ?? '不限'],
+    ['評分方式版本', scheme ? `第 ${scheme.versionNo} 版` : '（尚未建立）'],
+  ] as const;
+}
+
+/**
+ * RPT-04：目前篩選條件下每一場列入統計的面試一列，加一張摘要。
+ * 分數與各維度只填所選評分方式版本的已評分面試，和儀表板的平均用同一組面試。
+ * 匯出成功才寫操作日誌，記下條件與列數。
+ */
+export async function exportReport(
+  actor: Admin,
+  query: ReportQuery,
+  ctx: { ip: string },
+  { now = new Date(), limit = EXPORT_ROW_LIMIT }: { now?: Date; limit?: number } = {},
+): Promise<{ filename: string; buffer: Buffer; rows: number }> {
+  const filter = await resolveStatsFilter(actor, query);
+  const db = getDb();
+  const where = statsWhere(actor, filter);
+
+  const total = await db.interview.count({ where });
+  if (total > limit) {
+    throw new AppError(
+      'validation_error',
+      `符合條件的面試有 ${total} 場，超過一次最多可匯出的 ${limit.toLocaleString('en-US')} 場。請縮小日期區間，或加上屆別、系所、職位的條件再匯出。`,
+    );
+  }
+
+  const [rows, dimensions, filterRows] = await Promise.all([
+    db.interview.findMany({
+      where,
+      select: detailSelect,
+      orderBy: [{ startedAt: 'asc' }, { id: 'asc' }],
+    }),
+    filter.schemeId
+      ? db.scoringDimension.findMany({
+          where: { schemeId: filter.schemeId },
+          orderBy: { sortOrder: 'asc' },
+        })
+      : [],
+    describeFilter(filter),
+  ]);
+  const archivedIds = [
+    ...new Set(rows.flatMap((r) => (r.archivedDepartmentId ? [r.archivedDepartmentId] : []))),
+  ];
+  const archived = new Map(
+    (await db.department.findMany({ where: { id: { in: archivedIds } } })).map((d) => [
+      d.id,
+      d.name,
+    ]),
+  );
+
+  const book = new ExcelJS.Workbook();
+  const sheet = book.addWorksheet('面試明細');
+  sheet.columns = [
+    { header: '開始時間', width: 18 },
+    { header: '學號信箱', width: 32 },
+    { header: '系所', width: 16 },
+    { header: '屆別', width: 10 },
+    { header: '職位', width: 24 },
+    { header: '狀態', width: 14 },
+    { header: '總分', width: 8 },
+    ...dimensions.map((d) => ({ header: d.name, width: 12 })),
+    { header: '評價', width: 8 },
+    { header: '是否標記待檢視', width: 16 },
+  ];
+  sheet.getRow(1).font = { bold: true };
+  sheet.views = [{ state: 'frozen', ySplit: 1 }];
+
+  const stats = rows.map(toStatRow);
+  for (const [i, r] of rows.entries()) {
+    const counted = r.status === 'scored' && r.scoringSchemeId === filter.schemeId;
+    const scoreOf = new Map(r.scores.map((s) => [s.dimensionId, Number(s.score)]));
+    sheet.addRow([
+      cellTime(r.startedAt),
+      r.student?.email ?? '（帳號已刪除）',
+      r.student?.department?.name ?? archived.get(r.archivedDepartmentId ?? '') ?? '',
+      r.student?.cohort?.label ?? '',
+      r.positionVersion.name,
+      INTERVIEW_STATUS_LABEL[r.status],
+      counted && stats[i]!.totalScore !== null ? Number(stats[i]!.totalScore) : null,
+      ...dimensions.map((d) => (counted ? (scoreOf.get(d.id) ?? null) : null)),
+      r.rating,
+      r.reviewStatus === 'none' ? '否' : '是',
+    ]);
+  }
+
+  const cards = summarize(stats, filter.schemeId);
+  const summary = book.addWorksheet('摘要');
+  summary.columns = [{ width: 18 }, { width: 40 }];
+  const lines: (readonly [string, string | number])[] = [
+    ['使用人數', cards.students],
+    ['面試場次', cards.interviews],
+    ['平均分數', cards.averageScore ?? '—'],
+    ['報告平均評價', cards.averageRating ?? '—'],
+    ['評價則數', cards.ratingCount],
+    ['', ''],
+    ...filterRows,
+    ['匯出時間', cellTime(now)],
+    ['說明', '總分與各維度只填所選評分方式版本的已評分面試。'],
+  ];
+  for (const line of lines) summary.addRow([...line]);
+  summary.getColumn(1).font = { bold: true };
+
+  await db.$transaction((tx) =>
+    writeAudit(tx, {
+      actorId: actor.userId,
+      action: 'report.export',
+      targetType: 'report',
+      departmentId: filter.departmentId,
+      after: { filter: { ...filter }, rows: rows.length },
+      ip: ctx.ip,
+    }),
+  );
+
+  return {
+    filename: exportFilename(now),
+    buffer: Buffer.from(await book.xlsx.writeBuffer()),
+    rows: rows.length,
+  };
+}

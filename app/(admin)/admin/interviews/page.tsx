@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { AdminInterviewStatus, INTERVIEW_STATUS_LABEL } from '@/components/admin/interview-status';
+import { AdminInterviewStatus } from '@/components/admin/interview-status';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Select } from '@/components/ui/select';
@@ -8,6 +8,7 @@ import { Table, Td, Th } from '@/components/ui/table';
 import { formatDateTime } from '@/lib/format';
 import { requirePage } from '@/server/auth/page';
 import { listAdminInterviews, listInterviewPositions } from '@/server/services/admin-interviews';
+import { INTERVIEW_STATUS_LABEL } from '@/shared/interviews/status';
 import { InterviewListQuery } from '@/shared/schemas/admin';
 
 export const metadata: Metadata = { title: '面試紀錄' };
