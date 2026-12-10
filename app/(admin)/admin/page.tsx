@@ -29,6 +29,28 @@ function StatCard({ label, value, note }: { label: string; value: string; note?:
   );
 }
 
+const FILTER_LABEL: Record<string, string> = {
+  cohortId: '屆別',
+  departmentId: '系所',
+  positionId: '職位',
+  from: '開始日期',
+  to: '結束日期',
+  schemeId: '評分方式版本',
+};
+
+/** 不正確的篩選欄位只略過那一個，並告訴管理員，不要整組清掉、讓畫面默默顯示全部資料。 */
+function parseReportQuery(raw: Record<string, string | undefined>) {
+  const first = ReportQuery.safeParse(raw);
+  if (first.success) return { query: first.data, skipped: [] as string[] };
+  const bad = new Set(first.error.issues.map((i) => String(i.path[0] ?? 'to')));
+  const kept = Object.fromEntries(Object.entries(raw).filter(([k]) => !bad.has(k)));
+  const second = ReportQuery.safeParse(kept);
+  return {
+    query: second.success ? second.data : {},
+    skipped: second.success ? [...bad] : Object.keys(raw),
+  };
+}
+
 export default async function AdminDashboardPage({
   searchParams,
 }: {
@@ -38,7 +60,7 @@ export default async function AdminDashboardPage({
   const raw = Object.fromEntries(
     Object.entries(await searchParams).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]),
   );
-  const query = ReportQuery.safeParse(raw).data ?? {};
+  const { query, skipped } = parseReportQuery(raw);
 
   const filter = await resolveStatsFilter(actor, query).catch((e: unknown) => {
     if (e instanceof AppError && e.code === 'not_found') notFound();
@@ -65,6 +87,11 @@ export default async function AdminDashboardPage({
           </Button>
         )}
       </div>
+      {skipped.length > 0 && (
+        <Alert variant="warning">
+          有些篩選條件不正確，已略過：{skipped.map((k) => FILTER_LABEL[k] ?? k).join('、')}。
+        </Alert>
+      )}
       <ReportFilters
         options={options}
         schemes={dashboard.schemes}

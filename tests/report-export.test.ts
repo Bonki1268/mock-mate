@@ -117,6 +117,27 @@ describe('匯出 Excel', () => {
     expect(detail.getRow(3).getCell(7).value).toBeNull();
   });
 
+  it('其他評分方式版本的面試：分數和評價都留白，和摘要的平均一致', async () => {
+    const { s1 } = await seedData();
+    const old = await seedScheme(base, 0);
+    const pos = await seedReportPosition(base, '舊版職位');
+    await seedReportInterview(base, {
+      studentId: s1.id,
+      versionId: pos.versionId,
+      schemeId: old.id,
+      totalScore: 40,
+      rating: 1,
+      startedAt: new Date('2026-12-04T09:30:00+08:00'),
+    });
+    const root = await admin('super_admin');
+    const { buffer } = await exportReport(root.actor, {}, { ip: '1.1.1.1' });
+    const row = sheetRows((await readBook(buffer)).getWorksheet('面試明細')!).find(
+      (r) => r[4] === '舊版職位',
+    )!;
+    expect(row[6]).toBeUndefined();
+    expect(row[9]).toBeUndefined();
+  });
+
   it('摘要頁有四個數字與使用的條件，數字和儀表板一致', async () => {
     const { cs } = await seedData();
     const root = await admin('super_admin');

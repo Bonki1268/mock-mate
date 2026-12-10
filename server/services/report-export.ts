@@ -143,7 +143,7 @@ export async function exportReport(
       INTERVIEW_STATUS_LABEL[r.status],
       counted && stats[i]!.totalScore !== null ? Number(stats[i]!.totalScore) : null,
       ...dimensions.map((d) => (counted ? (scoreOf.get(d.id) ?? null) : null)),
-      r.rating,
+      counted ? r.rating : null,
       r.reviewStatus === 'none' ? '否' : '是',
     ]);
   }

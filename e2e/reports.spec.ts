@@ -142,12 +142,20 @@ test.describe.serial('報表', () => {
     await expect(deptSelect(page)).toHaveValue(/.+/);
     await expect(card(page, '面試場次')).toHaveText('面試場次3');
 
+    // 一個欄位不正確只略過那一個，系所條件照樣生效，並告訴管理員
+    const invalid = new URL(page.url());
+    invalid.searchParams.set('schemeId', 'not-a-uuid');
+    await page.goto(invalid.toString());
+    await expect(page.getByText('有些篩選條件不正確，已略過：評分方式版本。')).toBeVisible();
+    await expect(card(page, '面試場次')).toHaveText('面試場次3');
+
     await deptSelect(page).selectOption({ label: data.deptB });
     await page.getByLabel('開始日期').fill('2999-01-01');
     await page.getByRole('button', { name: '篩選' }).click();
     await expect(page.getByText('沒有符合條件的面試資料。')).toBeVisible();
     await page.getByRole('link', { name: '清除條件' }).first().click();
     await expect(page.getByLabel('開始日期')).toHaveValue('');
+
     await signOut(page);
   });
 
