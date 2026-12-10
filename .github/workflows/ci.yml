@@ -47,4 +47,12 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npx playwright install --with-deps chromium
+      # 手動備份的端對端測試要真的跑 pg_dump；版本要和伺服器一樣是 17（和正式映像檔相同，從 PGDG 安裝）。
+      - name: Install pg_dump 17
+        run: |
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-client-17
       - run: npm run test:e2e
+        env:
+          PG_DUMP_COMMAND: /usr/lib/postgresql/17/bin/pg_dump
