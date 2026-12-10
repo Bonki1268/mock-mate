@@ -353,8 +353,8 @@ AI 服務分頁的設定只有在 ADM-02 的四項測試都通過後才能寫入
 | 欄位 | 型別 | 說明 |
 | --- | --- | --- |
 | type | enum | auto、manual |
-| status | enum | running、ok、failed；本機與異地都成功才是 ok |
-| offsite\_status | enum | pending、ok、failed（OPS-03） |
+| status | enum | running、ok、failed；本機與異地都成功才是 ok；`status = 'running'` 的列最多一筆（部分唯一索引） |
+| offsite\_status | enum | pending、ok、failed、not\_configured（沒有設定異地備份，狀態頁顯示警告，不算失敗）（OPS-03） |
 | file\_name | text | 備份檔名 |
 | size\_bytes | bigint，可空 | 檔案大小 |
 | started\_at | timestamptz | 開始時間 |
@@ -365,8 +365,8 @@ AI 服務分頁的設定只有在 ADM-02 的四項測試都通過後才能寫入
 
 | 欄位 | 型別 | 說明 |
 | --- | --- | --- |
-| type | text | 通知類型：AI 連續失敗、備份失敗、預算警示（`budget_alert`）與預算用完（`budget_exceeded`）、空間不足（ADM-09） |
-| dedupe\_key | text，唯一 | 避免同一事件重複寄信；預算通知是 `budget_alert:2026-12`、`budget_exceeded:2026-12`（種類:台北時間月份） |
+| type | text | 通知類型：AI 連續失敗（`ai_failures`）、備份失敗（`backup_failed`）、預算警示（`budget_alert`）與預算用完（`budget_exceeded`）、空間不足（`storage_low`）（ADM-09） |
+| dedupe\_key | text，唯一 | 避免同一事件重複寄信；預算通知是 `budget_alert:2026-12`、`budget_exceeded:2026-12`（種類:台北時間月份），備份失敗是 `backup_failed:<備份 id>`，空間不足是 `storage_low:<台北日期>`，AI 連續失敗是 `ai_failures:<時間>` |
 | payload | jsonb | 通知內容 |
 | sent\_at | timestamptz，可空 | 寄出時間 |
 
@@ -386,7 +386,7 @@ AI 服務分頁的設定只有在 ADM-02 的四項測試都通過後才能寫入
 - 月費用：由 `ai_call_logs.cost` 依月份與用途加總。
 - 開始面試（INT-11）：在同一個交易中 `SELECT … FOR UPDATE` 鎖定該學生、再取得全站預算的諮詢鎖（不同學生的預算檢查才會一個接一個做），計算 `counts_toward_limit = true` 的場次，以及本月已用費用加上 generating、scoring 面試的 `estimated_cost`，都未超過上限才新增面試。
 - 刪除與備份：刪除或匿名化只作用在資料庫，舊備份仍保有原資料，直到依 `backup_keep_count` 輪替刪除；ACC-10 的同意說明需寫明這段期間。
-- 刪除學生資料（ACC-12）：刪除 `users`、`sessions`、`email_tokens`，清空該生的回答文字與提示詞；面試的分數保留，`student_id` 設為空並寫入 `archived_department_id`。
+- 刪除學生資料（ACC-12）：刪除 `users`、`sessions`、`email_tokens`，清空該生的回答文字、回饋、評語、備註與提示詞；面試的分數保留，`student_id` 設為空並寫入 `archived_department_id` 與 `archived_cohort_id`。
 - 保存期限（OPS-01）：worker 每日對超過期限的面試做同樣的匿名化處理。
 - 版本預設值：還沒有目前的全域規則或評分方案時，開始第一場面試的交易會把程式內建的預設值寫成第 1 版，`created_by` 填全零的 UUID（系統）。
 - 第二階段預留：`interviews.resume_version_id`、`interview_questions.source` 的 followup、`interview_scores.source` 的 human。

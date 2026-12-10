@@ -313,6 +313,39 @@ AI 檢查（`npm run measure:forbidden:model`，每題各呼叫一次分類模�
 
 **學生暫停公告與管理員警告。** 學生首頁用與 `POST /interviews` 相同的規則（`pausesNewInterviews`：路由有雲端步驟且用量達到預算）決定是否顯示暫停公告並停用職位卡片；進行中面試的「繼續作答」不受影響。試題預覽與注入測試的回應帶 `overBudget`，畫面顯示「已超過本月預算，這次的費用仍會照常計算。」
 
+### 維運細節（階段 8）
+
+**備份工作（OPS-03、ADM-10）。** 佇列 `backup`，worker 每天台北時間 03:00 排程執行（pg-boss `schedule` 帶 `tz: Asia/Taipei`），後台也能隨時手動觸發。檔名 `mockmate-YYYYMMDD-HHmmss.dump`（台北時間），內容是 `pg_dump --format=custom` 從標準輸出寫入 `BACKUP_DIR`：先寫成 `.partial`，檢查檔頭是 `PGDMP`、大小不為 0 之後才改名，所以資料夾裡不會有半成品。指令由環境變數 `PG_DUMP_COMMAND`（預設 `pg_dump`，以空白分隔）決定；連線資訊從 `DATABASE_URL` 拆成 `--host`、`--port`、`--username`、`--dbname` 參數，密碼只放在子程序的 `PGPASSWORD`，不會出現在指令列。正式環境的映像檔安裝與資料庫伺服器同主版本的 `postgresql-client-17`（PostgreSQL 官方套件庫）。開發機沒有 `pg_dump` 時，用 `PG_DUMP_COMMAND="sh scripts/pg-dump-dev.sh"`，由 `compose.dev.yaml` 的 Postgres 容器執行；包裝指令會拿掉 `--host`、`--port`（容器內連不到開發機的 127.0.0.1:55432）。
+
+**備份紀錄。** 每次備份一筆 `backups`：手動備份由 API 先建立 `running` 的資料列再排入工作，每日備份由工作自己建立。`backups` 有部分唯一索引（`status = 'running'` 的列最多一筆），所以同一時間只會有一個備份在跑：手動觸發遇到進行中的備份回 409，每日備份略過。進行中超過 2 小時（也是工作的 `expireInSeconds`）的列，在下一次備份或手動觸發時標為失敗（備份中斷）並通知，不會永遠擋住之後的備份。`status` 是本機與異地都成功才是 `ok`；本機是否成功看 `size_bytes` 是否有值。
+
+**異地備份。** 本機備份成功後，經 `OffsiteStore` 介面上傳（實作是 AWS SDK v3 的 `PutObject`，`forcePathStyle: true`，區域固定 `us-east-1`），金鑰取自後台設定（密鑰以 AES-256-GCM 加密儲存）。網址留空時 `offsite_status = not_configured`（狀態頁顯示警告，不算失敗）；填了網址卻缺儲存桶、存取代號或密鑰，備份失敗並通知。異地上傳失敗就是備份失敗（`offsite_status = failed`），但本機的檔案保留、仍可下載。單元測試用行程內的假 S3 HTTP 伺服器。
+
+**保留份數。** 本機寫成功之後（不論異地結果）只留最新的 `backup_keep_count` 份有本機檔案的備份：更舊的先刪異地物件，刪成功才刪本機檔與資料列；異地刪不掉的留到下次再試。比最舊保留份更早、沒有檔案的失敗紀錄一併清掉。
+
+**下載。** `GET /admin/backups/:id/download` 串流傳送檔案（`application/octet-stream`），只有 sAdmin；本機沒有檔案（失敗或已被輪替刪除）回 404。手動觸發寫 `backup.create`、下載寫 `backup.download` 操作日誌。還原資料庫是工程師的工作（階段 9 的操作手冊），後台沒有還原。
+
+**保存期限（OPS-01）。** 佇列 `retention`，每天台北時間 03:30 執行。`started_at` 早於 `retention_days`、狀態已結束（scored、score_failed、abandoned、system_failed）而且仍有學生的面試，每批 500 筆匿名化：寫入 `archived_department_id`、`archived_cohort_id`（學生當時的系所與屆別），`student_id` 設為空；清掉 `answers.raw_text`、`masked_text`、`feedback`，`interview_scores.comment`，`interviews.prompt_text`、`scoring_prompt_text`、`feedback_summary`、`rating_comment`、`review_note`。分數、總分、狀態、職位版本、評價分數與標記原因保留，統計與匯出改讀封存的系所與屆別。重跑不會再選到已匿名化的面試。接著刪除沒有任何面試、註冊早於期限、`retention_days` 內沒有 session 活動的學生帳號。每次執行寫一筆 `retention.run` 摘要操作日誌（`actor_id` 為空、`ip` 為 `system`，內容是天數、截止時間、匿名化場數與刪除帳號數）。
+
+**學生資料刪除（ACC-12）。** `DELETE /admin/students/:id`，body `{ email }` 必須等於該學生的信箱（不分大小寫），否則 400。系所管理員限本系，他系回 404。同一個交易內：作答中的面試改為 `abandoned`、全部面試以和保存期限相同的方式匿名化、刪除 `users`（`sessions` 與 `email_tokens` 隨之刪除）。學生還有出題中或評分中的面試時回 409。操作日誌 `student.delete` 的 `before` 只有信箱的 SHA-256 雜湊與面試數，不留明碼。
+
+**個資同意說明（ACC-10）。** 註冊頁的說明由 `shared/consent.ts` 產生，保存天數取自 `retention_days`，備份天數取自 `backup_keep_count`（每天一份，所以份數就是天數）。
+
+**主動通知（ADM-09）。** 全部經 `sendAdminAlert`：在同一個交易內寫入 `notifications`（`dedupe_key` 唯一）並為每位啟用中、已驗證信箱的超級管理員排入信件。有冷卻時間的通知先以諮詢鎖串起檢查與寫入，所以同時檢查也只寄一封。信件內容固定、連結指向 `/admin/status`，細節在狀態頁。
+
+| 通知 | `type` | `dedupe_key` | 頻率 |
+| --- | --- | --- | --- |
+| AI 連續失敗 | `ai_failures` | `ai_failures:<時間>` | 最近 5 筆 `ai_call_logs`（不分用途）都不是 `ok`，在寫入失敗的紀錄之後檢查；6 小時內最多一封 |
+| 備份失敗 | `backup_failed` | `backup_failed:<備份 id>` | 每份失敗的備份一封（含被標為中斷的） |
+| 空間不足 | `storage_low` | `storage_low:<台北日期>` | 每天 08:00 檢查 `BACKUP_DIR` 所在磁碟（`fs.statfs`），剩餘不到 10% 或不到 2 GB，每天最多一封 |
+| 預算警示、預算用完 | `budget_alert`、`budget_exceeded` | `種類:YYYY-MM` | 階段 7，改由 `sendAdminAlert` 寄出，行為不變 |
+
+**系統狀態頁（ADM-08）。** `/admin/status` 與 `GET /admin/status`，sAdmin。最近 7 天：每個用途的 AI 呼叫次數與成功率；成功的呼叫中本地端連線的比例；本地端步驟失敗、而該用途的路由後面還有雲端步驟的次數與原因（逾時、錯誤、輸出不合格）；改用備用題的面試場數；本月費用與預算比例；最近一次備份的本機與異地結果（分開顯示，異地未設定是警告）；備份資料夾所在磁碟的剩餘與總量，以及 `pg_database_size`。同一頁有備份清單、「立即備份」與下載連結。
+
+**設定版本（ADM-06）。** 每次儲存設定（含 AI 設定）寫一筆 `setting_versions`，快照只有非機密的設定。後台「版本紀錄」分頁列出版本（依儲存先後編號，最新的是目前版本）、並排比對已開放修改的設定，「還原此版本」把快照裡的值寫回、存成新的一版，操作日誌記為 `settings.restore`（`target_type = setting_version`、`target_id` 是來源版本，內容只有真的改變的欄位）。機密（密碼、金鑰）不在快照裡，所以不會被還原；AI 連線設定要先通過測試才能儲存，也不還原。和目前相同的版本回 400。全域規則與評分維度各有自己的版本紀錄，頁面連結過去。「資料保存與備份」分頁（保存天數、備份份數、異地備份）在階段 8 開放修改。
+
+**操作日誌頁（OPS-02）。** `/admin/audit-logs` 與 `GET /admin/audit-logs`：日期區間（台北時間，含當天）、操作者信箱（包含）、動作開頭、對象類型，每頁 20 筆，新的在前，修改前後並排顯示。系所管理員只看得到 `department_id` 是本系的紀錄；沒有系所的全站紀錄與系統工作只有 sAdmin 看得到。測試檢查每個會改資料的後台 API 所呼叫的服務都會寫操作日誌。
+
 ## 7. API
 
 API 採 REST 與 JSON，路徑以 `/api` 開頭；錯誤格式固定為 `{ error: { code, message } }`，清單支援 `page` 與 `pageSize`。
@@ -346,7 +379,7 @@ API 採 REST 與 JSON，路徑以 `/api` 開頭；錯誤格式固定為 `{ error
 
 ## 8. 環境變數與部署
 
-環境變數只有 4 個，其餘設定全部在後台修改。
+環境變數只有 4 個必填，其餘設定全部在後台修改（另有選填的 `PG_DUMP_COMMAND`）。
 
 | 變數 | 用途 |
 | --- | --- |
@@ -354,6 +387,7 @@ API 採 REST 與 JSON，路徑以 `/api` 開頭；錯誤格式固定為 `{ error
 | `APP_URL` | 系統網址，用於信件中的連結 |
 | `APP_SECRET` | 機密欄位的加密主金鑰 |
 | `BACKUP_DIR` | 備份檔存放位置，可掛載外部儲存 |
+| `PG_DUMP_COMMAND` | 選填，備份用的 pg_dump 指令，預設 `pg_dump`；開發機沒有安裝時見「維運細節」 |
 
 另有兩個只給 Caddy 使用的部署變數，部署時設定一次：`SITE_ADDRESS`（網域，預設 `localhost`）與 `CADDY_TLS`（`internal` 為自簽憑證；填 Email 則自動申請；填憑證與私鑰路徑則使用學校核發的憑證）。
 

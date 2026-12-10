@@ -1,6 +1,8 @@
 name: mockmate-dev
 
 # 開發與測試用的 Postgres 與 Mailpit：docker compose -f compose.dev.yaml up -d --wait
+# 開發機沒有 pg_dump 時，備份用這個容器裡的 pg_dump：.env 設定 PG_DUMP_COMMAND="sh scripts/pg-dump-dev.sh"，
+# 那支包裝指令等於 docker compose -f compose.dev.yaml exec -T -e PGPASSWORD postgres pg_dump，並拿掉 --host 與 --port。
 # Mailpit 收下所有寄出的信：SMTP 在 127.0.0.1:1025，信件畫面與 API 在 http://127.0.0.1:8025
 services:
   postgres:

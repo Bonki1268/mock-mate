@@ -22,7 +22,7 @@
 | 後台 | 待檢視 | `/admin/review-queue` | 兩種管理員 |
 | 後台 | 職位庫、職位編輯 | `/admin/positions`、`/admin/positions/:id` | sAdmin；系所管理員需開放 |
 | 後台 | 備用題庫 | `/admin/fallback` | sAdmin；系所管理員需開放 |
-| 後台 | 操作日誌 | `/admin/logs` | 兩種管理員 |
+| 後台 | 操作日誌 | `/admin/audit-logs` | 兩種管理員（系所管理員只看本系） |
 | 後台 | 管理員 | `/admin/admins` | sAdmin |
 | 後台 | 系所與屆別 | `/admin/options` | sAdmin |
 | 後台 | 職位類別 | `/admin/categories` | sAdmin |
