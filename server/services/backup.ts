@@ -45,7 +45,7 @@ export async function failStaleBackups(now = new Date()): Promise<string[]> {
       status: 'running',
       startedAt: { lt: new Date(now.getTime() - BACKUP_EXPIRE_SECONDS * 1000) },
     },
-    select: { id: true },
+    select: { id: true, fileName: true },
   });
   if (stale.length === 0) return [];
   const ids = stale.map((s) => s.id);
@@ -54,6 +54,9 @@ export async function failStaleBackups(now = new Date()): Promise<string[]> {
     where: { id: { in: ids }, status: 'running' },
     data: { status: 'failed', finishedAt: now, errorMessage },
   });
+  for (const { fileName } of stale) {
+    await rm(join(getEnv().BACKUP_DIR, `${basename(fileName)}.partial`), { force: true });
+  }
   for (const id of ids) await notifyFailure(id, errorMessage, now);
   return ids;
 }
@@ -119,14 +122,21 @@ async function execute(backup: Backup): Promise<void> {
   const finalPath = join(dir, backup.fileName);
   const partialPath = `${finalPath}.partial`;
   let sizeBytes: number | undefined;
-  let offsite: Prisma.BackupUpdateInput = {};
+  let offsite: Prisma.BackupUpdateManyMutationInput = {};
   let error: string | undefined;
+
+  // 跑太久而被 failStaleBackups 標為中斷的備份，之後的結果都不能再寫回去。
+  const stillRunning = async (data: Prisma.BackupUpdateManyMutationInput) =>
+    (await db.backup.updateMany({ where: { id: backup.id, status: 'running' }, data })).count === 1;
 
   try {
     await mkdir(dir, { recursive: true });
     sizeBytes = await runDump(getEnv().PG_DUMP_COMMAND, getEnv().DATABASE_URL, partialPath);
     await rename(partialPath, finalPath);
-    await db.backup.update({ where: { id: backup.id }, data: { sizeBytes } });
+    if (!(await stillRunning({ sizeBytes }))) {
+      await rm(finalPath, { force: true });
+      return;
+    }
   } catch (e) {
     sizeBytes = undefined;
     error = `本機備份失敗：${message(e)}`;
@@ -148,15 +158,13 @@ async function execute(backup: Backup): Promise<void> {
     }
   }
 
-  await db.backup.update({
-    where: { id: backup.id },
-    data: {
-      ...offsite,
-      status: error ? 'failed' : 'ok',
-      finishedAt: new Date(),
-      errorMessage: error ?? null,
-    },
+  const finished = await stillRunning({
+    ...offsite,
+    status: error ? 'failed' : 'ok',
+    finishedAt: new Date(),
+    errorMessage: error ?? null,
   });
+  if (!finished) return;
   if (error) await notifyFailure(backup.id, error);
   // 本機檔案寫成功就輪替，否則異地連續失敗時，本機的備份會一直累積到把磁碟塞滿。
   if (sizeBytes !== undefined) {

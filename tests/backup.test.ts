@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { GET as downloadRoute } from '@/app/api/admin/backups/[id]/download/route';
@@ -54,12 +54,14 @@ beforeEach(async () => {
   s3.failingPuts = false;
   delete process.env.FAKE_DUMP_MODE;
   delete process.env.FAKE_DUMP_LOG;
+  delete process.env.FAKE_DUMP_GATE;
   await getBoss();
   await getDb().$executeRawUnsafe(`DELETE FROM pgboss.job WHERE name = 'backup'`);
 });
 afterEach(() => {
   delete process.env.FAKE_DUMP_MODE;
   delete process.env.FAKE_DUMP_LOG;
+  delete process.env.FAKE_DUMP_GATE;
 });
 
 const configureOffsite = (over: Record<string, string | number> = {}) =>
@@ -309,8 +311,10 @@ describe('同一時間只有一個備份', () => {
         startedAt: new Date(T0.getTime() - 3 * 3_600_000),
       },
     });
+    writeFileSync(join(dir(), 'old.dump.partial'), 'half a dump');
     const stale = await getDb().backup.findFirstOrThrow();
     expect(await failStaleBackups(T0)).toEqual([stale.id]);
+    expect(files()).toEqual([]);
     expect(await getDb().backup.findUniqueOrThrow({ where: { id: stale.id } })).toMatchObject({
       status: 'failed',
       errorMessage: expect.stringContaining('中斷'),
@@ -319,6 +323,41 @@ describe('同一時間只有一個備份', () => {
 
     await runBackup({}, T0);
     expect(await getDb().backup.findMany()).toMatchObject([{ status: 'ok' }]);
+  });
+});
+
+describe('被標為中斷的備份', () => {
+  it('跑到一半被標為中斷後，跑完也不會再變回成功', async () => {
+    await configureOffsite();
+    const pause = s3.pauseNextPut();
+    const run = runBackup({}, T0);
+    await pause.arrived;
+    expect(await failStaleBackups(at(3 * 60))).toHaveLength(1);
+    pause.release();
+    await run;
+
+    expect(await getDb().backup.findMany()).toMatchObject([
+      { status: 'failed', errorMessage: expect.stringContaining('中斷') },
+    ]);
+  });
+
+  it('匯出途中被標為中斷：匯出完成後刪掉檔案、不上傳，紀錄維持失敗', async () => {
+    await configureOffsite();
+    process.env.FAKE_DUMP_GATE = join(dir(), '..', `${randomUUID()}.gate`);
+    const run = runBackup({}, T0);
+    while (!files().some((f) => f.endsWith('.partial'))) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    await getDb().backup.updateMany({ data: { status: 'failed', errorMessage: '備份中斷' } });
+    writeFileSync(process.env.FAKE_DUMP_GATE, '');
+    await run;
+    rmSync(process.env.FAKE_DUMP_GATE);
+
+    expect(files()).toEqual([]);
+    expect(s3.objects.size).toBe(0);
+    expect(await getDb().backup.findMany()).toMatchObject([
+      { status: 'failed', sizeBytes: null, errorMessage: '備份中斷' },
+    ]);
   });
 });
 

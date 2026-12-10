@@ -9,6 +9,8 @@ export type FakeS3 = {
   failing: boolean;
   /** 只讓上傳失敗、刪除照常成功（例如儲存桶容量滿了）。 */
   failingPuts: boolean;
+  /** 讓下一個上傳停在伺服器端，直到呼叫 release。 */
+  pauseNextPut(): { arrived: Promise<void>; release: () => void };
   close(): Promise<void>;
 };
 
@@ -26,12 +28,27 @@ export async function startFakeS3(): Promise<FakeS3> {
     authorizations: [],
     failing: false,
     failingPuts: false,
+    pauseNextPut() {
+      let arrive!: () => void;
+      let release!: () => void;
+      const arrived = new Promise<void>((r) => (arrive = r));
+      const released = new Promise<void>((r) => (release = r));
+      paused = { arrive, released };
+      return { arrived, release };
+    },
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
+  let paused: { arrive: () => void; released: Promise<void> } | undefined;
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     void (async () => {
       const path = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname.slice(1));
       const data = await body(req);
+      if (paused && req.method === 'PUT') {
+        const { arrive, released } = paused;
+        paused = undefined;
+        arrive();
+        await released;
+      }
       fake.authorizations.push(String(req.headers.authorization ?? ''));
       if (fake.failing || (fake.failingPuts && req.method === 'PUT')) {
         res.writeHead(500, { 'content-type': 'application/xml' });
