@@ -1,5 +1,6 @@
 import { Globe2, Building } from 'lucide-react';
 import { LogoutButton } from '@/components/auth/logout-button';
+import { AdminMenu } from './admin-menu';
 import { navForRole, type AdminRole } from './nav';
 import { SidebarLink } from './sidebar-link';
 
@@ -27,46 +28,56 @@ export function AdminShell({
   children: React.ReactNode;
 }) {
   const { label, Icon } = SCOPE[role];
+  const nav = (
+    <nav aria-label="後台選單" className="flex flex-col gap-4 py-4">
+      {navForRole(role, { libraryAccess }).map(({ group, items }) => (
+        <div key={group}>
+          <p className="px-6 pb-1 text-caption text-ink-soft">{group}</p>
+          <ul className="flex flex-col">
+            {items.map((item) => (
+              <li key={item.href}>
+                <SidebarLink
+                  href={item.href}
+                  label={item.label}
+                  badge={item.href === '/admin/review-queue' ? pendingReviews : undefined}
+                  icon={<item.icon className="size-4" aria-hidden />}
+                />
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </nav>
+  );
   return (
-    <div className="flex min-h-screen text-admin">
-      <aside className="w-60 shrink-0 border-r border-line bg-surface">
-        <div className="px-6 py-5 text-section font-semibold text-primary">Mock Mate 後台</div>
-        <nav aria-label="後台選單" className="flex flex-col gap-4 px-3 pb-6">
-          {navForRole(role, { libraryAccess }).map(({ group, items }) => (
-            <div key={group}>
-              <p className="px-3 pb-1 text-caption text-ink-soft">{group}</p>
-              <ul className="flex flex-col gap-0.5">
-                {items.map((item) => (
-                  <li key={item.href}>
-                    <SidebarLink
-                      href={item.href}
-                      label={item.label}
-                      badge={item.href === '/admin/review-queue' ? pendingReviews : undefined}
-                      icon={<item.icon className="size-4" aria-hidden />}
-                    />
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </nav>
-      </aside>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 items-center justify-between border-b border-line bg-surface px-6">
-          <p
-            className="inline-flex items-center gap-1.5 rounded-control bg-primary-soft px-2.5 py-1 font-medium text-primary"
-            aria-label={`資料範圍：${label}`}
-          >
-            <Icon className="size-4" aria-hidden />
-            資料範圍：{label}
-          </p>
-          <div className="flex items-center gap-2">
-            <p className="text-ink-soft">{userLabel}</p>
-            <LogoutButton />
-          </div>
-        </header>
-        {notice}
-        <main className="flex-1 p-6">{children}</main>
+    <div className="flex min-h-screen flex-col text-admin">
+      {/* 桌機：頂部綠色列＋左側選單；窄螢幕：選單收進左上角按鈕 */}
+      <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 bg-primary px-4 text-white lg:px-6">
+        <AdminMenu>{nav}</AdminMenu>
+        <span className="whitespace-nowrap text-section font-bold">
+          Mock Mate<span className="hidden sm:inline"> 後台</span>
+        </span>
+        <p
+          className="ml-1 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white/15 px-2.5 py-0.5 font-medium sm:ml-3"
+          aria-label={`資料範圍：${label}`}
+        >
+          <Icon className="size-4" aria-hidden />
+          <span className="hidden sm:inline">資料範圍：</span>
+          {label}
+        </p>
+        <div className="ml-auto flex min-w-0 items-center gap-1">
+          <p className="hidden truncate md:block">{userLabel}</p>
+          <LogoutButton className="text-white hover:bg-white/15" />
+        </div>
+      </header>
+      <div className="flex flex-1">
+        <aside className="hidden w-60 shrink-0 border-r border-line bg-surface lg:block">
+          {nav}
+        </aside>
+        <div className="flex min-w-0 flex-1 flex-col">
+          {notice}
+          <main className="flex-1 p-4 sm:p-6">{children}</main>
+        </div>
       </div>
     </div>
   );

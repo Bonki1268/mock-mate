@@ -12,16 +12,16 @@ export function TabLinks({
   active: string;
 }) {
   return (
-    <nav aria-label={label} className="flex gap-1 border-b border-line">
+    <nav aria-label={label} className="flex gap-1 overflow-x-auto border-b border-line">
       {tabs.map((tab) => (
         <Link
           key={tab.id}
           href={tab.href}
           aria-current={tab.id === active ? 'page' : undefined}
           className={cn(
-            '-mb-px inline-flex min-h-11 items-center border-b-2 px-4 font-medium',
+            '-mb-px inline-flex min-h-11 shrink-0 items-center whitespace-nowrap border-b-4 px-3 font-medium sm:px-4',
             tab.id === active
-              ? 'border-primary text-primary'
+              ? 'border-primary font-bold text-primary-strong'
               : 'border-transparent text-ink-soft hover:text-ink',
           )}
         >

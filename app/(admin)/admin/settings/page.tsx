@@ -1,10 +1,10 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import { TabLinks } from '@/components/admin/tab-links';
 import { AiSettingsForm } from '@/components/admin/settings/ai-settings-form';
 import { BudgetUsage } from '@/components/admin/settings/budget-usage';
 import { SettingsSection, type FieldMeta } from '@/components/admin/settings/settings-section';
 import { TemplatesSection } from '@/components/admin/settings/templates-section';
-import { cn } from '@/lib/cn';
+import Link from 'next/link';
 import { requirePage } from '@/server/auth/page';
 import { getDb } from '@/server/db';
 import { SETTINGS, type SettingKey } from '@/server/settings/registry';
@@ -95,21 +95,11 @@ export default async function SettingsPage({
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-title font-semibold">系統設定</h1>
-      <nav aria-label="設定分頁" className="flex gap-1 border-b border-line">
-        {TABS.map((t) => (
-          <Link
-            key={t.id}
-            href={`/admin/settings?tab=${t.id}`}
-            aria-current={tab === t.id ? 'page' : undefined}
-            className={cn(
-              '-mb-px flex min-h-11 items-center border-b-2 border-transparent px-4 text-ink-soft hover:text-ink',
-              tab === t.id && 'border-primary font-medium text-primary',
-            )}
-          >
-            {t.label}
-          </Link>
-        ))}
-      </nav>
+      <TabLinks
+        label="設定分頁"
+        active={tab}
+        tabs={TABS.map((t) => ({ id: t.id, label: t.label, href: `/admin/settings?tab=${t.id}` }))}
+      />
 
       {tab === 'ai' && ai ? (
         <AiSettingsForm key={JSON.stringify(ai)} {...ai} />

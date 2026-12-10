@@ -6,19 +6,19 @@ const LINKS = [
   { href: '/account', label: '帳號' },
 ] as const;
 
-/** 手機優先，內容寬度上限 720 px。 */
+/** 手機優先，內容寬度上限 720 px；頂部是中信綠的應用列。 */
 export function StudentShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen">
-      <header className="border-b border-line bg-surface">
-        <div className="mx-auto flex max-w-[720px] flex-wrap items-center justify-between gap-x-2 px-4 py-2">
-          <span className="text-section font-semibold text-primary">Mock Mate</span>
+      <header className="sticky top-0 z-30 bg-primary text-white">
+        <div className="mx-auto flex max-w-[720px] items-center justify-between gap-x-2 px-4">
+          <span className="whitespace-nowrap text-section font-bold">Mock Mate</span>
           <nav aria-label="主選單" className="flex">
             {LINKS.map((l) => (
               <Link
                 key={l.href}
                 href={l.href}
-                className="flex min-h-11 min-w-11 items-center px-3 text-body text-ink hover:text-primary"
+                className="flex min-h-14 min-w-11 items-center whitespace-nowrap px-2.5 text-body hover:bg-white/15 sm:px-3"
               >
                 {l.label}
               </Link>

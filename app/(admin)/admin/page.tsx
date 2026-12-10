@@ -21,9 +21,11 @@ type Search = Record<string, string | string[] | undefined>;
 
 function StatCard({ label, value, note }: { label: string; value: string; note?: string }) {
   return (
-    <Card className="flex flex-col gap-1 p-5">
+    <Card className="flex flex-col gap-1 p-4 sm:p-5">
       <p className="text-admin text-ink-soft">{label}</p>
-      <p className="tabular text-title font-semibold">{value}</p>
+      <p className="tabular text-title font-bold text-primary-strong sm:text-[32px] sm:leading-10">
+        {value}
+      </p>
       {note && <p className="tabular text-caption text-ink-soft">{note}</p>}
     </Card>
   );
@@ -131,7 +133,7 @@ export default async function AdminDashboardPage({
               {dashboard.schemeNotice.versionNo} 版的分數。
             </Alert>
           )}
-          <section aria-label="重點數字" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <section aria-label="重點數字" className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
             <StatCard label="使用人數" value={String(cards.students)} />
             <StatCard label="面試場次" value={String(cards.interviews)} />
             <StatCard

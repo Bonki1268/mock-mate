@@ -4,12 +4,12 @@ import { Loader2 } from 'lucide-react';
 import { cn } from '@/lib/cn';
 
 const button = cva(
-  'inline-flex items-center justify-center gap-2 rounded-control font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+  'inline-flex items-center justify-center gap-2 rounded-control font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-50',
   {
     variants: {
       variant: {
-        primary: 'bg-primary text-white hover:bg-primary/90',
-        secondary: 'border border-line bg-surface text-ink hover:bg-primary-soft',
+        primary: 'bg-primary text-white hover:bg-primary-strong',
+        secondary: 'border border-primary bg-surface text-primary hover:bg-primary-soft',
         text: 'text-primary hover:bg-primary-soft',
         danger: 'border border-danger bg-surface text-danger hover:bg-danger/10',
       },

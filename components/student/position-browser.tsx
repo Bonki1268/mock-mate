@@ -84,13 +84,14 @@ export function PositionBrowser({
 function PositionTile({ position, blocked }: { position: PositionCard; blocked: BlockedReason }) {
   const body = (
     <>
-      <CardTitle>{position.name}</CardTitle>
+      <CardTitle className="border-0 pl-0">{position.name}</CardTitle>
       <p className="line-clamp-2 text-ink-soft">{position.description}</p>
       <p className="text-caption text-ink-soft">共 {position.questionCount} 題</p>
       {blocked && <p className="text-caption font-medium text-warning">{blocked}</p>}
     </>
   );
-  const style = 'flex h-full flex-col gap-1 rounded-card border border-line bg-surface p-4';
+  const style =
+    'flex h-full flex-col gap-1 rounded-card border-t-4 border-transparent bg-surface p-4 shadow-card';
   if (blocked) {
     return (
       <div aria-disabled="true" className={cn(style, 'opacity-60')}>

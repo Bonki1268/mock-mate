@@ -3,21 +3,22 @@
 @import '@fontsource-variable/inter/wght.css';
 
 @theme {
-  --color-primary: #2b4c9b;
-  --color-primary-soft: #e8eefa;
-  --color-canvas: #f7f8fa;
+  --color-primary: #007979;
+  --color-primary-strong: #005f5f;
+  --color-primary-soft: #e5f2f2;
+  --color-canvas: #f5f7f8;
   --color-surface: #ffffff;
-  --color-ink: #1b2330;
-  --color-ink-soft: #5b6676;
-  --color-line: #dde2e9;
-  --color-success: #1e8e5a;
+  --color-ink: #1f2d33;
+  --color-ink-soft: #566d77;
+  --color-line: #dce3e6;
+  --color-success: #2e7d32;
   --color-warning: #b86e00;
-  --color-danger: #c8372d;
+  --color-danger: #c62828;
 
   --font-sans: 'Inter Variable', 'Noto Sans TC Variable', system-ui, sans-serif;
 
-  --radius-control: 8px;
-  --radius-card: 12px;
+  --radius-control: 6px;
+  --radius-card: 6px;
 
   --text-title: 24px;
   --text-title--line-height: 32px;
@@ -32,7 +33,8 @@
   --text-caption: 13px;
   --text-caption--line-height: 20px;
 
-  --shadow-overlay: 0 8px 24px rgb(27 35 48 / 0.12);
+  --shadow-card: 0 1px 4px rgb(31 45 51 / 0.12);
+  --shadow-overlay: 0 8px 24px rgb(31 45 51 / 0.16);
 }
 
 @layer base {
@@ -42,6 +44,18 @@
     font-family: var(--font-sans);
     font-size: 16px;
     line-height: 26px;
+    /* 長串英數（網址、信箱）可斷行，避免撐破手機版面；段落避免最後一行只剩一兩個字 */
+    overflow-wrap: break-word;
+    text-wrap: pretty;
+  }
+  /* 標題、按鈕、選單等短字串不在詞中間斷行 */
+  h1,
+  h2,
+  h3,
+  button,
+  nav a,
+  th {
+    word-break: keep-all;
   }
   :focus-visible {
     outline: 2px solid var(--color-primary);

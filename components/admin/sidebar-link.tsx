@@ -23,8 +23,8 @@ export function SidebarLink({
       href={href}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'flex min-h-10 items-center gap-2.5 rounded-control px-3 text-ink hover:bg-canvas',
-        active && 'bg-primary-soft font-medium text-primary',
+        'flex min-h-11 items-center gap-2.5 border-l-4 border-transparent px-5 text-ink hover:bg-canvas',
+        active && 'border-primary bg-primary-soft font-bold text-primary-strong',
       )}
     >
       {icon}

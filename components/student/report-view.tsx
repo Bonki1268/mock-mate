@@ -90,16 +90,23 @@ function Actions() {
 function ScoredReport({ id, report }: { id: string; report: Scored }) {
   return (
     <div className="flex flex-col gap-6">
-      <Card className="flex flex-col gap-2">
+      <Card className="flex flex-col items-center gap-1 border-t-4 border-primary text-center">
         <p className="text-caption text-ink-soft">{report.positionName}・面試報告</p>
-        <h1 className="text-title font-semibold">
+        <h1 className="flex flex-col items-center text-body font-medium text-ink-soft">
           總分{' '}
-          <span className="tabular" data-testid="total-score">
-            {report.totalScore}
+          <span className="flex items-baseline gap-1">
+            <span
+              className="tabular text-[56px] font-bold leading-[64px] text-primary"
+              data-testid="total-score"
+            >
+              {report.totalScore}
+            </span>
+            <span className="text-section text-ink-soft"> / 100</span>
           </span>
-          <span className="text-section text-ink-soft"> / 100</span>
         </h1>
-        {report.summary && <p className="whitespace-pre-wrap">{report.summary}</p>}
+        {report.summary && (
+          <p className="self-stretch whitespace-pre-wrap text-left">{report.summary}</p>
+        )}
       </Card>
 
       <Card className="flex flex-col gap-4">
