@@ -243,7 +243,10 @@ export function PiiRulesManager({
                 onChange={(e) => setDraft({ ...draft, pattern: e.target.value })}
               />
             </Field>
-            <Field label="替代文字">
+            <Field
+              label="替代文字"
+              help="符合的內容會換成這段文字，例如「[學號]」。建議用方括號包住，讓模型看得出這裡原本是什麼。"
+            >
               <Input
                 value={draft.replacement}
                 maxLength={PII_LIMITS.replacementMax}

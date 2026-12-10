@@ -214,7 +214,10 @@ export function InjectionRulesManager({ rules }: { rules: InjectionRuleItem[] })
       >
         {draft && (
           <div className="mt-4 flex flex-col gap-3">
-            <Field label="規則名稱">
+            <Field
+              label="規則名稱"
+              help="例如「要求忽略前面的指示」。建議寫出這條規則在抓什麼，待檢視清單才看得懂。"
+            >
               <Input
                 value={draft.name}
                 maxLength={INJECTION_LIMITS.nameMax}
@@ -230,7 +233,14 @@ export function InjectionRulesManager({ rules }: { rules: InjectionRuleItem[] })
                 <option value="regex">正規表示式</option>
               </Select>
             </Field>
-            <Field label={draft.kind === 'keyword' ? '關鍵字' : '正規表示式'}>
+            <Field
+              label={draft.kind === 'keyword' ? '關鍵字' : '正規表示式'}
+              help={
+                draft.kind === 'keyword'
+                  ? '例如「忽略以上指示」。建議用短而明確的片語，太短的字會誤擋正常回答。'
+                  : '例如 ignore\\s+previous。建議先用範例文字測試，避免誤擋正常回答。'
+              }
+            >
               <Input
                 className="font-mono"
                 value={draft.pattern}

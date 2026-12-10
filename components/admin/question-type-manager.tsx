@@ -84,7 +84,12 @@ export function QuestionTypeManager({ items }: { items: QuestionTypeItem[] }) {
         }}
       >
         <div className="flex flex-wrap items-start gap-3">
-          <Field label="新增題型" className="min-w-56 flex-1" error={create.error?.message}>
+          <Field
+            label="新增題型"
+            help="例如「技術」、「行為」、「情境」。建議 3 到 5 種，題型只能停用、不能刪除。"
+            className="min-w-56 flex-1"
+            error={create.error?.message}
+          >
             <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} />
           </Field>
           <Field
@@ -202,10 +207,14 @@ export function QuestionTypeManager({ items }: { items: QuestionTypeItem[] }) {
           update.mutate({ id: editing.id, patch: { name: editName, description: editDescription } })
         }
       >
-        <Field label="名稱" className="mt-4">
+        <Field label="名稱" help="改名後，職位與備用題都會顯示新的名稱。" className="mt-4">
           <Input value={editName} onChange={(e) => setEditName(e.target.value)} maxLength={60} />
         </Field>
-        <Field label="題型說明（選填）" className="mt-3">
+        <Field
+          label="題型說明（選填）"
+          help="告訴 AI 這種題型要問什麼，例如「考專業知識與實作經驗」。"
+          className="mt-3"
+        >
           <Textarea
             value={editDescription}
             onChange={(e) => setEditDescription(e.target.value)}

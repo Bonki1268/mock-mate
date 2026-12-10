@@ -98,7 +98,10 @@ export function RulesEditor({ baseVersionId, tone: initialTone, bannedTopics }: 
                 key={index}
                 className="flex flex-col gap-3 rounded-control border border-line p-4"
               >
-                <Field label={`禁問主題 ${index + 1} 的名稱`}>
+                <Field
+                  label={`禁問主題 ${index + 1} 的名稱`}
+                  help="例如「婚姻與生育」。建議一個主題一個名稱，題目被擋下時才看得出原因。"
+                >
                   <Input
                     value={topic.name}
                     maxLength={RULE_LIMITS.topicNameMax}
@@ -107,7 +110,7 @@ export function RulesEditor({ baseVersionId, tone: initialTone, bannedTopics }: 
                 </Field>
                 <Field
                   label={`禁問主題 ${index + 1} 的關鍵字與同義詞`}
-                  help="一行一個，或用逗號分隔。"
+                  help="一行一個，或用逗號分隔。建議把同義詞與常見的換句話說也列進去，每個主題 5 到 10 個。"
                 >
                   <Textarea
                     value={topic.keywordsText}

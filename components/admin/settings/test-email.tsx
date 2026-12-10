@@ -20,7 +20,11 @@ export function TestEmail({ defaultTo, dirty }: { defaultTo: string; dirty: bool
       <p className="font-medium">寄送測試信</p>
       <p className="text-ink-soft">用目前已儲存的設定寄一封測試信，確認學生收得到驗證信。</p>
       <div className="flex flex-wrap items-end gap-3">
-        <Field label="收件信箱" className="min-w-60 flex-1">
+        <Field
+          label="收件信箱"
+          help="建議填你自己的信箱，確認收得到，也看看垃圾郵件匣。"
+          className="min-w-60 flex-1"
+        >
           <Input type="email" value={to} onChange={(e) => setTo(e.target.value)} />
         </Field>
         <Button

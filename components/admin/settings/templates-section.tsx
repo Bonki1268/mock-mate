@@ -76,13 +76,16 @@ export function TemplatesSection({ values }: { values: MailTemplates }) {
             className="flex flex-col gap-3 rounded-control border border-line p-4"
           >
             <legend className="px-1 font-medium">{MAIL_KIND_LABELS[kind]}</legend>
-            <Field label="標題">
+            <Field label="標題" help="信件主旨。建議簡短說明這封信的用途，保留預設的寫法即可。">
               <Input
                 value={drafts[kind].subject}
                 onChange={(e) => set(kind, 'subject', e.target.value)}
               />
             </Field>
-            <Field label="內容">
+            <Field
+              label="內容"
+              help="可用 {{link}}、{{email}}、{{minutes}}。建議先用預設內容，只改學校名稱與語氣。"
+            >
               <Textarea
                 className="min-h-36"
                 value={drafts[kind].body}

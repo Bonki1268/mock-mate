@@ -253,7 +253,11 @@ export function PositionForm({
         >
           <Card className="flex flex-col gap-4">
             <CardTitle>基本資料</CardTitle>
-            <Field label="職位名稱" error={shown('name')}>
+            <Field
+              label="職位名稱"
+              help="學生在首頁看到的名稱，例如「前端工程師」。建議寫成實際的職稱，最多 60 個字。"
+              error={shown('name')}
+            >
               <Input
                 value={values.name}
                 maxLength={L.nameMax}

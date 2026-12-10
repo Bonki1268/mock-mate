@@ -102,10 +102,18 @@ export function AdminManager({
           className="flex max-w-[720px] flex-col gap-4"
         >
           {create.error && <Alert variant="error">{create.error.message}</Alert>}
-          <Field label="信箱" error={errors.email?.message}>
+          <Field
+            label="信箱"
+            help="對方的學校信箱，系統會寄設定密碼的連結過去。建議用個人的信箱，不要用共用信箱。"
+            error={errors.email?.message}
+          >
             <Input type="email" {...form.register('email')} />
           </Field>
-          <Field label="角色" error={errors.role?.message}>
+          <Field
+            label="角色"
+            help="建議每個系所指定一位系所管理員，超級管理員只給負責整個系統的人，並保持至少兩位。"
+            error={errors.role?.message}
+          >
             <Select {...form.register('role')}>
               <option value="dept_admin">系所管理員（只看得到本系的資料）</option>
               <option value="super_admin">超級管理員（全站）</option>

@@ -263,7 +263,11 @@ export function AiSettingsForm({
         {draft.connections.map((c, i) => (
           <div key={c.id} className="flex flex-col gap-3 rounded-control border border-line p-4">
             <div className="flex flex-wrap items-end gap-3">
-              <Field label="名稱" className="min-w-48 flex-1">
+              <Field
+                label="名稱"
+                help="給管理員辨識用，不影響連線。建議用「服務加位置」命名，例如「校內 Whisper」。"
+                className="min-w-48 flex-1"
+              >
                 <Input value={c.label} onChange={(e) => setConn(i, { label: e.target.value })} />
               </Field>
               <p className="min-h-11 content-center text-ink-soft">
@@ -298,14 +302,20 @@ export function AiSettingsForm({
                       onChange={(e) => setConn(i, { baseUrl: e.target.value })}
                     />
                   </Field>
-                  <Field label="同時呼叫上限">
+                  <Field
+                    label="同時呼叫上限"
+                    help="這台伺服器同時處理幾個請求，超過的會排隊。建議 2，依伺服器的 GPU 能力調整。"
+                  >
                     <Input
                       type="number"
                       value={c.maxConcurrency}
                       onChange={(e) => setConn(i, { maxConcurrency: e.target.value })}
                     />
                   </Field>
-                  <Field label="輸出格式">
+                  <Field
+                    label="輸出格式"
+                    help="要求模型輸出 JSON 的方式；目前只有語音轉寫會用到這種連線，用不到這個設定。建議維持 json_mode。"
+                  >
                     <Select
                       value={c.structuredOutput}
                       onChange={(e) =>
@@ -383,8 +393,9 @@ export function AiSettingsForm({
           <CardTitle>各用途使用的模型</CardTitle>
           <p className="mt-1 text-ink-soft">
             每個用途依序嘗試最多 3
-            個步驟，前一步逾時或失敗才換下一步。逾時秒數是這一步最多等多久。出題、評分等文字用途目前只能選
-            Anthropic 連線。
+            個步驟，前一步逾時或失敗才換下一步。逾時秒數是這一步最多等多久，建議出題、預覽與語音轉寫
+            60 秒，評分 120 秒。模型名稱照服務商文件填寫，建議出題與預覽用較便宜的 Sonnet，評分用
+            Opus。出題、評分等文字用途目前只能選 Anthropic 連線。
           </p>
         </div>
         {AI_PURPOSES.map((p) => (
@@ -485,7 +496,7 @@ export function AiSettingsForm({
           <CardTitle>模型單價</CardTitle>
           <p className="mt-1 text-ink-soft">
             文字模型填每一百萬個 token
-            的美元價格，語音轉寫模型填每分鐘音檔的美元價格，費用與月預算都依這裡計算。服務商調價時在這裡修改。校內模型填
+            的美元價格，語音轉寫模型填每分鐘音檔的美元價格，費用與月預算都依這裡計算。建議照服務商公布的價格填寫，服務商調價時在這裡修改。校內模型填
             0。
           </p>
         </div>
@@ -638,6 +649,9 @@ function TestRow({
   );
 }
 
+const KEY_HELP =
+  '建議使用只給這個系統用的專用金鑰，並在服務商端設定每月硬上限；金鑰外洩時只要停用這一把。';
+
 function KeyField({
   label,
   masked,
@@ -659,7 +673,7 @@ function KeyField({
   if (replacing) {
     return (
       <div className="flex flex-wrap items-end gap-3">
-        <Field label={label} className="min-w-60 flex-1">
+        <Field label={label} help={KEY_HELP} className="min-w-60 flex-1">
           <Input
             type="password"
             autoComplete="new-password"
@@ -676,6 +690,7 @@ function KeyField({
   return (
     <div className="flex flex-col gap-1.5">
       <p className="font-medium">{label}</p>
+      <p className="text-caption text-ink-soft">{KEY_HELP}</p>
       <div className="flex flex-wrap items-center gap-3">
         <span className="text-ink-soft">
           {masked

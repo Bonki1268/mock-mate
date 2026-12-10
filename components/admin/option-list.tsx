@@ -37,6 +37,8 @@ type Props = {
   renameHelp: string;
   disableHelp: string;
   emptyMessage: string;
+  /** 新增名稱欄位下的說明與建議值（ADM-12）。 */
+  newNameHelp: string;
   /** 有的話，每列多一個學號代碼欄與「設定代碼」；留空代表清除。 */
   codeField?: { label: string; help: string };
 };
@@ -52,6 +54,7 @@ export function OptionList({
   renameHelp,
   disableHelp,
   emptyMessage,
+  newNameHelp,
   codeField,
 }: Props) {
   const router = useRouter();
@@ -96,7 +99,12 @@ export function OptionList({
           create.mutate();
         }}
       >
-        <Field label={`新增${noun}`} className="min-w-56 flex-1" error={create.error?.message}>
+        <Field
+          label={`新增${noun}`}
+          help={newNameHelp}
+          className="min-w-56 flex-1"
+          error={create.error?.message}
+        >
           <Input value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={50} />
         </Field>
         <Button type="submit" loading={create.isPending} disabled={!newName.trim()}>
