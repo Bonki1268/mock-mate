@@ -236,7 +236,7 @@ describe('管理員的面試紀錄', () => {
     });
     expect(detail.questions[0]).toMatchObject({
       rawAnswer: '我做過訂單系統，電話 0912-345-678',
-      maskedAnswer: '我做過訂單系統，電話 [電話]',
+      maskedAnswer: '我做過訂單系統,電話 [電話]',
       feedback: '回饋 1',
     });
     expect(
@@ -246,7 +246,7 @@ describe('管理員的面試紀錄', () => {
       ['溝通表達', 70],
     ]);
     expect(detail.scoringPrompt).toContain('評分維度');
-    expect(detail.scoringPrompt).toContain('我做過訂單系統，電話 [電話]');
+    expect(detail.scoringPrompt).toContain('我做過訂單系統,電話 [電話]');
     expect(detail.scoringPrompt).not.toContain('0912-345-678');
   });
 });

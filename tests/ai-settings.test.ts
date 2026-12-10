@@ -62,6 +62,7 @@ describe('AI 設定：測試通過才能儲存', () => {
       ['connection:anthropic', 'passed'],
       ['trial', 'passed'],
       ['scoring', 'passed'],
+      ['injection', 'passed'],
     ]);
     expect(result.testToken).toBeTruthy();
 

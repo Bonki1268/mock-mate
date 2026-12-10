@@ -22,7 +22,7 @@ vi.mock('@/server/ai/factory', async (importOriginal) => {
       input.connection.kind === 'anthropic'
         ? new FakeProvider(
             (req) =>
-              req.purpose === 'scoring'
+              req.purpose === 'scoring' || req.purpose === 'injection_test'
                 ? e2eFakeResponder(req)
                 : {
                     questions: [
@@ -113,6 +113,7 @@ describe('AI 設定測試：語音轉寫', () => {
       ['trial', 'passed'],
       ['scoring', 'passed'],
       ['transcribe', 'passed'],
+      ['injection', 'passed'],
     ]);
     expect(result.items[4]).toMatchObject({ label: '試轉寫' });
     expect(result.items[4]!.message).not.toContain('你好');
@@ -126,7 +127,10 @@ describe('AI 設定測試：語音轉寫', () => {
     transcript = '   ';
     const cookie = await superCookie();
     const result = await test(cookie, config(urlA), { anthropic: 'k', ollama: 'sk-w' });
-    expect(result.items.at(-1)).toMatchObject({ id: 'transcribe', status: 'failed' });
+    expect(result.items.find((i) => i.id === 'transcribe')).toMatchObject({
+      id: 'transcribe',
+      status: 'failed',
+    });
     expect(result.passed).toBe(false);
     expect(result.testToken).toBeUndefined();
   });
@@ -134,13 +138,21 @@ describe('AI 設定測試：語音轉寫', () => {
   it('沒有轉寫步驟時沒有「試轉寫」', async () => {
     const cookie = await superCookie();
     const result = await test(cookie, config(urlA, []), { anthropic: 'k' });
-    expect(result.items.map((i) => i.id)).toEqual(['connection:anthropic', 'trial', 'scoring']);
+    expect(result.items.map((i) => i.id)).toEqual([
+      'connection:anthropic',
+      'trial',
+      'scoring',
+      'injection',
+    ]);
   });
 
   it('連線沒有通過時略過試轉寫', async () => {
     const cookie = await superCookie();
     const result = await test(cookie, config(urlA), { anthropic: 'k' });
-    expect(result.items.at(-1)).toMatchObject({ id: 'transcribe', status: 'skipped' });
+    expect(result.items.find((i) => i.id === 'transcribe')).toMatchObject({
+      id: 'transcribe',
+      status: 'skipped',
+    });
     expect(hits.a).toHaveLength(0);
   });
 });
