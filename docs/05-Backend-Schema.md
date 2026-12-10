@@ -176,6 +176,7 @@ erDiagram
 | --- | --- | --- |
 | student\_id | uuid，可空 | 對應 users；學生資料刪除或到期匿名化後為空 |
 | archived\_department\_id | uuid，可空 | 匿名化時寫入當時的系所，供統計使用 |
+| archived\_cohort\_id | uuid，可空 | 匿名化時寫入當時的屆別，供統計依屆別篩選 |
 | position\_version\_id | uuid | 當時的職位版本（JOB-05） |
 | global\_rule\_version\_id | uuid | 當時的全域規則版本 |
 | scoring\_scheme\_id | uuid | 當時的評分版本（SCO-01） |

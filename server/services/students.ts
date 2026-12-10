@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Prisma } from '@/server/generated/prisma/client';
 import { getDb } from '@/server/db';
 import { writeAudit } from '@/server/audit';
@@ -7,6 +8,7 @@ import { revokeAllSessions } from '@/server/auth/session';
 import { enqueueEmail } from '@/server/jobs/queue';
 import { requireUuid } from '@/server/services/ids';
 import { studentScope } from '@/server/repos/scope';
+import { anonymizeInterviews } from '@/server/services/retention';
 import type { StudentListQuery, UpdateStudentInput } from '@/shared/schemas/admin';
 
 type Admin = Exclude<Actor, { role: 'student' }>;
@@ -125,4 +127,51 @@ export async function sendStudentResetLink(actor: Admin, id: string, ctx: Ctx) {
     return target;
   });
   await enqueueEmail({ kind: student.emailVerifiedAt ? 'reset' : 'verify', userId: student.id });
+}
+
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+
+/**
+ * ACC-12：刪除學生的帳號與登入紀錄，並把他的面試匿名化（分數留作統計，文字清掉）。
+ * 管理員要輸入學生的信箱確認；操作日誌只記信箱的雜湊，不留明碼。
+ * 還在出題或評分的面試不能刪，避免工作稍後把文字寫回已匿名化的面試。
+ */
+export async function deleteStudent(actor: Admin, id: string, confirmEmail: string, ctx: Ctx) {
+  requireUuid(id, NOT_FOUND);
+  await getDb().$transaction(async (tx) => {
+    const target = await tx.user.findFirst({ where: scoped(actor, { id }) });
+    if (!target) throw new AppError('not_found', NOT_FOUND);
+    if (confirmEmail.trim().toLowerCase() !== target.email.toLowerCase()) {
+      throw new AppError('validation_error', '輸入的信箱和這位學生的信箱不一樣，沒有刪除。');
+    }
+    const busy = await tx.interview.count({
+      where: { studentId: id, status: { in: ['generating', 'scoring'] } },
+    });
+    if (busy > 0) {
+      throw new AppError('conflict', '這位學生有面試正在出題或評分，請等它完成後再刪除。');
+    }
+    const interviews = await tx.interview.findMany({
+      where: { studentId: id },
+      select: { id: true },
+    });
+    // 不會再有人回來作答的面試直接結束，免得之後被掃描工作送去評分。
+    await tx.interview.updateMany({
+      where: { studentId: id, status: 'in_progress' },
+      data: { status: 'abandoned', finishedAt: new Date() },
+    });
+    await anonymizeInterviews(
+      tx,
+      interviews.map((i) => i.id),
+    );
+    await tx.user.delete({ where: { id } });
+    await writeAudit(tx, {
+      actorId: actor.userId,
+      action: 'student.delete',
+      targetType: 'user',
+      targetId: id,
+      departmentId: target.departmentId ?? undefined,
+      before: { emailHash: sha256(target.email.toLowerCase()), interviews: interviews.length },
+      ip: ctx.ip,
+    });
+  });
 }

@@ -298,6 +298,7 @@ model Interview {
   id                   String              @id @default(uuid()) @db.Uuid
   studentId            String?             @map("student_id") @db.Uuid
   archivedDepartmentId String?             @map("archived_department_id") @db.Uuid
+  archivedCohortId     String?             @map("archived_cohort_id") @db.Uuid
   positionVersionId    String              @map("position_version_id") @db.Uuid
   globalRuleVersionId  String              @map("global_rule_version_id") @db.Uuid
   scoringSchemeId      String              @map("scoring_scheme_id") @db.Uuid

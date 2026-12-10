@@ -42,7 +42,14 @@ export function statsWhere(actor: Admin, f: StatsFilter): Prisma.InterviewWhereI
       },
     });
   }
-  if (f.cohortId) and.push({ student: { cohortId: f.cohortId } });
+  if (f.cohortId) {
+    and.push({
+      OR: [
+        { student: { cohortId: f.cohortId } },
+        { studentId: null, archivedCohortId: f.cohortId },
+      ],
+    });
+  }
   if (f.departmentId) {
     and.push({
       OR: [

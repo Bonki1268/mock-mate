@@ -23,6 +23,7 @@ export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsh
 const detailSelect = {
   ...statRowSelect,
   startedAt: true,
+  archivedCohortId: true,
   reviewStatus: true,
   student: {
     select: {
@@ -112,6 +113,15 @@ export async function exportReport(
       d.name,
     ]),
   );
+  const archivedCohortIds = [
+    ...new Set(rows.flatMap((r) => (r.archivedCohortId ? [r.archivedCohortId] : []))),
+  ];
+  const archivedCohorts = new Map(
+    (await db.cohort.findMany({ where: { id: { in: archivedCohortIds } } })).map((c) => [
+      c.id,
+      c.label,
+    ]),
+  );
 
   const book = new ExcelJS.Workbook();
   const sheet = book.addWorksheet('面試明細');
@@ -138,7 +148,7 @@ export async function exportReport(
       cellTime(r.startedAt),
       r.student?.email ?? '（帳號已刪除）',
       r.student?.department?.name ?? archived.get(r.archivedDepartmentId ?? '') ?? '',
-      r.student?.cohort?.label ?? '',
+      r.student?.cohort?.label ?? archivedCohorts.get(r.archivedCohortId ?? '') ?? '',
       r.positionVersion.name,
       INTERVIEW_STATUS_LABEL[r.status],
       counted && stats[i]!.totalScore !== null ? Number(stats[i]!.totalScore) : null,

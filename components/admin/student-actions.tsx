@@ -3,10 +3,11 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
-import { ArrowRightLeft, Mail, UserCheck, UserX } from 'lucide-react';
+import { ArrowRightLeft, Mail, Trash2, UserCheck, UserX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Field } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api';
@@ -20,7 +21,7 @@ type Props = {
   departments: { id: string; name: string }[];
 };
 
-type Dialog = 'disable' | 'reset' | 'department' | null;
+type Dialog = 'disable' | 'reset' | 'department' | 'delete' | null;
 
 /** 學生詳情的操作：停用／啟用、寄送重設密碼信、修改系所；每個會改變資料的動作都先確認。 */
 export function StudentActions({ id, email, status, departmentId, departments }: Props) {
@@ -28,6 +29,7 @@ export function StudentActions({ id, email, status, departmentId, departments }:
   const toast = useToast();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [dept, setDept] = useState(departmentId ?? '');
+  const [typedEmail, setTypedEmail] = useState('');
 
   const update = useMutation({
     mutationFn: (patch: UpdateStudentInput) =>
@@ -60,6 +62,18 @@ export function StudentActions({ id, email, status, departmentId, departments }:
     },
   });
 
+  const remove = useMutation({
+    mutationFn: () =>
+      api(`/api/admin/students/${id}`, { method: 'DELETE', body: { email: typedEmail } }),
+    onSuccess: () => {
+      setDialog(null);
+      toast.success('已刪除這位學生的帳號，面試紀錄已匿名化。');
+      router.push('/admin/students');
+      router.refresh();
+    },
+    onError: (e) => toast.error(e.message),
+  });
+
   const newDept = departments.find((d) => d.id === dept);
   return (
     <div className="flex flex-wrap gap-3">
@@ -86,6 +100,17 @@ export function StudentActions({ id, email, status, departmentId, departments }:
         <ArrowRightLeft className="size-4" aria-hidden />
         修改系所
       </Button>
+      <Button
+        variant="danger"
+        onClick={() => {
+          setTypedEmail('');
+          remove.reset();
+          setDialog('delete');
+        }}
+      >
+        <Trash2 className="size-4" aria-hidden />
+        刪除學生資料
+      </Button>
 
       <ConfirmDialog
         open={dialog === 'disable'}
@@ -106,6 +131,25 @@ export function StudentActions({ id, email, status, departmentId, departments }:
         onCancel={() => setDialog(null)}
         onConfirm={() => reset.mutate()}
       />
+      <ConfirmDialog
+        open={dialog === 'delete'}
+        title="刪除這位學生的資料"
+        description={`帳號與登入紀錄會永久刪除，無法復原。這位學生的面試會匿名化：回答內容、回饋與提示詞清掉，分數與系所留作統計。刪除不會動到已經存在的備份，備份內的資料會依備份保留份數逐步輪替掉。這項操作會記錄在操作日誌，信箱只留下雜湊。`}
+        confirmLabel="刪除學生資料"
+        danger
+        loading={remove.isPending}
+        confirmDisabled={typedEmail.trim().toLowerCase() !== email.toLowerCase()}
+        onCancel={() => setDialog(null)}
+        onConfirm={() => remove.mutate()}
+      >
+        <Field label={`請輸入 ${email} 確認`} className="mt-4 text-ink">
+          <Input
+            value={typedEmail}
+            onChange={(e) => setTypedEmail(e.target.value)}
+            autoComplete="off"
+          />
+        </Field>
+      </ConfirmDialog>
       <ConfirmDialog
         open={dialog === 'department'}
         title="修改學生的系所"
