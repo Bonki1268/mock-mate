@@ -139,6 +139,15 @@ describe('空間不足', () => {
     expect(await checkStorage(hours(25), low)).toBe(true);
     expect(await queued()).toHaveLength(2);
   });
+
+  it('每天排程的時間稍有提早也照樣寄：以台北日期去重，不看距離上一封幾小時', async () => {
+    await seedUser({ role: 'super_admin' });
+    const low = async () => ({ freeBytes: 1 * GB, totalBytes: 200 * GB });
+    expect(await checkStorage(hours(-1), low)).toBe(true);
+    expect(await checkStorage(hours(23 - 1 / 60), low)).toBe(true);
+    expect(await checkStorage(hours(23 + 14), low)).toBe(false);
+    expect(await queued()).toHaveLength(2);
+  });
 });
 
 describe('信件', () => {

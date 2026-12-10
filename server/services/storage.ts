@@ -5,7 +5,6 @@ import { sendAdminAlert } from '@/server/services/admin-alerts';
 const GB = 1024 ** 3;
 export const LOW_FREE_RATIO = 0.1;
 export const LOW_FREE_BYTES = 2 * GB;
-const DAY_MS = 86_400_000;
 const TAIPEI_OFFSET_MS = 8 * 3_600_000;
 
 export type StorageUsage = { freeBytes: number; totalBytes: number };
@@ -36,6 +35,5 @@ export async function checkStorage(
     dedupeKey: `storage_low:${day}`,
     payload: { ...usage },
     now,
-    cooldownMs: DAY_MS,
   });
 }
