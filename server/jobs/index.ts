@@ -2,6 +2,7 @@ import type { PgBoss } from 'pg-boss';
 import { handleBackup } from '@/server/jobs/backup';
 import { handleGenerateInterview } from '@/server/jobs/generate-interview';
 import { handleRetention } from '@/server/jobs/retention';
+import { handleStorageCheck } from '@/server/jobs/storage-check';
 import { handleScoreInterview } from '@/server/jobs/score-interview';
 import {
   BACKUP_QUEUE,
@@ -11,6 +12,7 @@ import {
   RETENTION_QUEUE,
   SCORE_INTERVIEW_QUEUE,
   SCORE_INTERVIEW_QUEUE_OPTIONS,
+  STORAGE_CHECK_QUEUE,
   SEND_EMAIL_QUEUE_OPTIONS,
   SWEEP_INTERVIEWS_QUEUE,
   type BackupJob,
@@ -25,6 +27,8 @@ const SWEEP_CRON = '*/2 * * * *';
 const BACKUP_CRON = '0 3 * * *';
 // 保存期限的清除排在備份之後。
 const RETENTION_CRON = '30 3 * * *';
+// 空間檢查排在上班時間，信件才看得到。
+const STORAGE_CHECK_CRON = '0 8 * * *';
 const SCHEDULE_TIMEZONE = 'Asia/Taipei';
 // 同時出題的場數；本地模型的併發另有連線上的 maxConcurrency 限制。
 const GENERATE_CONCURRENCY = 10;
@@ -41,6 +45,7 @@ export async function registerJobs(
   await boss.createQueue(SWEEP_INTERVIEWS_QUEUE);
   await boss.createQueue(BACKUP_QUEUE, BACKUP_QUEUE_OPTIONS);
   await boss.createQueue(RETENTION_QUEUE);
+  await boss.createQueue(STORAGE_CHECK_QUEUE);
 
   await boss.work<SendEmailJob>(SEND_EMAIL_QUEUE, opts, async (jobs) => {
     for (const job of jobs) await handleSendEmail(job.data);
@@ -67,4 +72,6 @@ export async function registerJobs(
   await boss.schedule(BACKUP_QUEUE, BACKUP_CRON, {}, { tz: SCHEDULE_TIMEZONE });
   await boss.work(RETENTION_QUEUE, opts, handleRetention);
   await boss.schedule(RETENTION_QUEUE, RETENTION_CRON, {}, { tz: SCHEDULE_TIMEZONE });
+  await boss.work(STORAGE_CHECK_QUEUE, opts, handleStorageCheck);
+  await boss.schedule(STORAGE_CHECK_QUEUE, STORAGE_CHECK_CRON, {}, { tz: SCHEDULE_TIMEZONE });
 }

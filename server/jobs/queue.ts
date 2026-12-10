@@ -18,6 +18,7 @@ export const SCORE_INTERVIEW_QUEUE = 'score-interview';
 export const SWEEP_INTERVIEWS_QUEUE = 'sweep-interviews';
 export const BACKUP_QUEUE = 'backup';
 export const RETENTION_QUEUE = 'retention';
+export const STORAGE_CHECK_QUEUE = 'storage-check';
 
 /** 手動備份帶資料列的 id；每日排程的備份沒有，由工作自己建立資料列。 */
 export type BackupJob = { backupId?: string };

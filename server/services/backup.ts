@@ -10,6 +10,7 @@ import { AppError } from '@/server/errors';
 import { enqueueBackup } from '@/server/jobs/queue';
 import { logger } from '@/server/logger';
 import { loadOffsiteStore } from '@/server/services/offsite-store';
+import { sendAdminAlert } from '@/server/services/admin-alerts';
 import { requireUuid } from '@/server/services/ids';
 import { runDump } from '@/server/services/pg-dump';
 import { getSetting } from '@/server/settings/service';
@@ -51,14 +52,12 @@ export async function failStaleBackups(now = new Date()): Promise<string[]> {
   });
   if (stale.length === 0) return [];
   const ids = stale.map((s) => s.id);
+  const errorMessage = '備份中斷：超過 2 小時沒有完成，可能是系統重新啟動。';
   await db.backup.updateMany({
     where: { id: { in: ids }, status: 'running' },
-    data: {
-      status: 'failed',
-      finishedAt: now,
-      errorMessage: '備份中斷：超過 2 小時沒有完成，可能是系統重新啟動。',
-    },
+    data: { status: 'failed', finishedAt: now, errorMessage },
   });
+  for (const id of ids) await notifyFailure(id, errorMessage, now);
   return ids;
 }
 
@@ -163,10 +162,21 @@ async function execute(backup: Backup): Promise<void> {
       errorMessage: error ?? null,
     },
   });
+  if (error) await notifyFailure(backup.id, error);
   // 本機檔案寫成功就輪替，否則異地連續失敗時，本機的備份會一直累積到把磁碟塞滿。
   if (sizeBytes !== undefined) {
     await pruneBackups().catch((err) => logger.error({ err }, 'backup pruning failed'));
   }
+}
+
+/** 每一份失敗的備份只通知一次（dedupe_key 是備份的 id）；通知失敗不能讓備份工作跟著失敗。 */
+async function notifyFailure(backupId: string, error: string, now = new Date()) {
+  await sendAdminAlert({
+    kind: 'backup_failed',
+    dedupeKey: `backup_failed:${backupId}`,
+    payload: { backupId, error },
+    now,
+  }).catch((err) => logger.error({ err, backupId }, 'backup failure alert failed'));
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
