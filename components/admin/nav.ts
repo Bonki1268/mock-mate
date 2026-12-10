@@ -7,6 +7,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   Gauge,
+  Activity,
   EyeOff,
   ShieldAlert,
   Settings,
@@ -75,6 +76,7 @@ export const ADMIN_NAV: readonly NavItem[] = [
   { href: '/admin/admins', label: '管理員', group: '系統', icon: UserCog, roles: SUPER },
   { href: '/admin/options', label: '系所與屆別', group: '系統', icon: Building2, roles: SUPER },
   { href: '/admin/settings', label: '系統設定', group: '系統', icon: Settings, roles: SUPER },
+  { href: '/admin/status', label: '系統狀態', group: '系統', icon: Activity, roles: SUPER },
   { href: '/admin/pii-rules', label: '個資遮蔽', group: '系統', icon: EyeOff, roles: SUPER },
   {
     href: '/admin/injection-rules',
