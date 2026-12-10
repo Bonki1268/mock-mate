@@ -11,7 +11,15 @@ export function normalizeText(text: string): string {
   return text.replace(HIDDEN, '').normalize('NFKC').replace(HIDDEN, '');
 }
 
-/** 學生回答進入系統的唯一寫法：先正規化，再依 answer_max_chars 截斷（以字元計，NFKC 可能讓字數變多，所以最後才截）。 */
+/**
+ * 存回答時用：只移除隱藏字元並截斷。不做 NFKC，否則學生回頭看到的中文全形標點（，？（））
+ * 都被改成半形。完整的正規化留給送去遮蔽、偵測與評分的那一份。
+ */
+export function stripHidden(text: string, maxChars = Infinity): string {
+  return truncateChars(text.replace(HIDDEN, ''), maxChars);
+}
+
+/** 送去遮蔽、偵測與評分前用：正規化後依 answer_max_chars 截斷（NFKC 可能讓字數變多，所以最後才截）。 */
 export function normalizeAnswer(text: string, maxChars: number): string {
   return truncateChars(normalizeText(text), maxChars);
 }

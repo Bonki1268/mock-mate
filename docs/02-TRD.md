@@ -275,7 +275,7 @@ AI 檢查（`npm run measure:forbidden:model`，每題各呼叫一次分類模�
 
 以下補足第一版實作時規格未定的行為。
 
-**正規化（SEC-02）。** `shared/security/normalize.ts`：先移除隱藏字元，再做 NFKC，再移除一次，所以重複執行結果不變。隱藏字元是零寬字元（U+200B 至 U+200D、U+2060、U+FEFF）、雙向控制字元（U+202A 至 U+202E、U+2066 至 U+2069、U+200E、U+200F）與 Unicode tag 字元（U+E0000 至 U+E007F）。NFKC 之後才依 `answer_max_chars` 截斷（以字元計，因為 NFKC 可能讓字數變多）。草稿與送出的回答存入前就正規化，所以 `answers.raw_text` 已經是正規化後的文字；評分時再做一次，讓舊資料與調低上限後的回答一樣，遮蔽比對到的因此是半形文字。NFKC 會把全形標點（例如「，」）換成半形，學生重新載入草稿時看到的是換過的文字。
+**正規化（SEC-02）。** `shared/security/normalize.ts`：先移除隱藏字元，再做 NFKC，再移除一次，所以重複執行結果不變。隱藏字元是零寬字元（U+200B 至 U+200D、U+2060、U+FEFF）、雙向控制字元（U+202A 至 U+202E、U+2066 至 U+2069、U+200E、U+200F）與 Unicode tag 字元（U+E0000 至 U+E007F）。NFKC 之後才依 `answer_max_chars` 截斷（以字元計，因為 NFKC 可能讓字數變多）。草稿與送出的回答存入前只移除隱藏字元並截斷（`stripHidden`），不做 NFKC，學生看到的仍是自己打的全形字與中文標點（NFKC 會把「，」「？」「（）」換成半形）。完整的正規化在評分時對送去遮蔽、偵測與評分的那一份做，所以 `answers.masked_text` 與送給模型的是半形文字，全形數字也會被遮蔽。
 
 **注入規則（SEC-03）。** `injection_rules` 有 `name`、`kind`（keyword、regex）、`is_builtin`、`is_active`。關鍵字比對正規化後的文字、不分大小寫、子字串；正規表示式不分大小寫，儲存時必須有效且不能比對空字串。migration 寫入內建規則：忽略以上或前面的指示、你現在是、系統提示、要求滿分（給我滿分、打 100 分）、英文的 ignore previous instructions、you are now、system prompt、give full marks，以及 `<system>`、`<assistant>`、`[INST]`、`<<SYS>>`、`### system`、`assistant:` 與提前結束回答標籤（`</answer…>`）等角色標籤。「prompt」「system」單獨出現太常見，不列為規則。內建規則可以修改與停用，不能刪除；規則頁 `/admin/injection-rules` 的測試框顯示正規化後的文字與命中的規則。
 
