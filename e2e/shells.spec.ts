@@ -13,7 +13,7 @@ test('學生首頁顯示學生框架與空狀態', async ({ page }) => {
   await expect(page.getByRole('link', { name: '重新整理' })).toBeVisible();
 });
 
-test('後台首頁顯示側邊選單、資料範圍與空狀態', async ({ page }) => {
+test('後台首頁顯示側邊選單、資料範圍與儀表板篩選列', async ({ page }) => {
   await login(page, ADMIN.email, ADMIN.password);
   await expect(page.getByRole('heading', { name: '儀表板' })).toBeVisible();
   const nav = page.getByRole('navigation', { name: '後台選單' });
@@ -21,5 +21,5 @@ test('後台首頁顯示側邊選單、資料範圍與空狀態', async ({ page 
   await expect(page.getByLabel('資料範圍：全站')).toBeVisible();
   const sidebar = await page.locator('aside').boundingBox();
   expect(sidebar?.width).toBe(240);
-  await expect(page.getByRole('link', { name: '前往系統設定' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '篩選' })).toBeVisible();
 });

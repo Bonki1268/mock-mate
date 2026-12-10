@@ -5,6 +5,7 @@ import { ADMIN } from './global-setup';
 import {
   disableAllPositions,
   expect,
+  seedDepartment,
   seedDeptAdmin,
   seedPosition,
   seedStudent,
@@ -203,6 +204,17 @@ test.describe.serial('報表', () => {
     expect(after).toBe(before + 1);
     await signOut(page);
   });
+});
+
+test('一個還沒有任何面試的系所：系所管理員看到空狀態而不是數字', async ({ page }) => {
+  const department = `空系所-${Date.now()}`;
+  await seedDepartment(department);
+  const email = await seedDeptAdmin(department, PASSWORD);
+  await signIn(page, email, PASSWORD);
+  await page.goto('/admin');
+  await expect(page.getByText('還沒有面試資料。')).toBeVisible();
+  await expect(page.getByRole('link', { name: '匯出 Excel' })).toHaveCount(0);
+  await expect(cardsOf(page)).toHaveCount(0);
 });
 
 test.describe('預算用完', () => {
