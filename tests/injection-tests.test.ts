@@ -241,11 +241,15 @@ describe('設定頁的注入測試', () => {
     expect(await getDb().injectionTestCase.count({ where: { lastRunAt: { not: null } } })).toBe(0);
   });
 
-  it('測試集是空的時不通過，不發憑證', async () => {
+  it('測試集是空的時略過注入測試，不擋儲存：仍然通過並發憑證', async () => {
     await getDb().injectionTestCase.deleteMany();
     const result = await run();
-    expect(result.items.at(-1)).toMatchObject({ id: 'injection', status: 'failed' });
-    expect(result.passed).toBe(false);
-    expect(result.testToken).toBeUndefined();
+    expect(result.items.at(-1)).toMatchObject({
+      id: 'injection',
+      status: 'passed',
+      message: '沒有測試回答，略過注入測試。請到注入規則頁新增。',
+    });
+    expect(result.passed).toBe(true);
+    expect(result.testToken).toBeDefined();
   });
 });

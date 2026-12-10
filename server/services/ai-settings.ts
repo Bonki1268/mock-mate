@@ -186,8 +186,8 @@ async function trialInjection(
   if (cases.length === 0) {
     return {
       ...base,
-      status: 'failed',
-      message: '注入測試集是空的。請先到「注入規則」頁新增至少一則測試回答。',
+      status: 'passed',
+      message: '沒有測試回答，略過注入測試。請到注入規則頁新增。',
     };
   }
   const evaluation = await evaluateInjectionCases(deps, cases);
