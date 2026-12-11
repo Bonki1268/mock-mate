@@ -60,7 +60,7 @@ export function TemplatesSection({ values }: { values: MailTemplates }) {
   }
 
   return (
-    <Card className="flex max-w-[720px] flex-col gap-5">
+    <Card className="flex flex-col gap-5">
       <div>
         <CardTitle>信件範本</CardTitle>
         <p className="mt-1 text-ink-soft">

@@ -99,7 +99,7 @@ export function AdminManager({
             }),
           )}
           noValidate
-          className="flex max-w-[720px] flex-col gap-4"
+          className="flex flex-col gap-4"
         >
           {create.error && <Alert variant="error">{create.error.message}</Alert>}
           <Field

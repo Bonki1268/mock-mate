@@ -10,7 +10,7 @@ export default async function CategoriesPage() {
   await requirePage(['super_admin']);
   const categories = await listCategories();
   return (
-    <div className="flex max-w-[720px] flex-col gap-6">
+    <div className="flex flex-col gap-6">
       <h1 className="text-title font-semibold">職位類別</h1>
       <OptionList
         endpoint="/api/admin/categories"

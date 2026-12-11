@@ -23,7 +23,7 @@ export default async function InterviewDetailPage({ params }: { params: Promise<
   });
 
   return (
-    <div className="flex max-w-[960px] flex-col gap-6">
+    <div className="flex flex-col gap-6">
       <Link
         href="/admin/interviews"
         className="inline-flex min-h-10 items-center gap-1 text-primary"

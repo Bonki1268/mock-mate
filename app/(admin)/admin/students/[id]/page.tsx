@@ -27,7 +27,7 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
   });
 
   return (
-    <div className="flex max-w-[720px] flex-col gap-6">
+    <div className="flex flex-col gap-6">
       <Link href="/admin/students" className="inline-flex min-h-10 items-center gap-1 text-primary">
         <ChevronLeft className="size-4" aria-hidden />
         回到學生清單

@@ -117,7 +117,7 @@ export function SettingsSection({
   }
 
   return (
-    <Card className="flex max-w-[720px] flex-col gap-5">
+    <Card className="flex flex-col gap-5">
       <div>
         <CardTitle>{title}</CardTitle>
         {description && <p className="mt-1 text-ink-soft">{description}</p>}

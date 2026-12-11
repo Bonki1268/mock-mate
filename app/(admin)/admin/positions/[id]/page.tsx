@@ -77,15 +77,13 @@ export default async function PositionPage({
           <h1 className="mt-2 break-all text-title font-semibold">{position.content.name}</h1>
         </div>
         {tabs}
-        <div className="max-w-[960px]">
-          <VersionHistory
-            versions={entries}
-            restorePath={`/api/admin/positions/${id}/restore`}
-            restoreBody={{ baseVersionId: position.currentVersionId }}
-            consequence="目前的內容會被這個版本取代，並存成一個新的版本。上架中的職位會立即使用還原後的內容，所以備用題不夠時無法還原。原本的版本都還在，隨時可以再還原回來。"
-            emptyMessage="這個職位還沒有版本紀錄。"
-          />
-        </div>
+        <VersionHistory
+          versions={entries}
+          restorePath={`/api/admin/positions/${id}/restore`}
+          restoreBody={{ baseVersionId: position.currentVersionId }}
+          consequence="目前的內容會被這個版本取代，並存成一個新的版本。上架中的職位會立即使用還原後的內容，所以備用題不夠時無法還原。原本的版本都還在，隨時可以再還原回來。"
+          emptyMessage="這個職位還沒有版本紀錄。"
+        />
       </div>
     );
   }

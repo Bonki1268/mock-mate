@@ -251,7 +251,7 @@ export function AiSettingsForm({
     test.isPending ? 'running' : tested?.signature === signature ? i.status : 'idle';
 
   return (
-    <div className="flex max-w-[960px] flex-col gap-6">
+    <div className="flex flex-col gap-6">
       {warning}
       <Card className="flex flex-col gap-4">
         <div>

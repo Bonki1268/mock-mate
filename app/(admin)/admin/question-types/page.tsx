@@ -10,7 +10,7 @@ export default async function QuestionTypesPage() {
   await requirePage(['super_admin']);
   const types = await listQuestionTypes();
   return (
-    <div className="flex max-w-[720px] flex-col gap-6">
+    <div className="flex flex-col gap-6">
       <h1 className="text-title font-semibold">題型清單</h1>
       <QuestionTypeManager
         items={types.map((t) => ({

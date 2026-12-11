@@ -11,7 +11,7 @@ export default async function OptionsPage() {
   await requirePage(['super_admin']);
   const [departments, cohorts] = await Promise.all([listDepartments(), listCohorts()]);
   return (
-    <div className="flex max-w-[720px] flex-col gap-6">
+    <div className="flex flex-col gap-6">
       <h1 className="text-title font-semibold">系所與屆別</h1>
       <OptionList
         endpoint="/api/admin/departments"

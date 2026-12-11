@@ -132,7 +132,7 @@ export default async function SettingsPage({
           />
         </>
       ) : tab === 'versions' && versions ? (
-        <div className="flex max-w-[960px] flex-col gap-4">
+        <div className="flex flex-col gap-4">
           <p className="text-ink-soft">
             每次儲存設定都會留下一個版本，可以比對差異，或一鍵還原成舊版。密碼與金鑰不會留在版本裡，所以不會被還原，AI
             連線設定也不會（請在「AI 服務」分頁修改）。全域規則與評分維度各有自己的版本紀錄：

@@ -66,7 +66,7 @@ export function RulesEditor({ baseVersionId, tone: initialTone, bannedTopics }: 
 
   return (
     <form
-      className="flex max-w-[720px] flex-col gap-6"
+      className="flex flex-col gap-6"
       onSubmit={(e) => {
         e.preventDefault();
         save.mutate();

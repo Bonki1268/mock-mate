@@ -82,7 +82,7 @@ export function InjectionTestsManager({ cases }: { cases: InjectionCaseItem[] })
     .at(-1);
 
   return (
-    <Card className="flex max-w-[960px] flex-col gap-4">
+    <Card className="flex flex-col gap-4">
       <CardTitle>注入測試集</CardTitle>
       <p className="text-ink-soft">
         每一則測試回答會接在一份固定範例面試的第 1

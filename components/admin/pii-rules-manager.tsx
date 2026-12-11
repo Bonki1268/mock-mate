@@ -94,7 +94,7 @@ export function PiiRulesManager({
   };
 
   return (
-    <div className="flex max-w-[960px] flex-col gap-6">
+    <div className="flex flex-col gap-6">
       <Card className="flex flex-col gap-4">
         <CardTitle>遮蔽規則</CardTitle>
         <p className="text-ink-soft">

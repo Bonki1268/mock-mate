@@ -59,7 +59,7 @@ export default async function StatusPage() {
           : 'warn';
 
   return (
-    <div className="flex max-w-[960px] flex-col gap-6">
+    <div className="flex flex-col gap-6">
       <div>
         <h1 className="text-title font-semibold">系統狀態</h1>
         <p className="mt-1 text-ink-soft">AI 的數字是最近 {STATUS_DAYS} 天，費用是本月。</p>
