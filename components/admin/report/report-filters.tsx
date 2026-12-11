@@ -4,6 +4,7 @@ import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { formatDate } from '@/lib/format';
 import type { getStatsOptions, SchemeOption, StatsFilter } from '@/server/services/stats';
+import { cohortOptionLabel } from '@/shared/cohort';
 
 type Options = Awaited<ReturnType<typeof getStatsOptions>>;
 
@@ -34,7 +35,7 @@ export function ReportFilters({
           <option value="">全部屆別</option>
           {options.cohorts.map((c) => (
             <option key={c.id} value={c.id}>
-              {c.label}
+              {cohortOptionLabel(c)}
             </option>
           ))}
         </Select>

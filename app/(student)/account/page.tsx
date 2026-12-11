@@ -4,6 +4,7 @@ import { LogoutButton } from '@/components/auth/logout-button';
 import { Card, CardTitle } from '@/components/ui/card';
 import { requirePage } from '@/server/auth/page';
 import { describeCurrentUser } from '@/server/services/auth';
+import { entryYearLabel } from '@/shared/cohort';
 
 export const metadata: Metadata = { title: '帳號' };
 export const dynamic = 'force-dynamic';
@@ -23,7 +24,7 @@ export default async function AccountPage() {
           <dt className="text-ink-soft">畢業屆別</dt>
           <dd>{me.cohort}</dd>
           <dt className="text-ink-soft">入學屆別</dt>
-          <dd>{me.entryYear ? `${me.entryYear} 學年度入學` : '—'}</dd>
+          <dd>{entryYearLabel(me.entryYear) || '—'}</dd>
         </dl>
         <p className="text-caption text-ink-soft">系所或屆別填錯了，請聯絡系辦修改。</p>
       </Card>

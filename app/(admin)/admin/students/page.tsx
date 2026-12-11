@@ -11,6 +11,7 @@ import { requirePage } from '@/server/auth/page';
 import { listCohorts, listDepartments } from '@/server/services/options';
 import { listStudents } from '@/server/services/students';
 import { StudentListQuery } from '@/shared/schemas/admin';
+import { cohortOptionLabel, entryYearLabel } from '@/shared/cohort';
 
 export const metadata: Metadata = { title: '學生' };
 export const dynamic = 'force-dynamic';
@@ -71,7 +72,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
             <option value="">全部屆別</option>
             {cohorts.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.label}
+                {cohortOptionLabel(c)}
               </option>
             ))}
           </Select>
@@ -128,7 +129,9 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
                   <Td>
                     <div>{s.cohortLabel}</div>
                     {s.entryYear && (
-                      <div className="text-caption text-ink-soft">{s.entryYear} 學年度入學</div>
+                      <div className="text-caption text-ink-soft">
+                        {entryYearLabel(s.entryYear)}
+                      </div>
                     )}
                   </Td>
                   <Td>

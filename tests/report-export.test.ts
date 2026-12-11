@@ -8,7 +8,7 @@ import {
   exportReport,
   XLSX_MIME,
 } from '@/server/services/report-export';
-import { requestAs, resetDb, seedCohort, seedDepartment, seedUser } from './helpers/db';
+import { requestAs, resetDb, seedDepartment, seedUser } from './helpers/db';
 import {
   seedReportBase,
   seedReportInterview,
@@ -40,7 +40,7 @@ const sheetRows = (sheet: ExcelJS.Worksheet) =>
 
 async function seedData() {
   const [cs, ee] = await Promise.all([seedDepartment('資工系'), seedDepartment('電機系')]);
-  const cohort = await seedCohort('115');
+  const cohort = await getDb().cohort.create({ data: { label: '115', studentIdCode: '111' } });
   const scheme = await seedScheme(base, 1, { isCurrent: true });
   const pos = await seedReportPosition(base, '後端工程師');
   const s1 = await seedReportStudent(cs.id, cohort.id);
@@ -89,7 +89,8 @@ describe('匯出 Excel', () => {
       '開始時間',
       '學號信箱',
       '系所',
-      '屆別',
+      '畢業屆別',
+      '入學屆別',
       '職位',
       '狀態',
       '總分',
@@ -104,6 +105,7 @@ describe('匯出 Excel', () => {
       s1.email,
       '資工系',
       '115',
+      '111 學年度入學',
       '後端工程師',
       '已完成',
       82.5,
@@ -112,9 +114,9 @@ describe('匯出 Excel', () => {
       5,
       '是',
     ]);
-    expect(second![5]).toBe('中途放棄');
-    expect(second![6]).toBeUndefined();
-    expect(detail.getRow(3).getCell(7).value).toBeNull();
+    expect(second![6]).toBe('中途放棄');
+    expect(second![7]).toBeUndefined();
+    expect(detail.getRow(3).getCell(8).value).toBeNull();
   });
 
   it('其他評分方式版本的面試：分數和評價都留白，和摘要的平均一致', async () => {
@@ -132,10 +134,10 @@ describe('匯出 Excel', () => {
     const root = await admin('super_admin');
     const { buffer } = await exportReport(root.actor, {}, { ip: '1.1.1.1' });
     const row = sheetRows((await readBook(buffer)).getWorksheet('面試明細')!).find(
-      (r) => r[4] === '舊版職位',
+      (r) => r[5] === '舊版職位',
     )!;
-    expect(row[6]).toBeUndefined();
-    expect(row[9]).toBeUndefined();
+    expect(row[7]).toBeUndefined();
+    expect(row[10]).toBeUndefined();
   });
 
   it('摘要頁有四個數字與使用的條件，數字和儀表板一致', async () => {
@@ -177,10 +179,10 @@ describe('匯出 Excel', () => {
     const root = await admin('super_admin');
     const { buffer } = await exportReport(root.actor, {}, { ip: '1.1.1.1' });
     const detail = (await readBook(buffer)).getWorksheet('面試明細')!;
-    expect((detail.getRow(1).values as unknown[]).slice(7, 9)).toEqual(['總分', '新維度']);
+    expect((detail.getRow(1).values as unknown[]).slice(8, 10)).toEqual(['總分', '新維度']);
     const totals = sheetRows(detail)
       .slice(1)
-      .map((r) => r[6]);
+      .map((r) => r[7]);
     expect(totals.filter((t) => t === 60)).toHaveLength(1);
     expect(totals.filter((t) => t === 82.5)).toHaveLength(0);
   });

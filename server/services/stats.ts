@@ -255,7 +255,10 @@ export async function getDashboard(actor: Admin, filter: StatsFilter): Promise<D
 export async function getStatsOptions(actor: Admin) {
   const db = getDb();
   const [cohorts, departments, positions] = await Promise.all([
-    db.cohort.findMany({ select: { id: true, label: true }, orderBy: { label: 'desc' } }),
+    db.cohort.findMany({
+      select: { id: true, label: true, studentIdCode: true },
+      orderBy: { label: 'desc' },
+    }),
     actor.role === 'super_admin'
       ? db.department.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } })
       : [],

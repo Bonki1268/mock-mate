@@ -198,8 +198,8 @@ test.describe.serial('報表', () => {
     await book.xlsx.readFile(path);
     const detail = book.getWorksheet('面試明細')!;
     expect(detail.rowCount).toBe(4);
-    expect(detail.getRow(1).getCell(7).value).toBe('總分');
-    const scores = [2, 3, 4].map((r) => detail.getRow(r).getCell(7).value);
+    expect(detail.getRow(1).getCell(8).value).toBe('總分');
+    const scores = [2, 3, 4].map((r) => detail.getRow(r).getCell(8).value);
     expect(scores.filter((s) => s === 80 || s === 60)).toHaveLength(2);
     const summary = book.getWorksheet('摘要')!;
     expect(summary.getRow(1).values).toEqual([undefined, '使用人數', 2]);

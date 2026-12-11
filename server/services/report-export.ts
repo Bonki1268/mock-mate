@@ -13,6 +13,7 @@ import {
 } from '@/server/services/stats';
 import { INTERVIEW_STATUS_LABEL } from '@/shared/interviews/status';
 import type { ReportQuery } from '@/shared/schemas/report';
+import { entryYearLabel } from '@/shared/cohort';
 
 type Admin = Extract<Actor, { role: 'dept_admin' | 'super_admin' }>;
 
@@ -30,7 +31,7 @@ const detailSelect = {
       departmentId: true,
       email: true,
       department: { select: { name: true } },
-      cohort: { select: { label: true } },
+      cohort: { select: { label: true, studentIdCode: true } },
     },
   },
   positionVersion: { select: { positionId: true, name: true } },
@@ -117,10 +118,7 @@ export async function exportReport(
     ...new Set(rows.flatMap((r) => (r.archivedCohortId ? [r.archivedCohortId] : []))),
   ];
   const archivedCohorts = new Map(
-    (await db.cohort.findMany({ where: { id: { in: archivedCohortIds } } })).map((c) => [
-      c.id,
-      c.label,
-    ]),
+    (await db.cohort.findMany({ where: { id: { in: archivedCohortIds } } })).map((c) => [c.id, c]),
   );
 
   const book = new ExcelJS.Workbook();
@@ -129,7 +127,8 @@ export async function exportReport(
     { header: '開始時間', width: 18 },
     { header: '學號信箱', width: 32 },
     { header: '系所', width: 16 },
-    { header: '屆別', width: 10 },
+    { header: '畢業屆別', width: 10 },
+    { header: '入學屆別', width: 16 },
     { header: '職位', width: 24 },
     { header: '狀態', width: 14 },
     { header: '總分', width: 8 },
@@ -143,12 +142,14 @@ export async function exportReport(
   const stats = rows.map(toStatRow);
   for (const [i, r] of rows.entries()) {
     const counted = r.status === 'scored' && r.scoringSchemeId === filter.schemeId;
+    const cohort = r.student?.cohort ?? archivedCohorts.get(r.archivedCohortId ?? '');
     const scoreOf = new Map(r.scores.map((s) => [s.dimensionId, Number(s.score)]));
     sheet.addRow([
       cellTime(r.startedAt),
       r.student?.email ?? '（帳號已刪除）',
       r.student?.department?.name ?? archived.get(r.archivedDepartmentId ?? '') ?? '',
-      r.student?.cohort?.label ?? archivedCohorts.get(r.archivedCohortId ?? '') ?? '',
+      cohort?.label ?? '',
+      entryYearLabel(cohort?.studentIdCode),
       r.positionVersion.name,
       INTERVIEW_STATUS_LABEL[r.status],
       counted && stats[i]!.totalScore !== null ? Number(stats[i]!.totalScore) : null,

@@ -10,6 +10,7 @@ import { requirePage } from '@/server/auth/page';
 import { getDb } from '@/server/db';
 import { AppError } from '@/server/errors';
 import { getStudent } from '@/server/services/students';
+import { entryYearLabel } from '@/shared/cohort';
 
 export const metadata: Metadata = { title: '學生詳情' };
 export const dynamic = 'force-dynamic';
@@ -46,7 +47,7 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
           <dt className="text-ink-soft">畢業屆別</dt>
           <dd>{student.cohortLabel}</dd>
           <dt className="text-ink-soft">入學屆別</dt>
-          <dd>{student.entryYear ? `${student.entryYear} 學年度入學` : '—'}</dd>
+          <dd>{entryYearLabel(student.entryYear) || '—'}</dd>
           <dt className="text-ink-soft">註冊時間</dt>
           <dd className="tabular">{formatDateTime(student.createdAt)}</dd>
         </dl>
