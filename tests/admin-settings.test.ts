@@ -7,6 +7,7 @@ import { resetRateLimits } from '@/server/http/rate-limit';
 import { configureMail, jsonRequest, startMailWorker, stopMailWorker } from './helpers/app';
 import { waitForMail } from './helpers/mailpit';
 import { requestAs, resetDb, seedCohort, seedDepartment, seedUser } from './helpers/db';
+import { APP_NAME } from '@/shared/app-name';
 
 beforeAll(startMailWorker);
 afterAll(stopMailWorker);
@@ -143,7 +144,7 @@ describe('寄送測試信（ADM-01）', () => {
       jsonRequest('/api/admin/settings/test-email', { to: 'me@school.edu.tw' }, { cookie }),
     );
     expect(res.status).toBe(200);
-    expect((await waitForMail('me@school.edu.tw')).subject).toBe('Mock Mate 寄信測試');
+    expect((await waitForMail('me@school.edu.tw')).subject).toBe(`${APP_NAME} 寄信測試`);
     expect(await getDb().auditLog.count({ where: { action: 'settings.test_email' } })).toBe(1);
   });
 

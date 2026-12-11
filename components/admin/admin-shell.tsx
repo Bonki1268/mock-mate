@@ -3,6 +3,7 @@ import { LogoutButton } from '@/components/auth/logout-button';
 import { AdminMenu } from './admin-menu';
 import { navForRole, type AdminRole } from './nav';
 import { SidebarLink } from './sidebar-link';
+import { APP_NAME } from '@/shared/app-name';
 
 const SCOPE: Record<AdminRole, { label: '本系' | '全站'; Icon: typeof Globe2 }> = {
   dept_admin: { label: '本系', Icon: Building },
@@ -55,7 +56,8 @@ export function AdminShell({
       <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 bg-primary px-4 text-white lg:px-6">
         <AdminMenu>{nav}</AdminMenu>
         <span className="whitespace-nowrap text-section font-bold">
-          Mock Mate<span className="hidden sm:inline"> 後台</span>
+          {APP_NAME}
+          <span className="hidden sm:inline"> 後台</span>
         </span>
         <p
           className="ml-1 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white/15 px-2.5 py-0.5 font-medium sm:ml-3"

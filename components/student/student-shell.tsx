@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { APP_NAME } from '@/shared/app-name';
 
 const LINKS = [
   { href: '/home', label: '職位' },
@@ -12,13 +13,13 @@ export function StudentShell({ children }: { children: React.ReactNode }) {
     <div className="min-h-screen">
       <header className="sticky top-0 z-30 bg-primary text-white">
         <div className="mx-auto flex max-w-[720px] items-center justify-between gap-x-2 px-4">
-          <span className="whitespace-nowrap text-section font-bold">Mock Mate</span>
+          <span className="whitespace-nowrap text-body font-bold sm:text-section">{APP_NAME}</span>
           <nav aria-label="主選單" className="flex">
             {LINKS.map((l) => (
               <Link
                 key={l.href}
                 href={l.href}
-                className="flex min-h-14 min-w-11 items-center whitespace-nowrap px-2.5 text-body hover:bg-white/15 sm:px-3"
+                className="flex min-h-14 min-w-11 items-center whitespace-nowrap px-2 text-body hover:bg-white/15 sm:px-3"
               >
                 {l.label}
               </Link>

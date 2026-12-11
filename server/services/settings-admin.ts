@@ -8,6 +8,7 @@ import { isEditable } from '@/server/settings/editable';
 import { getSettingsForAdmin, updateSettings, type SettingsPatch } from '@/server/settings/service';
 import type { AiConfig } from '@/shared/schemas/ai';
 import { SETTING_KEYS, SETTINGS, type SettingKey } from '@/server/settings/registry';
+import { APP_NAME } from '@/shared/app-name';
 
 type SuperAdmin = Extract<Actor, { role: 'super_admin' }>;
 type Ctx = { ip: string };
@@ -49,8 +50,8 @@ export async function saveEditableSettings(
 export async function sendTestEmail(actor: SuperAdmin, to: string, ctx: Ctx): Promise<void> {
   await sendMail({
     to,
-    subject: 'Mock Mate 寄信測試',
-    text: '你收到這封信，代表 Mock Mate 的寄信設定正確。這是系統自動寄出的測試信，不需要回覆。',
+    subject: `${APP_NAME} 寄信測試`,
+    text: `你收到這封信，代表${APP_NAME}的寄信設定正確。這是系統自動寄出的測試信，不需要回覆。`,
   });
   await getDb().$transaction((tx) =>
     writeAudit(tx, {
