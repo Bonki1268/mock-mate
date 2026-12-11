@@ -47,12 +47,13 @@ npm run create-admin -- --email you@school.edu.tw   # 印出設定密碼的網�
 npm run db:seed-initial                             # 重複執行不會覆蓋已有的資料
 ```
 
-啟動（兩個都要開，出題與寄信由 worker 處理）：
+啟動：
 
 ```sh
-npm run dev       # http://localhost:3000
-npm run worker
+npm run dev:all   # http://localhost:3000
 ```
+
+`dev:all` 會先啟動 Postgres 與 Mailpit，再同時開網站、worker（出題、評分與寄信）和本機 Whisper（語音轉寫，沒安裝時略過），每行輸出前面標上來源。按 Ctrl-C 全部關閉，任何一個停掉時其餘也一起停。3000 port 已經有程式在用時會拒絕啟動，因為網站換 port 會和 `APP_URL` 對不上。也可以分開執行 `npm run dev` 與 `npm run worker`。
 
 驗證信與通知信會寄到 Mailpit：http://localhost:8025，不會寄到真正的信箱。AI 金鑰在登入後台後，到「系統設定 → AI 服務」填入；存檔前要先按「測試」，全部通過才能儲存。
 
@@ -75,7 +76,7 @@ whisper-server -m ~/whisper-models/ggml-large-v3-turbo-q5_0.bin \
   --convert --public ~/whisper-models/public -l zh -t 4
 ```
 
-`--convert` 讓伺服器用 ffmpeg 把瀏覽器錄的 webm 轉成 wav。它不會自己開機，每次開發都要跟 `npm run dev` 一起啟動。
+`--convert` 讓伺服器用 ffmpeg 把瀏覽器錄的 webm 轉成 wav。裝好之後 `npm run dev:all` 會自動用這組參數啟動它；模型放在別的資料夾時，設定環境變數 `WHISPER_DIR`。
 
 接著到後台「系統設定 → AI 服務」：
 
