@@ -1,15 +1,16 @@
-# Mock Mate
+# 中金院模擬面試
 
-大四畢業生的 AI 模擬面試系統。學生選一個想投遞的職位，系統用 AI 即時出題，學生用文字或語音作答，面試結束後拿到評分與具體的改進建議。
+大四畢業生的 AI 模擬面試系統，程式與文件裡的代號是 Mock Mate。學生選一個想投遞的職位，系統用 AI 即時出題，學生用文字或語音作答，面試結束後拿到評分與具體的改進建議。
 
 系統交付後由管理員在後台自行維運：職位、出題規則、評分維度、AI 模型、預算、信件範本都是後台設定，改了可以先預覽，改錯可以還原，出問題會主動寄信通知。
 
 ## 功能
 
-- **學生**：註冊（學校信箱驗證，可從學號推斷系所與屆別）、選職位開始面試、文字或語音作答、查看評分報告與歷次紀錄
+- **學生**：註冊（學校信箱驗證，可從學號推斷系所與屆別）、選職位開始面試、文字或語音作答（語音轉成繁體中文，學生確認後再送出）、查看評分報告與歷次紀錄
 - **系所管理員**：看本系學生的練習狀況與表現、管理本系職位
 - **超級管理員**：職位庫與備用題庫、出題規則與禁問題目、評分維度、AI 服務商與模型、月預算、帳號與權限、報表、備份、系統狀態、操作日誌
 - **安全**：學生回答的提示詞注入偵測（規則＋模型檢查）、角色權限、機密設定加密保存
+- **介面**：學生端與後台從 320 px 寬的手機到桌機都能使用，不會出現橫向捲軸
 - **維運**：每日備份（可加異地備份）、資料保存期限、AI 失敗／超出預算／備份異常的告警信
 
 ## 技術
@@ -53,7 +54,37 @@ npm run dev       # http://localhost:3000
 npm run worker
 ```
 
-驗證信與通知信會寄到 Mailpit：http://localhost:8025。AI 金鑰在登入後台後，到「系統設定 → AI」填入。
+驗證信與通知信會寄到 Mailpit：http://localhost:8025，不會寄到真正的信箱。AI 金鑰在登入後台後，到「系統設定 → AI 服務」填入；存檔前要先按「測試」，全部通過才能儲存。
+
+### 語音作答
+
+語音轉文字要另外接一個相容 OpenAI 的轉寫服務（Anthropic 沒有語音轉寫）。「語音轉寫」路由沒有步驟時，作答頁不會出現錄音按鈕。建議本機的 Whisper 放第一步，OpenAI 放第二步當備援。
+
+本機 Whisper（macOS，用 whisper.cpp）：
+
+```sh
+brew install whisper-cpp ffmpeg
+mkdir -p ~/whisper-models/public/v1
+curl -L -o ~/whisper-models/ggml-large-v3-turbo-q5_0.bin \
+  https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin   # 約 550 MB
+# 後台「測試連線」會讀 /v1/models，whisper.cpp 沒有這個端點，用靜態檔補上
+echo '{"object":"list","data":[{"id":"whisper-large-v3-turbo","object":"model"}]}' > ~/whisper-models/public/v1/models
+
+whisper-server -m ~/whisper-models/ggml-large-v3-turbo-q5_0.bin \
+  --host 127.0.0.1 --port 8178 --inference-path /v1/audio/transcriptions \
+  --convert --public ~/whisper-models/public -l zh -t 4
+```
+
+`--convert` 讓伺服器用 ffmpeg 把瀏覽器錄的 webm 轉成 wav。它不會自己開機，每次開發都要跟 `npm run dev` 一起啟動。
+
+接著到後台「系統設定 → AI 服務」：
+
+1. 新增連線：網址 `http://127.0.0.1:8178/v1`，勾「這是校內伺服器」，不勾「需要金鑰」。
+2. 「語音轉寫」路由新增步驟：選這個連線，模型填 `whisper-large-v3-turbo`，逾時 60 秒。
+3. 要 OpenAI 備援時，在「語音轉寫」按「加入 OpenAI 雲端備援」，會帶入 OpenAI 連線、`gpt-4o-mini-transcribe` 與每分鐘 US$0.003，再貼上 OpenAI 金鑰。
+4. 按「測試」，全部通過後儲存。
+
+8 秒的中文語音在 M 系列 Mac 上約 3 秒轉完。轉寫請求會帶一句繁體中文的提示，轉出來的字是繁體，中文後面的半形標點會換成全形。
 
 ## 測試
 
@@ -64,7 +95,7 @@ npm test            # Vitest，連到 mockmate_test 資料庫
 npm run test:e2e    # Playwright，會自己建置並在 3100 port 啟動伺服器與 worker
 ```
 
-測試一律使用名稱以 `_test` 結尾的資料庫，不會動到開發資料。單元測試與 e2e 共用同一個測試資料庫和 Mailpit，不要同時在兩個資料夾跑。
+測試一律使用名稱以 `_test` 結尾的資料庫，不會動到開發資料。單元測試與 e2e 共用同一個測試資料庫和 Mailpit，不要同時在兩個資料夾跑。測試開始時會清空 Mailpit，正在等驗證信或重設密碼信時先別跑。
 
 CI（`.github/workflows/ci.yml`）在每次推到 main 與每個 PR 時跑完上面全部檢查。
 
