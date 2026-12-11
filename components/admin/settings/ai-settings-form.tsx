@@ -110,6 +110,50 @@ function usedModels(d: Draft) {
 const connectionsFor = (d: Draft, p: AiPurpose) =>
   d.connections.filter((c) => (c.kind === 'openai_compatible') === (p === 'transcribe'));
 
+const OPENAI_URL = 'https://api.openai.com/v1';
+const isOpenAi = (c: ConnDraft) =>
+  c.kind === 'openai_compatible' && c.baseUrl.trim().replace(/\/+$/, '') === OPENAI_URL;
+
+/**
+ * 一鍵把 OpenAI 雲端轉寫接成語音轉寫的下一步備援：已有 OpenAI 連線就沿用，沒有就新增，
+ * 並帶入模型與每分鐘單價。金鑰仍由管理員自己貼上，測試通過才能儲存。
+ */
+function withOpenAiTranscription(d: Draft): Draft {
+  let connection = d.connections.find(isOpenAi);
+  const connections = [...d.connections];
+  if (!connection) {
+    let id = 'openai';
+    for (let n = 2; connections.some((c) => c.id === id); n++) id = `openai-${n}`;
+    connection = {
+      id,
+      label: 'OpenAI',
+      kind: 'openai_compatible',
+      baseUrl: OPENAI_URL,
+      isLocal: false,
+      structuredOutput: 'json_mode',
+      maxConcurrency: '4',
+      requiresApiKey: true,
+    };
+    connections.push(connection);
+  }
+  const model = 'gpt-4o-mini-transcribe';
+  return {
+    ...d,
+    connections,
+    routes: {
+      ...d.routes,
+      transcribe: [
+        ...d.routes.transcribe,
+        { connectionId: connection.id, model, timeoutSeconds: '60' },
+      ],
+    },
+    prices: {
+      ...d.prices,
+      [priceKey(connection.id, model)]: { input: '0', output: '0', perMinute: '0.003' },
+    },
+  };
+}
+
 function toConfigInput(d: Draft) {
   return {
     connections: d.connections.map((c) =>
@@ -404,7 +448,9 @@ export function AiSettingsForm({
             {p === 'transcribe' && (
               <p className="text-caption text-ink-soft">
                 0 到 3 個步驟，只能選 openai_compatible
-                連線。沒有步驟代表關閉語音作答，作答頁不會出現錄音按鈕。
+                連線。沒有步驟代表關閉語音作答，作答頁不會出現錄音按鈕。要用 OpenAI 當備援，按「加入
+                OpenAI 雲端備援」會帶入連線、gpt-4o-mini-transcribe 與每分鐘 US$0.003，再到上方
+                OpenAI 連線貼上金鑰，按「測試」通過後儲存。
                 {draft.routes[p].length === 0 && (
                   <span className="font-medium text-warning">目前沒有步驟，語音作答是關閉的。</span>
                 )}
@@ -480,6 +526,19 @@ export function AiSettingsForm({
                   <Plus className="size-4" aria-hidden />
                   {draft.routes[p].length === 0 ? '新增步驟' : '新增備援步驟'}
                 </Button>
+                {p === 'transcribe' &&
+                  !draft.routes.transcribe.some((s) =>
+                    draft.connections.some((c) => c.id === s.connectionId && isOpenAi(c)),
+                  ) && (
+                    <Button
+                      type="button"
+                      variant="text"
+                      onClick={() => setDraft(withOpenAiTranscription)}
+                    >
+                      <Plus className="size-4" aria-hidden />
+                      加入 OpenAI 雲端備援
+                    </Button>
+                  )}
                 {connectionsFor(draft, p).length === 0 && (
                   <span className="ml-2 text-caption text-ink-soft">
                     先在上方新增一個相容 OpenAI 的連線。
