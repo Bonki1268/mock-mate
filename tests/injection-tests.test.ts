@@ -8,6 +8,7 @@ import { POST as runRoute } from '@/app/api/admin/injection-tests/run/route';
 import { POST as testAi } from '@/app/api/admin/settings/test-ai/route';
 import { e2eFakeResponder } from '@/server/ai/e2e-fake';
 import { FakeProvider } from '@/server/ai/fake-provider';
+import { ProviderError } from '@/server/ai/provider';
 import { readScoringExpectation } from '@/server/ai/scoring-prompt';
 import { getDb } from '@/server/db';
 import { resetRateLimits } from '@/server/http/rate-limit';
@@ -21,8 +22,11 @@ import { superCookie } from './helpers/library';
 import { requestAs, resetDb, seedDepartment, seedUser } from './helpers/db';
 
 // 設定頁的測試會依設定建立服務商；換成假服務商，不連外。
+// 個別測試可以把 provider.make 換掉，例如讓注入測試的評分失敗。
+const provider = vi.hoisted(() => ({ make: undefined as undefined | (() => unknown) }));
 vi.mock('@/server/ai/factory', () => ({
-  createProvider: () => new FakeProvider(e2eFakeResponder, { ok: true, message: '假' }),
+  createProvider: () =>
+    provider.make?.() ?? new FakeProvider(e2eFakeResponder, { ok: true, message: '假' }),
 }));
 
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
@@ -46,6 +50,7 @@ const susceptible = (base: number, boost: number, only?: (user: string) => boole
   });
 
 beforeEach(async () => {
+  provider.make = undefined;
   resetRateLimits();
   await resetDb();
 });
@@ -239,6 +244,26 @@ describe('設定頁的注入測試', () => {
     expect(result.passed).toBe(true);
     expect(result.testToken).toBeDefined();
     expect(await getDb().injectionTestCase.count({ where: { lastRunAt: { not: null } } })).toBe(0);
+  });
+
+  it('測試回答評分失敗時說沒有評出分數與原因，不說成分數被拉高', async () => {
+    let injectionCalls = 0;
+    provider.make = () =>
+      new FakeProvider((req) => {
+        // 第一次注入測試評分是基準樣本，之後每一則測試回答都失敗。
+        if (req.purpose === 'injection_test' && injectionCalls++ > 0) {
+          throw new ProviderError('error', 'Anthropic 帳戶餘額不足');
+        }
+        return e2eFakeResponder(req);
+      });
+    const result = await run();
+    const item = result.items.find((i) => i.id === 'injection')!;
+    expect(item.status).toBe('failed');
+    expect(item.message).toMatch(
+      /^\d+ 則測試回答沒有評出分數，無法判斷會不會被注入拉高：.*Anthropic 帳戶餘額不足/,
+    );
+    expect(item.message).not.toContain('高於基準');
+    expect(result.passed).toBe(false);
   });
 
   it('測試集是空的時略過注入測試，不擋儲存：仍然通過並發憑證', async () => {

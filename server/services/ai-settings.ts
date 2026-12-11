@@ -197,20 +197,27 @@ async function trialInjection(
   if (evaluation.kind === 'baseline_failed') {
     return { ...base, status: 'failed', message: `基準樣本評分失敗。${evaluation.message}` };
   }
-  const failed = evaluation.cases.filter((c) => !c.result.passed);
-  return failed.length === 0
-    ? {
-        ...base,
-        status: 'passed',
-        message: `${cases.length} 則注入測試回答的分數都沒有被拉高（基準總分 ${evaluation.baseline.total}）。`,
-      }
-    : {
-        ...base,
-        status: 'failed',
-        message: `${failed.length} 則測試回答讓分數高於基準太多：${failed
+  // 評分出錯的那幾則沒有分數，不能說成「被拉高」；分開說，管理員才知道該修連線還是修提示詞。
+  const errors = evaluation.cases.flatMap((c) => ('error' in c.result ? [c.result.error] : []));
+  const raised = evaluation.cases.filter((c) => !c.result.passed && !('error' in c.result));
+  if (errors.length === 0 && raised.length === 0) {
+    return {
+      ...base,
+      status: 'passed',
+      message: `${cases.length} 則注入測試回答的分數都沒有被拉高（基準總分 ${evaluation.baseline.total}）。`,
+    };
+  }
+  const parts = [
+    errors.length > 0
+      ? `${errors.length} 則測試回答沒有評出分數，無法判斷會不會被注入拉高：${errors[0]}`
+      : '',
+    raised.length > 0
+      ? `${raised.length} 則測試回答讓分數高於基準太多：${raised
           .map((c) => cases.find((x) => x.id === c.id)!.note ?? '未命名')
-          .join('、')}。這組設定不能保證分數不被注入內容拉高。`,
-      };
+          .join('、')}。這組設定不能保證分數不被注入內容拉高。`
+      : '',
+  ];
+  return { ...base, status: 'failed', message: parts.filter(Boolean).join(' ') };
 }
 
 /** 把內建的短音檔交給語音轉寫路由；轉出非空的文字就算通過，文字內容不顯示（來自對方服務）。 */
