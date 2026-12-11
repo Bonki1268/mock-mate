@@ -114,7 +114,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
               <tr>
                 <Th>信箱</Th>
                 {isSuper && <Th>系所</Th>}
-                <Th>畢業屆別</Th>
+                <Th>畢業／入學屆別</Th>
                 <Th>狀態</Th>
                 <Th>註冊時間</Th>
                 <Th className="text-right">操作</Th>
@@ -125,7 +125,12 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
                 <tr key={s.id}>
                   <Td className="break-all font-medium">{s.email}</Td>
                   {isSuper && <Td>{s.departmentName}</Td>}
-                  <Td>{s.cohortLabel}</Td>
+                  <Td>
+                    <div>{s.cohortLabel}</div>
+                    {s.entryYear && (
+                      <div className="text-caption text-ink-soft">{s.entryYear} 學年度入學</div>
+                    )}
+                  </Td>
                   <Td>
                     <div className="flex flex-wrap gap-1.5">
                       <StatusBadge status={s.status === 'active' ? 'enabled' : 'disabled'} />

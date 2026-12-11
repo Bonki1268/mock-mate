@@ -45,6 +45,8 @@ export default async function StudentDetailPage({ params }: { params: Promise<{ 
           <dd>{student.departmentName}</dd>
           <dt className="text-ink-soft">畢業屆別</dt>
           <dd>{student.cohortLabel}</dd>
+          <dt className="text-ink-soft">入學屆別</dt>
+          <dd>{student.entryYear ? `${student.entryYear} 學年度入學` : '—'}</dd>
           <dt className="text-ink-soft">註冊時間</dt>
           <dd className="tabular">{formatDateTime(student.createdAt)}</dd>
         </dl>

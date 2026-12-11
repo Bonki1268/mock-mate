@@ -57,6 +57,7 @@ function toView(u: Prisma.UserGetPayload<{ include: typeof include }>) {
     departmentId: u.departmentId,
     departmentName: u.department?.name ?? null,
     cohortLabel: u.cohort?.label ?? null,
+    entryYear: u.cohort?.studentIdCode ?? null,
     createdAt: u.createdAt,
   };
 }

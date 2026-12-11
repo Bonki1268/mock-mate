@@ -220,5 +220,6 @@ export async function describeCurrentUser(actor: Actor) {
     role: user.role,
     department: user.department?.name ?? null,
     cohort: user.cohort?.label ?? null,
+    entryYear: user.cohort?.studentIdCode ?? null,
   };
 }

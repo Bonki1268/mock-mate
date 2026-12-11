@@ -22,6 +22,8 @@ export default async function AccountPage() {
           <dd>{me.department}</dd>
           <dt className="text-ink-soft">畢業屆別</dt>
           <dd>{me.cohort}</dd>
+          <dt className="text-ink-soft">入學屆別</dt>
+          <dd>{me.entryYear ? `${me.entryYear} 學年度入學` : '—'}</dd>
         </dl>
         <p className="text-caption text-ink-soft">系所或屆別填錯了，請聯絡系辦修改。</p>
       </Card>
