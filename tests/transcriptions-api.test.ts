@@ -18,6 +18,7 @@ import { voiceConfig, voiceProvider } from './helpers/ai';
 const hook = vi.hoisted(() => ({
   onTranscribe: undefined as undefined | (() => Promise<void>),
   reported: undefined as undefined | number,
+  text: '鎖檢查',
 }));
 vi.mock('@/server/ai/factory', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/server/ai/factory')>();
@@ -29,7 +30,7 @@ vi.mock('@/server/ai/factory', async (importOriginal) => {
         ...voiceProvider(),
         transcribe: async () => {
           await hook.onTranscribe?.();
-          return { text: '鎖檢查', reportedSeconds: hook.reported };
+          return { text: hook.text, reportedSeconds: hook.reported };
         },
       };
     },
@@ -40,6 +41,7 @@ beforeEach(async () => {
   process.env.MOCKMATE_FAKE_AI = '1';
   hook.onTranscribe = undefined;
   hook.reported = undefined;
+  hook.text = '鎖檢查';
   resetRateLimits();
   await resetDb();
 });
@@ -110,6 +112,17 @@ describe('POST /interviews/:id/transcriptions', () => {
     expect(log).toMatchObject({ purpose: 'transcribe', interviewId: id, status: 'ok' });
     expect(Number(log.audioSeconds)).toBe(7.5);
     expect(await getDb().answer.count()).toBe(0);
+  });
+
+  it('中文字後面的半形標點換成全形，英文與時間裡的不動', async () => {
+    await withVoice(['ollama']);
+    const { id, cookie } = await setup();
+    hook.reported = 3;
+    hook.text = '請問需要輪班嗎?如果需要, 我可以配合。我 3:30 有空,OK,沒問題!';
+    const res = await send(cookie, id, { duration: 3 });
+    expect(await json(res)).toEqual({
+      text: '請問需要輪班嗎？如果需要，我可以配合。我 3:30 有空，OK,沒問題！',
+    });
   });
 
   it('只接受目前顯示中的題號，錯誤的題號回 409', async () => {

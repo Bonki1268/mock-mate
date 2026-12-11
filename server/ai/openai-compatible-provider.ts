@@ -15,6 +15,8 @@ export type OpenAiCompatibleConnection = Extract<AiConnection, { kind: 'openai_c
 const UNSUPPORTED_MESSAGE = '第一版尚未支援這種連線的文字對話';
 const MISSING_KEY = '還沒有設定這個連線的金鑰。';
 const TEST_TIMEOUT_MS = 15_000;
+// Whisper 只指定 language=zh 時常轉成簡體字；給一句繁體的提示，校內 Whisper 與 OpenAI 都會跟著用繁體。
+const TRANSCRIBE_PROMPT = '以下是台灣學生用繁體中文回答面試問題。';
 
 /** 只依狀態碼說明原因，絕不把對方回傳的內容帶進訊息。 */
 function describeStatus(status: number): string {
@@ -125,6 +127,7 @@ export class OpenAiCompatibleProvider implements LLMProvider {
     );
     form.set('model', req.model);
     form.set('language', 'zh');
+    form.set('prompt', TRANSCRIBE_PROMPT);
 
     // verbose_json 才有 duration；OpenAI 的 gpt-4o-transcribe 系列只收 json，被拒絕時退回 json。
     let res = await this.post(form, 'verbose_json', req.timeoutMs);

@@ -109,6 +109,7 @@ describe('openai_compatible：語音轉寫', () => {
     const body = call!.body.toString('latin1');
     expect(body).toContain('name="model"\r\n\r\nwhisper-local');
     expect(body).toContain('name="language"\r\n\r\nzh');
+    expect(call!.body.toString('utf8')).toContain('name="prompt"\r\n\r\n以下是台灣學生用繁體中文');
     expect(body).toContain('name="response_format"\r\n\r\nverbose_json');
     expect(body).toMatch(/name="file"; filename="audio\.webm"/);
     expect(body).toContain('Content-Type: audio/webm');

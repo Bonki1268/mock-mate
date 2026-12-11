@@ -17,6 +17,22 @@ export type VoiceInput = {
 const GRACE_SECONDS = 2;
 // 服務量到的長度會多一點封包與靜音，超過上限這麼多秒才算太長。
 const REPORTED_GRACE_SECONDS = 2;
+const FULL_WIDTH: Record<string, string> = {
+  ',': '，',
+  '?': '？',
+  '!': '！',
+  ':': '：',
+  ';': '；',
+};
+
+/** Whisper 在中文句子裡常用半形標點：接在中文字後面的改成全形，英文與數字裡的（3:30、OK,）不動。 */
+export function fullWidthPunctuation(text: string): string {
+  return text.replace(
+    /(\p{Script=Han})\s*([,?!:;])\s*/gu,
+    (_, han: string, mark: string) => han + FULL_WIDTH[mark],
+  );
+}
+
 const FAILED = '語音轉文字失敗，請改用打字。';
 
 /**
@@ -73,7 +89,7 @@ export async function transcribeAnswer(
 
   if (result.kind === 'ok') {
     if (result.data.overLimit) throw tooLong();
-    return { text: result.data.text };
+    return { text: fullWidthPunctuation(result.data.text) };
   }
   if (result.kind === 'budget_exceeded') {
     throw new AppError('conflict', '本月語音轉文字的額度已用完，請改用打字。', {
