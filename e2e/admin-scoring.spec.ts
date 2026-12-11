@@ -2,6 +2,20 @@ import pg from 'pg';
 import { testDatabaseUrl } from '../tests/database-url';
 import { ADMIN } from './global-setup';
 import { expect, signIn, test } from './helpers';
+import type { Page } from '@playwright/test';
+
+// 等這次儲存完成、新版本的表單也重建好才繼續（同 global-rules.spec.ts 的 saveRules）：
+// 上一次的成功提示會留 3 秒，送出中按鈕本來就停用，都不能當作完成的訊號。
+async function saveScoring(page: Page) {
+  const saved = page.waitForResponse(
+    (r) => r.url().endsWith('/api/admin/scoring') && r.request().method() !== 'GET' && r.ok(),
+  );
+  await page.getByRole('button', { name: '儲存評分設定' }).click();
+  await saved;
+  const button = page.getByRole('button', { name: '儲存評分設定' });
+  await expect(button).not.toHaveAttribute('aria-busy', 'true');
+  await expect(button).toBeDisabled();
+}
 
 test('評分設定：權重合計不是 100 不能儲存，儲存後出現新版本，可以比對並還原', async ({ page }) => {
   await signIn(page, ADMIN.email, ADMIN.password);
@@ -18,14 +32,11 @@ test('評分設定：權重合計不是 100 不能儲存，儲存後出現新版
   await expect(page.getByText('權重合計 105（必須是 100）')).toBeVisible();
   await expect(page.getByRole('button', { name: '儲存評分設定' })).toBeDisabled();
   await weight.fill(original);
-  await page.getByRole('button', { name: '儲存評分設定' }).click();
+  await saveScoring(page);
   await expect(page.getByText('已儲存評分設定，並產生新的版本。')).toBeVisible();
-  await expect(page.getByRole('button', { name: '儲存評分設定' })).toBeDisabled();
 
   await page.getByLabel('維度 1 的名稱').fill(`維度乙-${stamp}`);
-  await page.getByRole('button', { name: '儲存評分設定' }).click();
-  await expect(page.getByText('已儲存評分設定，並產生新的版本。')).toBeVisible();
-  await expect(page.getByRole('button', { name: '儲存評分設定' })).toBeDisabled();
+  await saveScoring(page);
 
   await page.getByRole('link', { name: '版本紀錄' }).click();
   await expect(page.getByRole('row', { name: /目前版本/ })).toBeVisible();
