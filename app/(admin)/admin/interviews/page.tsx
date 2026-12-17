@@ -3,12 +3,15 @@ import Link from 'next/link';
 import { AdminInterviewStatus } from '@/components/admin/interview-status';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
+import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { ListCard, ResponsiveList } from '@/components/ui/responsive-list';
 import { Table, Td, Th } from '@/components/ui/table';
 import { formatDateTime } from '@/lib/format';
 import { requirePage } from '@/server/auth/page';
 import { listAdminInterviews, listInterviewPositions } from '@/server/services/admin-interviews';
+import { listCohorts, listDepartments } from '@/server/services/options';
+import { cohortOptionLabel } from '@/shared/cohort';
 import { INTERVIEW_STATUS_LABEL } from '@/shared/interviews/status';
 import { InterviewListQuery } from '@/shared/schemas/admin';
 
@@ -25,12 +28,17 @@ export default async function InterviewsPage({ searchParams }: { searchParams: P
   const query =
     InterviewListQuery.safeParse(Object.fromEntries(Object.entries(raw).filter(([, v]) => v)))
       .data ?? InterviewListQuery.parse({});
-  const [result, positions] = await Promise.all([
+  const isSuper = actor.role === 'super_admin';
+  const [result, positions, departments, cohorts] = await Promise.all([
     listAdminInterviews(actor, query),
     listInterviewPositions(actor),
+    isSuper ? listDepartments() : Promise.resolve([]),
+    listCohorts(),
   ]);
 
-  const filtered = Boolean(query.status || query.positionId);
+  const filtered = Boolean(
+    query.q || query.status || query.positionId || query.departmentId || query.cohortId,
+  );
   const pages = Math.max(1, Math.ceil(result.total / result.pageSize));
   const link = (page: number) => {
     const p = new URLSearchParams();
@@ -45,6 +53,34 @@ export default async function InterviewsPage({ searchParams }: { searchParams: P
     <div className="flex flex-col gap-6">
       <h1 className="text-title font-semibold">面試紀錄</h1>
       <form method="GET" className="flex flex-wrap items-end gap-3" role="search">
+        <label className="flex min-w-60 flex-1 flex-col gap-1.5">
+          <span className="font-medium">搜尋學號或信箱</span>
+          <Input name="q" defaultValue={query.q} placeholder="輸入學號或信箱的一部分" />
+        </label>
+        {isSuper && (
+          <label className="flex flex-col gap-1.5">
+            <span className="font-medium">系所</span>
+            <Select name="departmentId" defaultValue={query.departmentId ?? ''}>
+              <option value="">全部系所</option>
+              {departments.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </Select>
+          </label>
+        )}
+        <label className="flex flex-col gap-1.5">
+          <span className="font-medium">畢業屆別</span>
+          <Select name="cohortId" defaultValue={query.cohortId ?? ''}>
+            <option value="">全部屆別</option>
+            {cohorts.map((c) => (
+              <option key={c.id} value={c.id}>
+                {cohortOptionLabel(c)}
+              </option>
+            ))}
+          </Select>
+        </label>
         <label className="flex flex-col gap-1.5">
           <span className="font-medium">狀態</span>
           <Select name="status" defaultValue={query.status ?? ''}>

@@ -20,11 +20,21 @@ const include = {
   positionVersion: { select: { name: true, versionNo: true, positionId: true } },
 } as const;
 
-/** INT-06：面試紀錄清單，可依狀態與職位篩選，新的在前。 */
+/**
+ * INT-06：面試紀錄清單，可依狀態、職位、學生信箱（含學號）、系所與畢業屆別篩選，新的在前。
+ * 學生條件只比對還在的帳號；已刪除帳號沒有信箱，搜不到。範圍限制（interviewScope）一律先套用，
+ * 系所管理員即使在網址帶他系的 departmentId 也只會得到空清單。
+ */
 export async function listAdminInterviews(actor: Admin, query: InterviewListQuery) {
+  const student: Prisma.UserWhereInput = {
+    ...(query.q ? { email: { contains: query.q, mode: 'insensitive' } } : {}),
+    ...(query.departmentId ? { departmentId: query.departmentId } : {}),
+    ...(query.cohortId ? { cohortId: query.cohortId } : {}),
+  };
   const where = scoped(actor, {
     ...(query.status ? { status: query.status } : {}),
     ...(query.positionId ? { positionVersion: { positionId: query.positionId } } : {}),
+    ...(Object.keys(student).length ? { student } : {}),
   });
   const db = getDb();
   const [rows, total] = await Promise.all([
