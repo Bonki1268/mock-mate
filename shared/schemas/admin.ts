@@ -82,6 +82,9 @@ export type StudentListQuery = z.infer<typeof StudentListQuery>;
 export const InterviewListQuery = z.object({
   status: z.enum(INTERVIEW_STATUSES).optional(),
   positionId: z.uuid().optional(),
+  q: z.string().trim().max(100).optional(),
+  departmentId: z.uuid().optional(),
+  cohortId: z.uuid().optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
