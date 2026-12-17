@@ -33,8 +33,8 @@ export function StickySaveBar({
   return (
     <div className="sticky bottom-0 z-20 -mx-4 border-t border-line bg-surface px-4 py-3 shadow-overlay sm:-mx-6 sm:px-6">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1">
-          {dirty && <span className="text-warning">有尚未儲存的修改</span>}
+        <div className="flex min-w-0 basis-full flex-wrap sm:basis-0 sm:flex-1 items-center gap-x-4 gap-y-1">
+          {dirty && <span className="whitespace-nowrap text-warning">有尚未儲存的修改</span>}
           {children}
         </div>
         {onReset && (
