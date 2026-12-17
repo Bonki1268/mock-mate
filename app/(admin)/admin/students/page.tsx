@@ -5,6 +5,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { StatusBadge } from '@/components/ui/status-badge';
+import { ListCard, ResponsiveList } from '@/components/ui/responsive-list';
 import { Table, Td, Th } from '@/components/ui/table';
 import { formatDateTime } from '@/lib/format';
 import { requirePage } from '@/server/auth/page';
@@ -110,46 +111,78 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
         />
       ) : (
         <>
-          <Table>
-            <thead>
-              <tr>
-                <Th>信箱</Th>
-                {isSuper && <Th>系所</Th>}
-                <Th>畢業／入學屆別</Th>
-                <Th>狀態</Th>
-                <Th>註冊時間</Th>
-                <Th className="text-right">操作</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {result.items.map((s) => (
-                <tr key={s.id}>
-                  <Td className="break-all font-medium">{s.email}</Td>
-                  {isSuper && <Td>{s.departmentName}</Td>}
-                  <Td>
-                    <div>{s.cohortLabel}</div>
-                    {s.entryYear && (
-                      <div className="text-caption text-ink-soft">
-                        {entryYearLabel(s.entryYear)}
-                      </div>
-                    )}
-                  </Td>
-                  <Td>
-                    <div className="flex flex-wrap gap-1.5">
-                      <StatusBadge status={s.status === 'active' ? 'enabled' : 'disabled'} />
-                      {!s.verified && <StatusBadge status="pending_verify" />}
-                    </div>
-                  </Td>
-                  <Td className="tabular">{formatDateTime(s.createdAt)}</Td>
-                  <Td className="text-right">
-                    <Button asChild variant="text">
-                      <Link href={`/admin/students/${s.id}`}>查看</Link>
-                    </Button>
-                  </Td>
+          <ResponsiveList
+            cards={
+              <>
+                {result.items.map((s) => (
+                  <ListCard
+                    key={s.id}
+                    href={`/admin/students/${s.id}`}
+                    label={`查看${s.email}`}
+                    title={<span className="break-all">{s.email}</span>}
+                    status={
+                      <>
+                        <StatusBadge status={s.status === 'active' ? 'enabled' : 'disabled'} />
+                        {!s.verified && <StatusBadge status="pending_verify" />}
+                      </>
+                    }
+                  >
+                    <span>
+                      {[
+                        isSuper ? s.departmentName : null,
+                        s.cohortLabel,
+                        s.entryYear ? entryYearLabel(s.entryYear) : null,
+                      ]
+                        .filter(Boolean)
+                        .join('・')}
+                    </span>
+                    <span>註冊 {formatDateTime(s.createdAt)}</span>
+                  </ListCard>
+                ))}
+              </>
+            }
+          >
+            <Table>
+              <thead>
+                <tr>
+                  <Th>信箱</Th>
+                  {isSuper && <Th>系所</Th>}
+                  <Th>畢業／入學屆別</Th>
+                  <Th>狀態</Th>
+                  <Th>註冊時間</Th>
+                  <Th className="text-right">操作</Th>
                 </tr>
-              ))}
-            </tbody>
-          </Table>
+              </thead>
+              <tbody>
+                {result.items.map((s) => (
+                  <tr key={s.id}>
+                    <Td className="break-all font-medium">{s.email}</Td>
+                    {isSuper && <Td>{s.departmentName}</Td>}
+                    <Td>
+                      <div>{s.cohortLabel}</div>
+                      {s.entryYear && (
+                        <div className="text-caption text-ink-soft">
+                          {entryYearLabel(s.entryYear)}
+                        </div>
+                      )}
+                    </Td>
+                    <Td>
+                      <div className="flex flex-wrap gap-1.5">
+                        <StatusBadge status={s.status === 'active' ? 'enabled' : 'disabled'} />
+                        {!s.verified && <StatusBadge status="pending_verify" />}
+                      </div>
+                    </Td>
+                    <Td className="tabular">{formatDateTime(s.createdAt)}</Td>
+                    <Td className="text-right">
+                      <Button asChild variant="text">
+                        <Link href={`/admin/students/${s.id}`}>查看</Link>
+                      </Button>
+                    </Td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          </ResponsiveList>
           <nav aria-label="分頁" className="flex items-center justify-between text-admin">
             <p className="text-ink-soft">
               共 <span className="tabular">{result.total}</span> 位，第{' '}
