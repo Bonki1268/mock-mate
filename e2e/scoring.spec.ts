@@ -118,7 +118,14 @@ test.describe.serial('評分與報告', () => {
     await expect(page.getByRole('button', { name: '重新評分' })).toHaveCount(0);
 
     await setInterviewStatus(interviewId, 'score_failed');
-    await page.reload();
+    await page.goto('/admin');
+    await page.getByRole('link', { name: /\d+ 場評分失敗/ }).click();
+    await expect(page).toHaveURL(/\/admin\/interviews\?status=score_failed/);
+    await expect(page.getByLabel('狀態')).toHaveValue('score_failed');
+    await expect(page.getByRole('row', { name: new RegExp(studentEmail) })).toContainText(
+      '評分失敗',
+    );
+    await page.goto(`/admin/interviews/${interviewId}`);
     await expect(page.getByText('評分失敗')).toBeVisible();
     await page.getByRole('button', { name: '重新評分' }).click();
     await page.getByRole('dialog').getByRole('button', { name: '重新評分' }).click();

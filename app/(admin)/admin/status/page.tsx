@@ -1,10 +1,12 @@
 import type { Metadata } from 'next';
 import { BackupPanel } from '@/components/admin/backup-panel';
+import { Alert } from '@/components/ui/alert';
 import { Card, CardTitle } from '@/components/ui/card';
 import { Table, Td, Th } from '@/components/ui/table';
 import { cn } from '@/lib/cn';
 import { formatDateTime } from '@/lib/format';
 import { requirePage } from '@/server/auth/page';
+import { statusWarnings, THRESHOLDS } from '@/server/services/admin-todos';
 import { listBackups } from '@/server/services/backup';
 import { getSystemStatus, STATUS_DAYS } from '@/server/services/status';
 import { AI_PURPOSE_LABELS } from '@/shared/schemas/ai';
@@ -47,6 +49,10 @@ export default async function StatusPage() {
   const [status, backups] = await Promise.all([getSystemStatus(), listBackups()]);
   const last = status.backup.lastRun;
   const { storage } = status;
+  const now = new Date();
+  const lowPurposes = status.ai.byPurpose.filter((p) => statusWarnings.aiRateLow(p.rate));
+  const diskLow = statusWarnings.diskLow(storage.freeBytes, storage.totalBytes);
+  const backupOverdue = statusWarnings.backupOverdue(status.backup.lastOkAt, now);
 
   const localTone: Tone = last?.local === 'failed' ? 'bad' : 'ok';
   const offsiteTone: Tone =
@@ -83,11 +89,22 @@ export default async function StatusPage() {
                 <tr key={p.purpose}>
                   <Td>{AI_PURPOSE_LABELS[p.purpose]}</Td>
                   <Td className="tabular text-right">{p.total}</Td>
-                  <Td className="tabular text-right">{pct(p.rate)}</Td>
+                  <Td className="tabular text-right">
+                    {statusWarnings.aiRateLow(p.rate) && (
+                      <span className="mr-2 text-warning">! 偏低</span>
+                    )}
+                    {pct(p.rate)}
+                  </Td>
                 </tr>
               ))}
             </tbody>
           </Table>
+        )}
+        {lowPurposes.length > 0 && (
+          <Alert variant="warning">
+            {lowPurposes.map((p) => AI_PURPOSE_LABELS[p.purpose]).join('、')}的成功率低於{' '}
+            {THRESHOLDS.aiSuccessRateMin * 100}%。到系統設定的 AI 分頁檢查連線與金鑰，再按測試。
+          </Alert>
         )}
         <dl className="grid grid-cols-[14rem_1fr] gap-x-4 gap-y-2">
           <dt className="text-ink-soft">本地端模型處理的比例</dt>
@@ -111,10 +128,24 @@ export default async function StatusPage() {
             / {usd(status.cost.budget)}（{pct(status.cost.ratio)}）
           </span>
         </p>
+        {statusWarnings.budgetHigh(status.cost.ratio) && (
+          <Alert variant="warning">
+            已用到預算的 {THRESHOLDS.budgetRatioMax * 100}%
+            以上。用完後會暫停新面試，必要時到系統設定的預算分頁調高。
+          </Alert>
+        )}
       </Card>
 
       <Card className="flex flex-col gap-3">
         <CardTitle>最近一次備份</CardTitle>
+        {backupOverdue && (
+          <Alert variant="warning">
+            {status.backup.lastOkAt === null
+              ? '還沒有成功備份過。'
+              : `超過 ${THRESHOLDS.backupMaxAgeDays} 天沒有成功備份。`}
+            按下面的「立即備份」，並確認失敗原因。
+          </Alert>
+        )}
         {last ? (
           <>
             <p className="tabular text-ink-soft">開始於 {formatDateTime(last.startedAt)}</p>
@@ -147,6 +178,12 @@ export default async function StatusPage() {
 
       <Card className="flex flex-col gap-3">
         <CardTitle>儲存空間</CardTitle>
+        {diskLow && (
+          <Alert variant="warning">
+            備份磁碟剩不到 {THRESHOLDS.diskFreeRatioMin * 100}
+            %。到備份清單刪掉舊的備份，或請維運加大磁碟。
+          </Alert>
+        )}
         <dl className="grid grid-cols-[14rem_1fr] gap-x-4 gap-y-2">
           <dt className="text-ink-soft">備份資料夾所在磁碟</dt>
           <dd className="tabular">
