@@ -23,7 +23,6 @@ export function ResponsiveList({
 /** 手機上的一列：整張卡片是一個連結，第一行主角、第二行狀態與分數、其餘次要欄位。 */
 export function ListCard({
   href,
-  label,
   title,
   status,
   trailing,
@@ -31,8 +30,6 @@ export function ListCard({
   className,
 }: {
   href: string;
-  /** 連結的無障礙名稱，例如「查看某某同學的面試」。 */
-  label: string;
   title: React.ReactNode;
   status?: React.ReactNode;
   trailing?: React.ReactNode;
@@ -43,7 +40,6 @@ export function ListCard({
     <li>
       <Link
         href={href}
-        aria-label={label}
         className={cn(
           'flex min-h-11 flex-col gap-2 rounded-card bg-surface p-4 text-admin shadow-card',
           'transition-colors hover:bg-canvas',

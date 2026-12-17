@@ -54,7 +54,7 @@ test('手機上的後台清單是卡片，整張可點，沒有橫向捲動', as
   }
 
   await page.goto('/admin/interviews');
-  const card = page.getByRole('link', { name: new RegExp(`查看${email}`) }).first();
+  const card = page.getByRole('link', { name: new RegExp(email) }).first();
   expect((await card.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await card.click();
   await expect(page).toHaveURL(new RegExp(`/admin/interviews/${id}$`));

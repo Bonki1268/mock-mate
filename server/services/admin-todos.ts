@@ -115,7 +115,7 @@ export const TODO_RULES: readonly Rule[] = [
     active: (f) => f.untestedInjectionCases > 0,
     count: (f) => f.untestedInjectionCases,
     text: (n) => `${n} 則注入測試還沒跑過`,
-    hint: '到注入攻擊規則頁按「執行測試」。',
+    hint: '到注入規則頁按「執行測試」。',
   },
   {
     kind: 'budget_high',

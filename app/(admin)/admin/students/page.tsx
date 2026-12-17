@@ -118,7 +118,6 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
                   <ListCard
                     key={s.id}
                     href={`/admin/students/${s.id}`}
-                    label={`查看${s.email}`}
                     title={<span className="break-all">{s.email}</span>}
                     status={
                       <>

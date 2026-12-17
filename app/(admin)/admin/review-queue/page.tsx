@@ -48,7 +48,6 @@ export default async function ReviewQueuePage({ searchParams }: { searchParams: 
                   <ListCard
                     key={i.id}
                     href={`/admin/interviews/${i.id}`}
-                    label={`查看${i.studentEmail ?? '已刪除帳號'}的面試`}
                     title={i.positionName}
                     status={
                       <>

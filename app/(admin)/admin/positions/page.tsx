@@ -134,7 +134,6 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
                   <ListCard
                     key={p.id}
                     href={`/admin/positions/${p.id}`}
-                    label={`編輯${p.name}`}
                     title={p.name}
                     status={<StatusBadge status={p.status} />}
                     trailing={`第 ${p.versionNo} 版`}

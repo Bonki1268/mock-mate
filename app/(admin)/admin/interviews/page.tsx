@@ -99,7 +99,6 @@ export default async function InterviewsPage({ searchParams }: { searchParams: P
                   <ListCard
                     key={i.id}
                     href={`/admin/interviews/${i.id}`}
-                    label={`查看${i.studentEmail ?? '已刪除帳號'}的面試`}
                     title={<span className="break-all">{i.studentEmail ?? '（帳號已刪除）'}</span>}
                     status={<AdminInterviewStatus status={i.status} />}
                     trailing={i.totalScore != null ? `${i.totalScore} 分` : undefined}
