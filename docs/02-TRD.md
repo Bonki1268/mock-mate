@@ -358,7 +358,7 @@ API 採 REST 與 JSON，路徑以 `/api` 開頭；錯誤格式固定為 `{ error
 | 面試 | `POST /interviews`、`GET /interviews`、`GET /interviews/:id`、`PUT /interviews/:id/draft`、`POST /interviews/:id/answers`、`POST /interviews/:id/transcriptions`、`POST /interviews/:id/finish`、`POST /interviews/:id/abandon` | 學生本人 | INT-01 至 INT-13 |
 | 報告 | `GET /interviews/:id/report`、`POST /interviews/:id/rating` | 學生本人 | SCO-03、SCO-07 |
 | 學生管理 | `GET /admin/students`、`PATCH /admin/students/:id`、`POST /admin/students/:id/reset-password`、`DELETE /admin/students/:id` | 管理員（本系） | ACC-06、07、08、12 |
-| 面試紀錄 | `GET /admin/interviews`、`GET /admin/interviews/:id`、`POST /admin/interviews/:id/rescore` | 管理員（本系） | INT-06 |
+| 面試紀錄 | `GET /admin/interviews`（可帶 `q` 學號或信箱、`departmentId`、`cohortId`、`status`、`positionId`）、`GET /admin/interviews/:id`、`POST /admin/interviews/:id/rescore` | 管理員（本系） | INT-06 |
 | 待檢視清單 | `GET /admin/review-queue`、`PATCH /admin/review-queue/:id`（頁面 `/admin/review-queue`） | 管理員（本系） | SCO-08 |
 | 職位庫 | `GET、POST /admin/positions`、`PATCH /admin/positions/:id`、`GET /admin/positions/:id/versions`、`POST /admin/positions/:id/restore`、`POST /admin/positions/:id/preview`、`GET /admin/positions/:id/fallback-check` | sAdmin；系所管理員依 JOB-07 | JOB-03 至 JOB-07 |
 | 備用題庫 | `GET、POST /admin/fallback-questions`、`PATCH /admin/fallback-questions/:id` | 同職位庫 | ADM-03 |
