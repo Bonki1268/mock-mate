@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
+import { ResponsiveList } from '@/components/ui/responsive-list';
 import { Table, Td, Th } from '@/components/ui/table';
 import { formatDateTime } from '@/lib/format';
 import { requirePage } from '@/server/auth/page';
@@ -105,49 +106,84 @@ export default async function AuditLogsPage({ searchParams }: { searchParams: Pr
       {result.items.length === 0 ? (
         <EmptyState message="沒有符合條件的紀錄。" action={null} />
       ) : (
-        <Table aria-label="操作日誌">
-          <thead>
-            <tr>
-              <Th>時間</Th>
-              <Th>操作者</Th>
-              <Th>動作</Th>
-              <Th>對象</Th>
-              <Th>修改內容</Th>
-            </tr>
-          </thead>
-          <tbody>
-            {result.items.map((item) => (
-              <tr key={item.id}>
-                <Td className="tabular whitespace-nowrap align-top">
-                  {formatDateTime(item.createdAt)}
-                </Td>
-                <Td className="break-all align-top">
-                  {item.actorId ? (item.actorEmail ?? '（帳號已刪除）') : '系統'}
-                  <span className="block text-caption text-ink-soft">{item.ip}</span>
-                </Td>
-                <Td className="align-top font-mono text-caption">{item.action}</Td>
-                <Td className="break-all align-top">
-                  {item.targetType}
-                  {item.targetId && (
-                    <span className="block text-caption text-ink-soft">{item.targetId}</span>
-                  )}
-                </Td>
-                <Td className="align-top">
-                  {item.before == null && item.after == null ? (
-                    <span className="text-ink-soft">—</span>
-                  ) : (
+        <ResponsiveList
+          cards={
+            <>
+              {result.items.map((item) => (
+                <li
+                  key={item.id}
+                  className="flex flex-col gap-1.5 rounded-card bg-surface p-4 text-admin shadow-card"
+                >
+                  <span className="font-mono text-caption font-medium">{item.action}</span>
+                  <span className="tabular text-caption text-ink-soft">
+                    {formatDateTime(item.createdAt)}
+                  </span>
+                  <span className="break-all">
+                    {item.actorId ? (item.actorEmail ?? '（帳號已刪除）') : '系統'}
+                  </span>
+                  <span className="break-all text-caption text-ink-soft">
+                    {item.targetType}
+                    {item.targetId ? `・${item.targetId}` : ''}
+                  </span>
+                  {(item.before != null || item.after != null) && (
                     <details>
-                      <summary className="cursor-pointer text-primary">查看修改前後</summary>
+                      <summary className="flex min-h-11 cursor-pointer items-center text-primary">
+                        查看修改前後
+                      </summary>
                       <div className="mt-2">
                         <AuditDiff before={item.before} after={item.after} />
                       </div>
                     </details>
                   )}
-                </Td>
+                </li>
+              ))}
+            </>
+          }
+        >
+          <Table aria-label="操作日誌">
+            <thead>
+              <tr>
+                <Th>時間</Th>
+                <Th>操作者</Th>
+                <Th>動作</Th>
+                <Th>對象</Th>
+                <Th>修改內容</Th>
               </tr>
-            ))}
-          </tbody>
-        </Table>
+            </thead>
+            <tbody>
+              {result.items.map((item) => (
+                <tr key={item.id}>
+                  <Td className="tabular whitespace-nowrap align-top">
+                    {formatDateTime(item.createdAt)}
+                  </Td>
+                  <Td className="break-all align-top">
+                    {item.actorId ? (item.actorEmail ?? '（帳號已刪除）') : '系統'}
+                    <span className="block text-caption text-ink-soft">{item.ip}</span>
+                  </Td>
+                  <Td className="align-top font-mono text-caption">{item.action}</Td>
+                  <Td className="break-all align-top">
+                    {item.targetType}
+                    {item.targetId && (
+                      <span className="block text-caption text-ink-soft">{item.targetId}</span>
+                    )}
+                  </Td>
+                  <Td className="align-top">
+                    {item.before == null && item.after == null ? (
+                      <span className="text-ink-soft">—</span>
+                    ) : (
+                      <details>
+                        <summary className="cursor-pointer text-primary">查看修改前後</summary>
+                        <div className="mt-2">
+                          <AuditDiff before={item.before} after={item.after} />
+                        </div>
+                      </details>
+                    )}
+                  </Td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        </ResponsiveList>
       )}
 
       {pages > 1 && (

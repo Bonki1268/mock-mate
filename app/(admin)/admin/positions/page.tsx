@@ -6,6 +6,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { StatusBadge } from '@/components/ui/status-badge';
+import { ListCard, ResponsiveList } from '@/components/ui/responsive-list';
 import { Table, Td, Th } from '@/components/ui/table';
 import { formatDateTime } from '@/lib/format';
 import { requireLibraryPage } from '@/server/auth/page';
@@ -126,40 +127,63 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
         />
       ) : (
         <>
-          <Table>
-            <thead>
-              <tr>
-                <Th>職位</Th>
-                <Th>類別</Th>
-                <Th>適用系所</Th>
-                <Th>狀態</Th>
-                <Th>目前版本</Th>
-                <Th>最後修改</Th>
-                <Th className="text-right">操作</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {result.items.map((p) => (
-                <tr key={p.id}>
-                  <Td className="font-medium">{p.name}</Td>
-                  <Td>{p.categoryName}</Td>
-                  <Td>{p.allDepartments ? '全部系所' : p.departmentNames.join('、')}</Td>
-                  <Td>
-                    <StatusBadge status={p.status} />
-                  </Td>
-                  <Td className="tabular">第 {p.versionNo} 版</Td>
-                  <Td className="tabular">{formatDateTime(p.updatedAt)}</Td>
-                  <Td className="text-right">
-                    <Button asChild variant="text">
-                      <Link href={`/admin/positions/${p.id}`} aria-label={`編輯${p.name}`}>
-                        編輯
-                      </Link>
-                    </Button>
-                  </Td>
+          <ResponsiveList
+            cards={
+              <>
+                {result.items.map((p) => (
+                  <ListCard
+                    key={p.id}
+                    href={`/admin/positions/${p.id}`}
+                    label={`編輯${p.name}`}
+                    title={p.name}
+                    status={<StatusBadge status={p.status} />}
+                    trailing={`第 ${p.versionNo} 版`}
+                  >
+                    <span>
+                      {p.categoryName}・
+                      {p.allDepartments ? '全部系所' : p.departmentNames.join('、')}
+                    </span>
+                    <span>最後修改 {formatDateTime(p.updatedAt)}</span>
+                  </ListCard>
+                ))}
+              </>
+            }
+          >
+            <Table>
+              <thead>
+                <tr>
+                  <Th>職位</Th>
+                  <Th>類別</Th>
+                  <Th>適用系所</Th>
+                  <Th>狀態</Th>
+                  <Th>目前版本</Th>
+                  <Th>最後修改</Th>
+                  <Th className="text-right">操作</Th>
                 </tr>
-              ))}
-            </tbody>
-          </Table>
+              </thead>
+              <tbody>
+                {result.items.map((p) => (
+                  <tr key={p.id}>
+                    <Td className="font-medium">{p.name}</Td>
+                    <Td>{p.categoryName}</Td>
+                    <Td>{p.allDepartments ? '全部系所' : p.departmentNames.join('、')}</Td>
+                    <Td>
+                      <StatusBadge status={p.status} />
+                    </Td>
+                    <Td className="tabular">第 {p.versionNo} 版</Td>
+                    <Td className="tabular">{formatDateTime(p.updatedAt)}</Td>
+                    <Td className="text-right">
+                      <Button asChild variant="text">
+                        <Link href={`/admin/positions/${p.id}`} aria-label={`編輯${p.name}`}>
+                          編輯
+                        </Link>
+                      </Button>
+                    </Td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          </ResponsiveList>
           <nav aria-label="分頁" className="flex items-center justify-between text-admin">
             <p className="text-ink-soft">
               共 <span className="tabular">{result.total}</span> 個，第{' '}

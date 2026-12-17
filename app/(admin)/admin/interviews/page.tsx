@@ -4,6 +4,7 @@ import { AdminInterviewStatus } from '@/components/admin/interview-status';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Select } from '@/components/ui/select';
+import { ListCard, ResponsiveList } from '@/components/ui/responsive-list';
 import { Table, Td, Th } from '@/components/ui/table';
 import { formatDateTime } from '@/lib/format';
 import { requirePage } from '@/server/auth/page';
@@ -91,38 +92,60 @@ export default async function InterviewsPage({ searchParams }: { searchParams: P
         />
       ) : (
         <>
-          <Table>
-            <thead>
-              <tr>
-                <Th>狀態</Th>
-                <Th>學生信箱</Th>
-                <Th>系所</Th>
-                <Th>職位</Th>
-                <Th>開始時間</Th>
-                <Th className="text-right">總分</Th>
-                <Th className="text-right">操作</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {result.items.map((i) => (
-                <tr key={i.id}>
-                  <Td>
-                    <AdminInterviewStatus status={i.status} />
-                  </Td>
-                  <Td className="break-all">{i.studentEmail ?? '（帳號已刪除）'}</Td>
-                  <Td>{i.departmentName ?? '—'}</Td>
-                  <Td className="font-medium">{i.positionName}</Td>
-                  <Td className="tabular">{formatDateTime(i.startedAt)}</Td>
-                  <Td className="tabular text-right">{i.totalScore ?? '—'}</Td>
-                  <Td className="text-right">
-                    <Button asChild variant="text">
-                      <Link href={`/admin/interviews/${i.id}`}>查看</Link>
-                    </Button>
-                  </Td>
+          <ResponsiveList
+            cards={
+              <>
+                {result.items.map((i) => (
+                  <ListCard
+                    key={i.id}
+                    href={`/admin/interviews/${i.id}`}
+                    label={`查看${i.studentEmail ?? '已刪除帳號'}的面試`}
+                    title={<span className="break-all">{i.studentEmail ?? '（帳號已刪除）'}</span>}
+                    status={<AdminInterviewStatus status={i.status} />}
+                    trailing={i.totalScore != null ? `${i.totalScore} 分` : undefined}
+                  >
+                    <span className="font-medium text-ink">{i.positionName}</span>
+                    <span>
+                      {[i.departmentName, formatDateTime(i.startedAt)].filter(Boolean).join('・')}
+                    </span>
+                  </ListCard>
+                ))}
+              </>
+            }
+          >
+            <Table>
+              <thead>
+                <tr>
+                  <Th>狀態</Th>
+                  <Th>學生信箱</Th>
+                  <Th>系所</Th>
+                  <Th>職位</Th>
+                  <Th>開始時間</Th>
+                  <Th className="text-right">總分</Th>
+                  <Th className="text-right">操作</Th>
                 </tr>
-              ))}
-            </tbody>
-          </Table>
+              </thead>
+              <tbody>
+                {result.items.map((i) => (
+                  <tr key={i.id}>
+                    <Td>
+                      <AdminInterviewStatus status={i.status} />
+                    </Td>
+                    <Td className="break-all">{i.studentEmail ?? '（帳號已刪除）'}</Td>
+                    <Td>{i.departmentName ?? '—'}</Td>
+                    <Td className="font-medium">{i.positionName}</Td>
+                    <Td className="tabular">{formatDateTime(i.startedAt)}</Td>
+                    <Td className="tabular text-right">{i.totalScore ?? '—'}</Td>
+                    <Td className="text-right">
+                      <Button asChild variant="text">
+                        <Link href={`/admin/interviews/${i.id}`}>查看</Link>
+                      </Button>
+                    </Td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          </ResponsiveList>
           <nav aria-label="分頁" className="flex items-center justify-between text-admin">
             <p className="text-ink-soft">
               共 <span className="tabular">{result.total}</span> 場，第{' '}
