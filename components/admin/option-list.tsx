@@ -159,7 +159,7 @@ export function OptionList({
                       </Button>
                     )}
                     {item.isActive ? (
-                      <Button variant="danger" onClick={() => setDisabling(item)}>
+                      <Button variant="text" onClick={() => setDisabling(item)}>
                         停用
                       </Button>
                     ) : (

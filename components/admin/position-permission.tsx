@@ -49,8 +49,7 @@ export function PositionPermission({ items }: { items: Item[] }) {
           {items.map((item) => (
             <li key={item.id} className="flex flex-wrap items-center gap-3 px-4 py-2.5">
               <span className="min-w-40 flex-1 font-medium">{item.name}</span>
-              <StatusBadge status={item.allowPositionEdit ? 'enabled' : 'disabled'} />
-              <span className="sr-only">{item.allowPositionEdit ? '已開放' : '未開放'}</span>
+              <StatusBadge status={item.allowPositionEdit ? 'enabled' : 'not_granted'} />
               <Button
                 variant={item.allowPositionEdit ? 'danger' : 'secondary'}
                 aria-label={`${item.allowPositionEdit ? '收回' : '開放'}${item.name}的職位庫權限`}

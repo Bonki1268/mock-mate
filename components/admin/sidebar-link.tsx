@@ -22,16 +22,18 @@ export function SidebarLink({
     <Link
       href={href}
       aria-current={active ? 'page' : undefined}
+      title={label}
       className={cn(
-        'flex min-h-11 items-center gap-2.5 border-l-4 border-transparent px-5 text-ink hover:bg-canvas',
+        'relative flex min-h-11 items-center gap-2.5 border-l-4 border-transparent px-5 text-ink hover:bg-canvas',
+        'group-data-[collapsed=true]/side:justify-center group-data-[collapsed=true]/side:px-0',
         active && 'border-primary bg-primary-soft font-bold text-primary-strong',
       )}
     >
       {icon}
-      {label}
+      <span className="group-data-[collapsed=true]/side:sr-only">{label}</span>
       {badge ? (
         <span
-          className="ml-auto rounded-full bg-warning px-2 text-caption font-medium text-white"
+          className="ml-auto rounded-full bg-warning px-2 text-caption font-medium text-white group-data-[collapsed=true]/side:absolute group-data-[collapsed=true]/side:right-1 group-data-[collapsed=true]/side:top-1 group-data-[collapsed=true]/side:px-1.5"
           aria-label={`${badge} 筆待處理`}
         >
           {badge}
