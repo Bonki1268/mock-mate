@@ -11,10 +11,12 @@ type FieldProps = {
     'aria-invalid'?: boolean;
   }>;
   className?: string;
+  /** 欄位右側的短文字，例如單位。 */
+  suffix?: React.ReactNode;
 };
 
 /** 標籤在上、說明在下、錯誤顯示在欄位下方，並與控制項建立關聯讓螢幕閱讀器讀出。 */
-export function Field({ label, help, error, children, className }: FieldProps) {
+export function Field({ label, help, error, children, className, suffix }: FieldProps) {
   const id = useId();
   const helpId = `${id}-help`;
   const errorId = `${id}-error`;
@@ -24,12 +26,23 @@ export function Field({ label, help, error, children, className }: FieldProps) {
       <label htmlFor={id} className="font-medium text-ink">
         {label}
       </label>
-      {isValidElement(children) &&
-        cloneElement(children, {
-          id,
-          'aria-describedby': describedBy,
-          'aria-invalid': error ? true : undefined,
-        })}
+      {(() => {
+        const control =
+          isValidElement(children) &&
+          cloneElement(children, {
+            id,
+            'aria-describedby': describedBy,
+            'aria-invalid': error ? true : undefined,
+          });
+        return suffix ? (
+          <div className="flex items-center gap-2">
+            {control}
+            <span className="shrink-0 text-ink-soft">{suffix}</span>
+          </div>
+        ) : (
+          control
+        );
+      })()}
       {help && (
         <p id={helpId} className="text-caption text-ink-soft">
           {help}

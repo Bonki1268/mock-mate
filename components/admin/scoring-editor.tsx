@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
+import { StickySaveBar } from '@/components/admin/sticky-save-bar';
 import { useUnsavedWarning } from '@/components/admin/use-unsaved-warning';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -75,26 +76,25 @@ export function ScoringEditor({ baseVersionId, dimensions }: Props) {
           模型會依各維度的說明，替每場面試的每個維度打 0 到 100
           分，總分由系統依權重計算。儲存後只影響之後開始的面試。
         </p>
+        <ul className="list-disc space-y-1 pl-5 text-caption text-ink-soft">
+          <li>名稱：簡短，例如「專業能力」。建議用 3 到 5 個維度。</li>
+          <li>
+            說明：告訴模型這個維度看什麼、怎樣算好。用 1 到 2 句具體描述，並寫出好的回答長什麼樣子。
+          </li>
+          <li>權重：全部合計 100。建議最重要的維度約 30。</li>
+        </ul>
         <ul className="flex flex-col gap-4">
           {rows.map((row, index) => (
             <li key={index} className="flex flex-col gap-3 rounded-control border border-line p-4">
               <div className="flex flex-wrap items-start gap-3">
-                <Field
-                  label={`維度 ${index + 1} 的名稱`}
-                  help="例如「專業能力」。建議用 3 到 5 個維度，名稱簡短。"
-                  className="min-w-48 flex-1"
-                >
+                <Field label={`維度 ${index + 1} 的名稱`} className="min-w-48 flex-1">
                   <Input
                     value={row.name}
                     maxLength={SCORING_LIMITS.nameMax}
                     onChange={(e) => edit(index, { name: e.target.value })}
                   />
                 </Field>
-                <Field
-                  label={`維度 ${index + 1} 的權重（%）`}
-                  help="全部合計 100。建議最重要的維度約 30。"
-                  className="w-32"
-                >
+                <Field label={`維度 ${index + 1} 的權重（%）`} className="w-32">
                   <Input
                     inputMode="numeric"
                     value={row.weight}
@@ -102,10 +102,7 @@ export function ScoringEditor({ baseVersionId, dimensions }: Props) {
                   />
                 </Field>
               </div>
-              <Field
-                label={`維度 ${index + 1} 的說明`}
-                help="告訴模型這個維度看什麼、怎樣算好。建議用 1 到 2 句具體描述，並寫出好的回答長什麼樣子。"
-              >
+              <Field label={`維度 ${index + 1} 的說明`}>
                 <Textarea
                   value={row.description}
                   maxLength={SCORING_LIMITS.descriptionMax}
@@ -138,20 +135,26 @@ export function ScoringEditor({ baseVersionId, dimensions }: Props) {
             新增維度
           </Button>
         </div>
-        <p
-          role="status"
-          className={total === SCORING_LIMITS.weightTotal ? 'text-success' : 'text-danger'}
-        >
-          權重合計 {total}（必須是 {SCORING_LIMITS.weightTotal}）
-        </p>
       </Card>
 
       {save.error && <Alert variant="error">{save.error.message}</Alert>}
-      <div>
-        <Button type="submit" loading={save.isPending} disabled={!dirty || !valid}>
-          儲存評分設定
-        </Button>
-      </div>
+      <StickySaveBar
+        alwaysVisible
+        dirty={dirty}
+        saving={save.isPending}
+        saveLabel="儲存評分設定"
+        canSave={valid}
+        onReset={() => setRows(initial)}
+      >
+        <span
+          role="status"
+          className={
+            total === SCORING_LIMITS.weightTotal ? 'text-success' : 'font-bold text-danger'
+          }
+        >
+          權重合計 {total}，要 {SCORING_LIMITS.weightTotal}
+        </span>
+      </StickySaveBar>
     </form>
   );
 }

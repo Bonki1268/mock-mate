@@ -21,7 +21,7 @@ test('評分設定：權重合計不是 100 不能儲存，儲存後出現新版
   await signIn(page, ADMIN.email, ADMIN.password);
   await page.goto('/admin/scoring');
   await expect(page.getByRole('heading', { name: '評分設定' })).toBeVisible();
-  await expect(page.getByText('權重合計 100（必須是 100）')).toBeVisible();
+  await expect(page.getByText('權重合計 100，要 100')).toBeVisible();
 
   const stamp = Date.now();
   const first = `維度甲-${stamp}`;
@@ -29,7 +29,10 @@ test('評分設定：權重合計不是 100 不能儲存，儲存後出現新版
   const original = await weight.inputValue();
   await page.getByLabel('維度 1 的名稱').fill(first);
   await weight.fill(String(Number(original) + 5));
-  await expect(page.getByText('權重合計 105（必須是 100）')).toBeVisible();
+  await expect(page.getByText('權重合計 105，要 100')).toBeVisible();
+  await expect(page.getByRole('button', { name: '儲存評分設定' })).toBeDisabled();
+  await weight.fill(String(Number(original) - 10));
+  await expect(page.getByText(`權重合計 90，要 100`)).toBeVisible();
   await expect(page.getByRole('button', { name: '儲存評分設定' })).toBeDisabled();
   await weight.fill(original);
   await saveScoring(page);
