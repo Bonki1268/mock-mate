@@ -2,7 +2,11 @@ import type { Metadata } from 'next';
 import { TabLinks } from '@/components/admin/tab-links';
 import { AiSettingsForm } from '@/components/admin/settings/ai-settings-form';
 import { BudgetUsage } from '@/components/admin/settings/budget-usage';
-import { SettingsSection, type FieldMeta } from '@/components/admin/settings/settings-section';
+import {
+  SettingsSection,
+  type FieldGroup,
+  type FieldMeta,
+} from '@/components/admin/settings/settings-section';
 import { TemplatesSection } from '@/components/admin/settings/templates-section';
 import Link from 'next/link';
 import { requirePage } from '@/server/auth/page';
@@ -52,6 +56,48 @@ function meta(key: SettingKey): FieldMeta {
   };
 }
 
+// 數字欄的單位放在欄位右側：標籤結尾的（單位）拆出來，沒有的在這裡補。
+const UNIT_WITHOUT_LABEL: Partial<Record<SettingKey, string>> = {
+  interview_limit_per_student: '場',
+  answer_max_chars: '字',
+  score_anomaly_min_chars: '字',
+  score_anomaly_gap: '分',
+  score_anomaly_min_samples: '筆',
+};
+
+function generalMeta(key: SettingKey): FieldMeta {
+  const base = meta(key);
+  if (base.kind !== 'number') return base;
+  const m = /^(.+)（([^）]+)）$/.exec(base.label);
+  return m ? { ...base, label: m[1]!, unit: m[2] } : { ...base, unit: UNIT_WITHOUT_LABEL[key] };
+}
+
+const GENERAL_GROUPS: { title: string; keys: SettingKey[] }[] = [
+  {
+    title: '註冊',
+    keys: ['allowed_email_domains', 'student_id_pattern', 'token_ttl_minutes'],
+  },
+  {
+    title: '面試限制',
+    keys: [
+      'interview_limit_per_student',
+      'interview_resume_hours',
+      'answer_time_limit_seconds',
+      'voice_max_seconds',
+      'answer_max_chars',
+    ],
+  },
+  {
+    title: '異常偵測',
+    keys: [
+      'score_anomaly_min_chars',
+      'score_anomaly_gap',
+      'score_anomaly_min_samples',
+      'injection_check_with_model',
+    ],
+  },
+];
+
 const keysOf = (tab: string) =>
   (Object.keys(SETTINGS) as SettingKey[]).filter((k) => SETTINGS[k].tab === tab);
 
@@ -91,6 +137,14 @@ export default async function SettingsPage({
     tab === 'budget' ? getCostOverview() : null,
     tab === 'versions' ? listSettingVersions() : null,
   ]);
+
+  const grouped = new Set(GENERAL_GROUPS.flatMap((g) => g.keys));
+  const ungrouped = keysOf('general').filter((k) => !grouped.has(k));
+  // 之後新增的一般設定若忘了歸組，也不會從畫面上消失。
+  const generalGroups: FieldGroup[] = [
+    ...GENERAL_GROUPS,
+    ...(ungrouped.length > 0 ? [{ title: '其他', keys: ungrouped }] : []),
+  ].map((g) => ({ title: g.title, fields: g.keys.map(generalMeta) }));
 
   return (
     <div className="flex flex-col gap-6">
@@ -158,7 +212,8 @@ export default async function SettingsPage({
           key={JSON.stringify(values)}
           title="一般設定"
           description="註冊的信箱網域、連結有效時間與面試的基本限制。每個欄位下方都有說明與建議值。"
-          fields={keysOf('general').map(meta)}
+          fields={generalGroups.flatMap((g) => g.fields)}
+          groups={generalGroups}
           values={values}
         />
       ) : (

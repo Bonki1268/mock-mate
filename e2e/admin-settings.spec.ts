@@ -8,7 +8,7 @@ test('一般設定：不合格的值會說明原因，可以恢復建議值並�
   await page.goto('/admin/settings');
   await expect(page.getByRole('heading', { name: '系統設定' })).toBeVisible();
 
-  const ttl = page.getByLabel('驗證信與重設密碼連結的有效時間（分鐘）');
+  const ttl = page.getByLabel('驗證信與重設密碼連結的有效時間');
   await ttl.fill('0');
   await expect(page.getByText('有尚未儲存的修改')).toBeVisible();
   await page.getByRole('button', { name: '儲存設定' }).click();
