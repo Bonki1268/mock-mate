@@ -5,7 +5,10 @@ test('注入規則：測試框顯示命中的規則與正規化後的文字，�
   page,
 }) => {
   await signIn(page, ADMIN.email, ADMIN.password);
-  await page.getByRole('link', { name: '注入規則' }).click();
+  await page
+    .getByRole('navigation', { name: '後台選單' })
+    .getByRole('link', { name: '注入規則' })
+    .click();
   await expect(page.getByRole('heading', { name: '注入規則與測試集' })).toBeVisible();
   await expect(page.getByRole('button', { name: '刪除要求滿分' })).toHaveCount(0);
 
