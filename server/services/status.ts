@@ -22,6 +22,8 @@ export type SystemStatus = {
   fallbackQuestionInterviews: number;
   cost: { spent: number; budget: number; ratio: number | null };
   backup: {
+    /** 最近一次成功的備份開始時間；從來沒有成功過為 null。 */
+    lastOkAt: Date | null;
     lastRun: {
       startedAt: Date;
       finishedAt: Date | null;
@@ -37,7 +39,7 @@ export type SystemStatus = {
 export async function getSystemStatus(now = new Date()): Promise<SystemStatus> {
   const db = getDb();
   const since = new Date(now.getTime() - STATUS_DAYS * DAY_MS);
-  const [config, logs, fallbackQuestionInterviews, spent, budget, last, storage, dbSize] =
+  const [config, logs, fallbackQuestionInterviews, spent, budget, last, lastOk, storage, dbSize] =
     await Promise.all([
       getSetting('ai_config'),
       db.aiCallLog.groupBy({
@@ -49,6 +51,11 @@ export async function getSystemStatus(now = new Date()): Promise<SystemStatus> {
       monthlySpend(db, now),
       getSetting('monthly_budget'),
       db.backup.findFirst({ orderBy: [{ startedAt: 'desc' }, { id: 'desc' }] }),
+      db.backup.findFirst({
+        where: { status: 'ok' },
+        orderBy: { startedAt: 'desc' },
+        select: { startedAt: true },
+      }),
       backupStorage(),
       db.$queryRaw<{ size: bigint }[]>`SELECT pg_database_size(current_database()) AS size`,
     ]);
@@ -97,6 +104,7 @@ export async function getSystemStatus(now = new Date()): Promise<SystemStatus> {
     fallbackQuestionInterviews,
     cost: { spent, budget, ratio: budget > 0 ? spent / budget : null },
     backup: {
+      lastOkAt: lastOk?.startedAt ?? null,
       lastRun: last && {
         startedAt: last.startedAt,
         finishedAt: last.finishedAt,

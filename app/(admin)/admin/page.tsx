@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { Download } from 'lucide-react';
+import { ChevronRight, Download, TriangleAlert } from 'lucide-react';
 import { ReportFilters } from '@/components/admin/report/report-filters';
 import { ScoreBarChart } from '@/components/admin/report/score-bar-chart';
 import { Alert } from '@/components/ui/alert';
@@ -11,6 +11,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { formatDate } from '@/lib/format';
 import { requirePage } from '@/server/auth/page';
 import { AppError } from '@/server/errors';
+import { getAdminTodos, type TodoView } from '@/server/services/admin-todos';
 import { getDashboard, getStatsOptions, resolveStatsFilter } from '@/server/services/stats';
 import { ReportQuery, reportQueryString } from '@/shared/schemas/report';
 
@@ -27,6 +28,40 @@ function StatCard({ label, value, note }: { label: string; value: string; note?:
         {value}
       </p>
       {note && <p className="tabular text-caption text-ink-soft">{note}</p>}
+    </Card>
+  );
+}
+
+/** 有事才出現：每項一句話、一個去處理的連結；紅色那種放前面，並有圖示與文字不只靠顏色。 */
+function TodoList({ todos }: { todos: TodoView[] }) {
+  if (todos.length === 0) return null;
+  return (
+    <Card aria-labelledby="todo-title" className="flex flex-col gap-2">
+      <CardTitle id="todo-title">待處理</CardTitle>
+      <ul className="flex flex-col divide-y divide-line">
+        {todos.map((t) => (
+          <li key={t.kind}>
+            <Link
+              href={t.href}
+              className="flex min-h-11 items-center gap-3 rounded-control py-2 hover:bg-primary-soft"
+            >
+              <TriangleAlert
+                className={
+                  t.severity === 'bad'
+                    ? 'size-4 shrink-0 text-danger'
+                    : 'size-4 shrink-0 text-warning'
+                }
+                aria-hidden
+              />
+              <span className="min-w-0 flex-1">
+                <span className="font-medium">{t.text}</span>
+                <span className="block text-admin text-ink-soft">{t.hint}</span>
+              </span>
+              <ChevronRight className="size-4 shrink-0 text-ink-soft" aria-hidden />
+            </Link>
+          </li>
+        ))}
+      </ul>
     </Card>
   );
 }
@@ -68,9 +103,10 @@ export default async function AdminDashboardPage({
     if (e instanceof AppError && e.code === 'not_found') notFound();
     throw e;
   });
-  const [dashboard, options] = await Promise.all([
+  const [dashboard, options, todos] = await Promise.all([
     getDashboard(actor, filter),
     getStatsOptions(actor),
+    getAdminTodos(actor),
   ]);
   const { cards } = dashboard;
   const filtered = Object.values(query).some(Boolean);
@@ -89,6 +125,7 @@ export default async function AdminDashboardPage({
           </Button>
         )}
       </div>
+      <TodoList todos={todos} />
       {skipped.length > 0 && (
         <Alert variant="warning">
           有些篩選條件不正確，已略過：{skipped.map((k) => FILTER_LABEL[k] ?? k).join('、')}。
