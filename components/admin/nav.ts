@@ -11,6 +11,7 @@ import {
   Activity,
   ScrollText,
   EyeOff,
+  FileSpreadsheet,
   ShieldAlert,
   Settings,
   ShieldCheck,
@@ -94,6 +95,13 @@ export const ADMIN_NAV: readonly NavItem[] = [
     group: '系統',
     icon: ShieldAlert,
     roles: SUPER,
+  },
+  {
+    href: '/admin/exports',
+    label: '資料匯出',
+    group: '紀錄',
+    icon: FileSpreadsheet,
+    roles: BOTH,
   },
   { href: '/admin/audit-logs', label: '操作日誌', group: '紀錄', icon: ScrollText, roles: BOTH },
 ];

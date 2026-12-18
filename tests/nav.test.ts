@@ -22,7 +22,7 @@ describe('後台選單', () => {
       expect(items).not.toContain(hidden);
     }
     expect(items).toEqual(
-      expect.arrayContaining(['儀表板', '學生', '面試紀錄', '待檢視', '操作日誌']),
+      expect.arrayContaining(['儀表板', '學生', '面試紀錄', '待檢視', '資料匯出', '操作日誌']),
     );
   });
 
@@ -36,7 +36,9 @@ describe('後台選單', () => {
       '紀錄',
     ]);
     expect(labels('super_admin')).toContain('系統設定');
-    expect(labels('super_admin')).toEqual(expect.arrayContaining(['職位庫', '備用題庫']));
+    expect(labels('super_admin')).toEqual(
+      expect.arrayContaining(['職位庫', '備用題庫', '資料匯出']),
+    );
   });
 
   it('系所管理員只有在 sAdmin 開放時才看得到職位庫、備用題庫與精選題庫', () => {

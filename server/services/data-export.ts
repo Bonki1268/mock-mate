@@ -274,7 +274,7 @@ export const EXPORT_DATASET_LABEL: Record<ExportDataset, string> = {
 
 /**
  * 一次最多匯出幾列。面試、學生沿用儀表板匯出的上限；回答一場約 8 題，上限是它的兩倍，
- * 5,000 場（約 40,000 題）全欄匯出量過在 10 秒內（docs/02 §匯出）。
+ * 5,000 場（約 40,000 題）全欄匯出量過在 10 秒內（docs/02「自訂匯出」）。
  */
 export const EXPORT_LIMITS: Record<ExportDataset, number> = {
   interviews: EXPORT_ROW_LIMIT,
@@ -606,7 +606,7 @@ function auditFilter(f: ExportFilter) {
 }
 
 /**
- * 自訂匯出（RPT-05）：選資料集、條件與欄位，產生一個工作表的 Excel。
+ * 自訂匯出（RPT-07）：選資料集、條件與欄位，產生一個工作表的 Excel。
  * 先算筆數，超過上限就請管理員縮小條件；每次匯出都寫操作日誌。
  */
 export async function exportData(
