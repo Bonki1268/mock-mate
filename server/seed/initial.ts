@@ -158,6 +158,8 @@ export async function seedInitial(now = new Date()): Promise<SeedResult> {
           percent,
         })),
         difficulty: EXAMPLE_POSITION.difficulty,
+        mustAsk: [],
+        featuredPerInterview: null,
         scoringFocus: [...c.position.scoringFocus],
       },
       CTX,

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { QuestionTypeId } from '@/shared/ids';
 import type { RatioEntry } from './allocation';
-import { DIFFICULTIES, POSITION_LIMITS as L } from './limits';
+import { DIFFICULTIES, FALLBACK_CONTENT_MAX, POSITION_LIMITS as L } from './limits';
 
 const Uuid = z.uuid('選擇不正確，請重新選擇。');
 
@@ -30,6 +30,31 @@ export const TypeRatioInput = z
   });
 export type TypeRatioInput = z.infer<typeof TypeRatioInput>;
 
+/** 必問題：每場都問、排在最前面，算進該題型的題數。 */
+export const MustAskInput = z
+  .array(
+    z.object({
+      questionTypeId: Uuid,
+      content: z
+        .string()
+        .trim()
+        .min(1, '請填寫必問題的內容，或移除這一題。')
+        .max(FALLBACK_CONTENT_MAX, `每題必問題最多 ${FALLBACK_CONTENT_MAX} 個字。`),
+    }),
+  )
+  .max(L.questionCountMax, `必問題最多 ${L.questionCountMax} 題。`)
+  .superRefine((rows, ctx) => {
+    const seen = new Set<string>();
+    for (const r of rows) {
+      if (seen.has(r.content)) {
+        ctx.addIssue({ code: 'custom', message: '必問題不能重複。' });
+        return;
+      }
+      seen.add(r.content);
+    }
+  });
+export type MustAsk = z.infer<typeof MustAskInput>[number];
+
 /** 存在資料庫的題型比例：鍵為 question_types.id，值為百分比，合計 100。 */
 export type TypeRatio = Record<string, number>;
 
@@ -57,6 +82,15 @@ export const PositionContentInput = z
     /** null 代表沿用類別的預設題型比例。 */
     typeRatio: TypeRatioInput.nullable(),
     difficulty: z.enum(DIFFICULTIES, { error: '請選擇難度。' }),
+    mustAsk: MustAskInput.default([]),
+    /** 每場抽幾題精選題；null 代表沿用類別的設定。 */
+    featuredPerInterview: z
+      .number('請填寫題數。')
+      .int('題數要是整數。')
+      .min(0, '題數不能是負的。')
+      .max(L.questionCountMax, `精選題最多 ${L.questionCountMax} 題。`)
+      .nullable()
+      .default(null),
     scoringFocus: z
       .array(
         z
@@ -90,6 +124,9 @@ export type StoredContent = {
   /** null 代表沿用類別的預設比例；實際用的比例一律透過 effectiveTypeRatio 取得。 */
   typeRatio: TypeRatio | null;
   difficulty: (typeof DIFFICULTIES)[number];
+  mustAsk: MustAsk[];
+  /** null 代表沿用類別；實際抽幾題一律透過 effectiveFeaturedCount 取得。 */
+  featuredPerInterview: number | null;
   scoringFocus: string[];
   /** 適用系所；all 為 true 時 ids 是空的（positions.all_departments 不隨版本保存，所以版本自己記）。 */
   departments: { all: boolean; ids: string[] };
@@ -98,6 +135,7 @@ export type StoredContent = {
 /** jsonb 裡的題型比例。 */
 export const TypeRatioJson = z.record(z.string(), z.number());
 const StoredDepartments = z.object({ all: z.boolean(), ids: z.array(z.string()) });
+const StoredMustAsk = z.array(z.object({ questionTypeId: z.string(), content: z.string() }));
 
 export function storedFromInput(input: PositionContentInput): StoredContent {
   return {
@@ -106,6 +144,8 @@ export function storedFromInput(input: PositionContentInput): StoredContent {
     questionCount: input.questionCount,
     typeRatio: input.typeRatio && ratioFromInput(input.typeRatio),
     difficulty: input.difficulty,
+    mustAsk: input.mustAsk,
+    featuredPerInterview: input.featuredPerInterview,
     scoringFocus: input.scoringFocus,
     departments: input.allDepartments
       ? { all: true, ids: [] }
@@ -120,6 +160,8 @@ export function contentFromRow(row: {
   questionCount: number;
   typeRatio: unknown;
   difficulty: (typeof DIFFICULTIES)[number];
+  mustAsk: unknown;
+  featuredPerInterview: number | null;
   scoringFocus: unknown;
   departmentIds: unknown;
 }): StoredContent {
@@ -129,6 +171,8 @@ export function contentFromRow(row: {
     questionCount: row.questionCount,
     typeRatio: parseTypeRatio(row.typeRatio),
     difficulty: row.difficulty,
+    mustAsk: StoredMustAsk.parse(row.mustAsk),
+    featuredPerInterview: row.featuredPerInterview,
     scoringFocus: z.array(z.string()).parse(row.scoringFocus),
     departments: StoredDepartments.parse(row.departmentIds),
   };
@@ -154,6 +198,14 @@ export function effectiveTypeRatio(
   if (!ratio)
     throw new Error(`職位類別「${category.name}」沒有預設題型比例，沿用類別的版本無法出題。`);
   return ratio;
+}
+
+/** 這個版本每場抽幾題精選題：版本自訂就用自己的，否則沿用類別的設定。 */
+export function effectiveFeaturedCount(
+  version: { featuredPerInterview: number | null },
+  category: { featuredPerInterview: number },
+): number {
+  return version.featuredPerInterview ?? category.featuredPerInterview;
 }
 
 export function ratioEntries(typeRatio: TypeRatio): RatioEntry[] {

@@ -62,6 +62,11 @@ export async function getCurrentRules(db: Tx | ReturnType<typeof getDb> = getDb(
   return row ? { id: row.id, versionNo: row.versionNo, ...rulesContent(row) } : null;
 }
 
+/** 目前的禁問主題；還沒有人儲存過全域規則時用預設值（與出題相同）。 */
+export async function currentBannedTopics(db: Tx | ReturnType<typeof getDb> = getDb()) {
+  return (await getCurrentRules(db))?.bannedTopics ?? DEFAULT_BANNED_TOPICS;
+}
+
 const RULES_LOCK = 'global_rules';
 
 /**

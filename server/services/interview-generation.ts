@@ -6,7 +6,7 @@ import { enqueueEmail, getBoss } from '@/server/jobs/queue';
 import { rulesContent } from '@/server/services/global-rules';
 import { transitionInterview } from '@/server/services/interview-state';
 import { getSetting } from '@/server/settings/service';
-import { contentFromRow, TypeRatioJson } from '@/shared/positions/content';
+import { contentFromRow, effectiveFeaturedCount, TypeRatioJson } from '@/shared/positions/content';
 
 export type GenerationResult = 'in_progress' | 'system_failed' | 'skipped';
 
@@ -42,7 +42,10 @@ export async function generateForInterview(
   const db = getDb();
   const interview = await db.interview.findUnique({
     where: { id: interviewId },
-    include: { positionVersion: { include: { position: true } }, globalRuleVersion: true },
+    include: {
+      positionVersion: { include: { position: { include: { category: true } } } },
+      globalRuleVersion: true,
+    },
   });
   if (interview?.status !== 'generating') return 'skipped';
   const stamped = await db.interview.updateMany({
@@ -53,14 +56,16 @@ export async function generateForInterview(
   if (stamped.count === 0) return 'skipped';
 
   const version = interview.positionVersion;
+  const content = contentFromRow(version);
   const outcome = await generateQuestionSet(deps ?? (await loadRouterDeps({ interviewId })), {
     purpose: 'question',
     interviewId,
     categoryId: version.position.categoryId,
     // 用開始時記下的比例：類別比例在開始之後才改，也不影響這一場。
-    position: {
-      ...contentFromRow(version),
-      typeRatio: TypeRatioJson.parse(interview.typeRatioUsed),
+    position: { ...content, typeRatio: TypeRatioJson.parse(interview.typeRatioUsed) },
+    fixed: {
+      mustAsk: content.mustAsk,
+      featuredCount: effectiveFeaturedCount(content, version.position.category),
     },
     rules: rulesContent(interview.globalRuleVersion),
     modelCheck: await getSetting('banned_check_with_model'),
@@ -90,7 +95,7 @@ export async function generateForInterview(
         seq: i + 1,
         questionTypeId: q.questionTypeId,
         content: q.content,
-        source: outcome.source,
+        source: q.source,
       })),
     });
     return 'in_progress';

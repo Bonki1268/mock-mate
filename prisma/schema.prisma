@@ -55,6 +55,10 @@ enum QuestionSource {
   generated
   fallback
   followup
+  /// 從類別的精選題庫隨機抽出
+  featured
+  /// 職位版本設定的必問題
+  must_ask
 }
 
 enum ScoreSource {
@@ -185,15 +189,18 @@ model Cohort {
 
 // ---------- 職位庫 ----------
 model PositionCategory {
-  id                String             @id @default(uuid()) @db.Uuid
-  name              String
-  isActive          Boolean            @default(true) @map("is_active")
+  id                   String             @id @default(uuid()) @db.Uuid
+  name                 String
+  isActive             Boolean            @default(true) @map("is_active")
   /// 預設題型比例（鍵為 question_types.id，值為百分比，合計 100）；沿用類別的職位版本用它出題。
-  defaultTypeRatio  Json?              @map("default_type_ratio")
-  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz
-  positions         Position[]
-  fallbackQuestions FallbackQuestion[]
+  defaultTypeRatio     Json?              @map("default_type_ratio")
+  /// 每場面試從這個類別的精選題庫隨機抽幾題；職位版本可以自訂。
+  featuredPerInterview Int                @default(0) @map("featured_per_interview")
+  createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+  positions            Position[]
+  fallbackQuestions    FallbackQuestion[]
+  featuredQuestions    FeaturedQuestion[]
 
   @@map("position_categories")
 }
@@ -207,6 +214,7 @@ model QuestionType {
   createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz
   fallbackQuestions  FallbackQuestion[]
+  featuredQuestions  FeaturedQuestion[]
   interviewQuestions InterviewQuestion[]
 
   @@map("question_types")
@@ -231,23 +239,27 @@ model Position {
 }
 
 model PositionVersion {
-  id            String      @id @default(uuid()) @db.Uuid
-  positionId    String      @map("position_id") @db.Uuid
-  versionNo     Int         @map("version_no")
-  name          String
-  description   String
-  questionCount Int         @map("question_count")
+  id                   String      @id @default(uuid()) @db.Uuid
+  positionId           String      @map("position_id") @db.Uuid
+  versionNo            Int         @map("version_no")
+  name                 String
+  description          String
+  questionCount        Int         @map("question_count")
   /// null 代表沿用類別的預設題型比例。
-  typeRatio     Json?       @map("type_ratio")
-  difficulty    Difficulty
-  scoringFocus  Json        @map("scoring_focus")
-  departmentIds Json        @map("department_ids")
-  createdBy     String      @map("created_by") @db.Uuid
-  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt     DateTime    @updatedAt @map("updated_at") @db.Timestamptz
-  position      Position    @relation("AllVersions", fields: [positionId], references: [id])
-  currentOf     Position?   @relation("CurrentVersion")
-  interviews    Interview[]
+  typeRatio            Json?       @map("type_ratio")
+  /// null 代表沿用類別的「每場抽幾題精選題」。
+  featuredPerInterview Int?        @map("featured_per_interview")
+  /// 必問題：[{ questionTypeId, content }]，每場都問、排在最前面，算進該題型的題數。
+  mustAsk              Json        @default("[]") @map("must_ask")
+  difficulty           Difficulty
+  scoringFocus         Json        @map("scoring_focus")
+  departmentIds        Json        @map("department_ids")
+  createdBy            String      @map("created_by") @db.Uuid
+  createdAt            DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+  position             Position    @relation("AllVersions", fields: [positionId], references: [id])
+  currentOf            Position?   @relation("CurrentVersion")
+  interviews           Interview[]
 
   @@unique([positionId, versionNo])
   @@map("position_versions")
@@ -296,6 +308,25 @@ model FallbackQuestion {
 
   @@index([categoryId, questionTypeId, isActive])
   @@map("fallback_questions")
+}
+
+/// 精選題庫：與備用題同形，每場面試依類別設定隨機抽幾題放進題目。
+model FeaturedQuestion {
+  id                String           @id @default(uuid()) @db.Uuid
+  categoryId        String           @map("category_id") @db.Uuid
+  questionTypeId    String           @map("question_type_id") @db.Uuid
+  difficulty        Difficulty
+  content           String
+  isActive          Boolean          @default(true) @map("is_active")
+  ownerDepartmentId String?          @map("owner_department_id") @db.Uuid
+  createdBy         String           @map("created_by") @db.Uuid
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime         @updatedAt @map("updated_at") @db.Timestamptz
+  category          PositionCategory @relation(fields: [categoryId], references: [id])
+  questionType      QuestionType     @relation(fields: [questionTypeId], references: [id])
+
+  @@index([categoryId, questionTypeId, isActive])
+  @@map("featured_questions")
 }
 
 // ---------- 面試與評分 ----------

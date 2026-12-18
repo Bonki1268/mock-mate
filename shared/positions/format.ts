@@ -18,6 +18,19 @@ export function versionFields(
       value: c.typeRatio ? describeRatio(c.typeRatio, names.type) : '沿用類別預設',
     },
     { label: '難度', value: DIFFICULTY_LABEL[c.difficulty] },
+    {
+      label: '必問題',
+      value:
+        c.mustAsk.length === 0
+          ? '沒有'
+          : c.mustAsk
+              .map((m, i) => `${i + 1}. ${names.type(m.questionTypeId)}：${m.content}`)
+              .join('\n'),
+    },
+    {
+      label: '每場精選題',
+      value: c.featuredPerInterview === null ? '沿用類別設定' : `${c.featuredPerInterview} 題`,
+    },
     { label: '評分重點', value: c.scoringFocus.map((f, i) => `${i + 1}. ${f}`).join('\n') },
     {
       label: '適用系所',

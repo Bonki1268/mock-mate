@@ -2,24 +2,16 @@ import type { Prisma } from '@/server/generated/prisma/client';
 import type { QuestionTypeId } from '@/shared/ids';
 import type { DifficultyValue } from '@/shared/positions/limits';
 import type { Shortage } from '@/server/services/fallback-check';
+import { shuffled, type DrawnQuestion } from '@/shared/interviews/question-plan';
 
 type Db = Prisma.TransactionClient;
 
-export type DrawnQuestion = { questionTypeId: QuestionTypeId; content: string };
 export type FallbackDraw =
   { ok: true; questions: DrawnQuestion[] } | { ok: false; shortage: Shortage[] };
 
-function shuffled<T>(items: readonly T[], random: () => number): T[] {
-  const out = [...items];
-  for (let i = out.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(random() * (i + 1));
-    [out[i], out[j]] = [out[j]!, out[i]!];
-  }
-  return out;
-}
-
 /**
- * INT-07：依職位類別與題型抽備用題，同難度優先、不足時用其他難度補，同一場內容不重複。
+ * INT-07：依職位類別與題型抽備用題，同難度優先、不足時用其他難度補，同一場內容不重複
+ * （也不和 exclude 裡已經固定的必問題、精選題重複）。
  * 任何題型湊不齊就整個失敗，回報每個題型缺幾題，不回傳抽到一半的結果。
  */
 export async function drawFallback(
@@ -28,6 +20,7 @@ export async function drawFallback(
     categoryId: string;
     difficulty: DifficultyValue;
     need: ReadonlyMap<QuestionTypeId, number>;
+    exclude?: readonly string[];
     random?: () => number;
   },
 ): Promise<FallbackDraw> {
@@ -44,7 +37,7 @@ export async function drawFallback(
 
   const questions: DrawnQuestion[] = [];
   const shortage: Shortage[] = [];
-  const used = new Set<string>();
+  const used = new Set(args.exclude);
   for (const [typeId, need] of wanted) {
     const own = rows.filter((r) => r.questionTypeId === typeId);
     const ranked = [

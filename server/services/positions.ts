@@ -1,4 +1,4 @@
-import { Prisma } from '@/server/generated/prisma/client';
+import { Prisma, type PositionCategory } from '@/server/generated/prisma/client';
 import { getDb } from '@/server/db';
 import { writeAudit } from '@/server/audit';
 import { AppError } from '@/server/errors';
@@ -11,9 +11,12 @@ import {
   questionNeed,
   type Shortage,
 } from '@/server/services/fallback-check';
+import { currentBannedTopics } from '@/server/services/global-rules';
 import { positionScope } from '@/server/repos/scope';
+import { fixedQuestionProblem, forbiddenProblem } from '@/shared/positions/fixed-questions';
 import {
   contentFromRow,
+  effectiveFeaturedCount,
   effectiveTypeRatio,
   parseTypeRatio,
   storedFromInput,
@@ -143,7 +146,8 @@ type Draft = { categoryId: string; content: StoredContent };
 
 /**
  * 儲存、還原與上架共用：類別與題型都要是啟用中、適用系所都要存在；系所管理員只能設定本系。
- * 沿用類別比例的版本，類別要有預設比例。回傳這份內容實際用的題型比例。
+ * 沿用類別比例的版本，類別要有預設比例。必問題與精選題要放得進題數，必問題不能碰到禁問主題。
+ * 回傳這份內容實際用的題型比例與類別。
  * mode 不是 save 時訊息改成還原或上架的說法，因為使用者不是在改欄位。
  */
 export async function assertDraftUsable(
@@ -151,7 +155,7 @@ export async function assertDraftUsable(
   actor: LibraryActor,
   draft: Draft,
   mode: 'save' | 'restore' | 'publish',
-): Promise<TypeRatio> {
+): Promise<{ typeRatio: TypeRatio; category: PositionCategory }> {
   const { content } = draft;
   const category = await tx.positionCategory.findUnique({ where: { id: draft.categoryId } });
   if (!category?.isActive) {
@@ -203,7 +207,36 @@ export async function assertDraftUsable(
       );
     }
   }
-  return ratio;
+  await assertFixedQuestionsUsable(tx, content, ratio, category);
+  return { typeRatio: ratio, category };
+}
+
+async function assertFixedQuestionsUsable(
+  tx: Tx,
+  content: StoredContent,
+  ratio: TypeRatio,
+  category: PositionCategory,
+) {
+  const featuredCount = effectiveFeaturedCount(content, category);
+  if (content.mustAsk.length === 0 && featuredCount === 0) return;
+  const types = await tx.questionType.findMany({
+    where: { id: { in: content.mustAsk.map((m) => m.questionTypeId) } },
+    select: { id: true, name: true },
+  });
+  const problem =
+    fixedQuestionProblem({
+      questionCount: content.questionCount,
+      counts: await questionNeed(tx, { questionCount: content.questionCount, typeRatio: ratio }),
+      mustAsk: content.mustAsk,
+      featuredCount,
+      typeName: (id) => types.find((t) => t.id === id)?.name ?? '（未知題型）',
+    }) ??
+    forbiddenProblem(
+      '必問題',
+      content.mustAsk.map((m) => m.content),
+      await currentBannedTopics(tx),
+    );
+  if (problem) throw new AppError('validation_error', problem);
 }
 
 function shortageError(shortages: Shortage[], categoryName: string, consequence: string) {
@@ -259,6 +292,8 @@ async function writeVersion(
       description: content.description,
       questionCount: content.questionCount,
       typeRatio: content.typeRatio ?? Prisma.DbNull,
+      featuredPerInterview: content.featuredPerInterview,
+      mustAsk: content.mustAsk,
       difficulty: content.difficulty,
       scoringFocus: content.scoringFocus,
       departmentIds: content.departments,
@@ -329,7 +364,7 @@ async function appendPositionVersion(
     if (position.currentVersionId !== baseVersionId) throw new AppError('conflict', STALE_POSITION);
     const before = position.currentVersion!;
     const { draft, restoredFrom } = await pick(tx, position);
-    const ratio = await assertDraftUsable(tx, actor, draft, mode);
+    const { typeRatio: ratio } = await assertDraftUsable(tx, actor, draft, mode);
     if (position.status === 'active') {
       await assertFallbackEnough(
         tx,
@@ -422,7 +457,7 @@ export async function setPositionStatus(
         categoryId: position.categoryId,
         content: contentFromRow(position.currentVersion!),
       };
-      const ratio = await assertDraftUsable(tx, actor, draft, 'publish');
+      const { typeRatio: ratio } = await assertDraftUsable(tx, actor, draft, 'publish');
       await assertFallbackEnough(tx, draft, ratio, '所以無法上架');
     }
     await tx.position.update({ where: { id }, data: { status: input.status } });
@@ -491,6 +526,7 @@ export async function positionFormOptions(actor: LibraryActor) {
       name: c.name,
       isActive: c.isActive,
       defaultTypeRatio: parseTypeRatio(c.defaultTypeRatio),
+      featuredPerInterview: c.featuredPerInterview,
     })),
     types: types.map((t) => ({ id: t.id, name: t.name, isActive: t.isActive })),
     departments: departments.map((d) => ({ id: d.id, name: d.name, isActive: d.isActive })),

@@ -12,6 +12,8 @@ const content: StoredContent = {
   questionCount: 6,
   typeRatio: { t1: 50, t2: 50 },
   difficulty: 'medium',
+  mustAsk: [{ questionTypeId: 't2', content: '請自我介紹。' }],
+  featuredPerInterview: null,
   scoringFocus: ['問題分析', '溝通'],
   departments: { all: false, ids: ['d2', 'd1'] },
 };
@@ -26,6 +28,8 @@ describe('版本比對的欄位文字', () => {
       題數: '6 題',
       題型比例: '技術 50%、行為 50%',
       難度: '中等',
+      必問題: '1. 行為：請自我介紹。',
+      每場精選題: '沿用類別設定',
       評分重點: '1. 問題分析\n2. 溝通',
       適用系所: '企管系、資工系',
     });
@@ -42,7 +46,7 @@ describe('版本比對的欄位文字', () => {
     const b = versionFields(other, names);
     expect(a.filter((f, i) => f.value !== b[i]!.value).map((f) => f.label)).toEqual(['題數']);
     expect(
-      versionFields({ ...content, departments: { all: true, ids: [] } }, names)[6]!.value,
+      versionFields({ ...content, departments: { all: true, ids: [] } }, names)[8]!.value,
     ).toBe('全部系所');
   });
 });

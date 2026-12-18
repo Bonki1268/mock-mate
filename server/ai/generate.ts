@@ -6,8 +6,15 @@ import { QuestionOutput, describeIssues, validateQuestionSet } from '@/shared/ai
 import { allocateQuestions } from '@/shared/positions/allocation';
 import { ratioEntries } from '@/shared/positions/content';
 import type { DifficultyValue } from '@/shared/positions/limits';
+import { logger } from '@/server/logger';
 import { questionTypeOrder, type Shortage } from '@/server/services/fallback-check';
-import { drawFallback, type DrawnQuestion } from '@/server/services/fallback-draw';
+import { drawFallback } from '@/server/services/fallback-draw';
+import {
+  orderQuestions,
+  planQuestionSet,
+  type PlannedQuestion,
+} from '@/shared/interviews/question-plan';
+import type { MustAsk } from '@/shared/positions/content';
 import { composeQuestionPrompt } from './prompt';
 import {
   ACCEPTED,
@@ -22,8 +29,10 @@ export type FallbackReason = 'budget_exceeded' | FailureReason;
 export type GenerationOutcome =
   | {
       kind: 'ok';
+      /** 必問與精選以外的題目由 AI 出（generated）或改抽備用題（fallback）。 */
       source: 'generated' | 'fallback';
-      questions: DrawnQuestion[];
+      /** 每題帶著自己的來源，順序就是出題順序。 */
+      questions: PlannedQuestion[];
       fallbackReason?: FallbackReason;
       overBudget: boolean;
       /** 出題提示詞全文（INT-06）與實際出題的模型；改用備用題時沒有模型。 */
@@ -44,6 +53,8 @@ export type GenerationInput = {
     difficulty: DifficultyValue;
     scoringFocus: readonly string[];
   };
+  /** 固定題：職位的必問題與這場要抽幾題精選題（已換算沿用類別的設定）。 */
+  fixed: { mustAsk: readonly MustAsk[]; featuredCount: number };
   rules: { tone: string; bannedTopics: readonly ForbiddenTopic[] };
   /** 設定「用 AI 再檢查禁問題目」。 */
   modelCheck: boolean;
@@ -109,8 +120,9 @@ async function acceptQuestionSet(
 }
 
 /**
- * INT-10、SEC-08：一次呼叫出整場題目，驗證；不合格由路由重生一次，仍失敗、逾時、出錯或預算已滿時，
- * 整場改用備用題，不混用 AI 題與備用題。備用題也湊不齊就是系統故障。
+ * INT-10、SEC-08：必問題與精選題先固定（planQuestionSet），AI 一次出剩下的題目並驗證；不合格由路由重生一次，
+ * 仍失敗、逾時、出錯或預算已滿時，剩下的改抽備用題（固定題保留），AI 題與備用題不混用。
+ * 備用題也湊不齊就是系統故障。全部都是固定題時不呼叫 AI。
  */
 export async function generateQuestionSet(
   deps: RouterDeps,
@@ -123,11 +135,54 @@ export async function generateQuestionSet(
     ratioEntries(input.position.typeRatio),
     order,
   );
-  const [types, category] = await Promise.all([
+  const [types, category, featuredPool] = await Promise.all([
     db.questionType.findMany({ where: { id: { in: [...counts.keys()] } } }),
     db.positionCategory.findUniqueOrThrow({ where: { id: input.categoryId } }),
+    input.fixed.featuredCount > 0
+      ? db.featuredQuestion.findMany({
+          where: {
+            categoryId: input.categoryId,
+            isActive: true,
+            questionTypeId: { in: [...counts.keys()] },
+          },
+          select: { questionTypeId: true, content: true, difficulty: true },
+        })
+      : [],
   ]);
-  const ordered = [...counts.keys()].map((id) => types.find((t) => t.id === id)!);
+  const plan = planQuestionSet({
+    counts,
+    mustAsk: input.fixed.mustAsk.map((m) => ({
+      questionTypeId: m.questionTypeId as QuestionTypeId,
+      content: m.content,
+    })),
+    featuredPool: featuredPool.map((q) => ({
+      ...q,
+      questionTypeId: q.questionTypeId as QuestionTypeId,
+    })),
+    featuredCount: input.fixed.featuredCount,
+    difficulty: input.position.difficulty,
+    random: Math.random,
+  });
+  if (plan.featuredShort > 0) {
+    logger.warn(
+      { interviewId: input.interviewId, categoryId: input.categoryId, short: plan.featuredShort },
+      '精選題不夠或題型沒有名額，這場少抽了精選題',
+    );
+  }
+  const fixed = [...plan.mustAsk, ...plan.featured];
+  const aiTotal = [...plan.aiNeed.values()].reduce((sum, n) => sum + n, 0);
+  if (aiTotal === 0) {
+    return {
+      kind: 'ok',
+      source: 'generated',
+      overBudget: await deps.isOverBudget(),
+      promptText: '這場的題目全部是必問題與精選題，沒有呼叫 AI。',
+      modelName: null,
+      questions: orderQuestions(plan, []),
+    };
+  }
+
+  const ordered = [...plan.aiNeed.keys()].map((id) => types.find((t) => t.id === id)!);
   const typeKeys = new Map(ordered.map((t, i) => [`t${i + 1}`, t.id as QuestionTypeId]));
 
   const prompt = composeQuestionPrompt({
@@ -143,8 +198,9 @@ export async function generateQuestionSet(
       typeKey: `t${i + 1}`,
       name: t.name,
       description: t.description,
-      count: counts.get(t.id as QuestionTypeId) ?? 0,
+      count: plan.aiNeed.get(t.id as QuestionTypeId) ?? 0,
     })),
+    fixed: fixed.map((q) => q.content),
   });
 
   const result = await runRoute(deps, {
@@ -164,10 +220,14 @@ export async function generateQuestionSet(
       overBudget: result.overBudget,
       promptText,
       modelName: result.step.model,
-      questions: result.data.questions.map((q) => ({
-        questionTypeId: typeKeys.get(q.typeKey)!,
-        content: q.content,
-      })),
+      questions: orderQuestions(
+        plan,
+        result.data.questions.map((q) => ({
+          questionTypeId: typeKeys.get(q.typeKey)!,
+          content: q.content,
+          source: 'generated',
+        })),
+      ),
     };
   }
 
@@ -176,7 +236,8 @@ export async function generateQuestionSet(
   const draw = await drawFallback(db, {
     categoryId: input.categoryId,
     difficulty: input.position.difficulty,
-    need: counts,
+    need: plan.aiNeed,
+    exclude: fixed.map((q) => q.content),
   });
   if (!draw.ok) return { kind: 'system_failed', shortage: draw.shortage };
   return {
@@ -184,7 +245,10 @@ export async function generateQuestionSet(
     source: 'fallback',
     promptText,
     modelName: null,
-    questions: draw.questions,
+    questions: orderQuestions(
+      plan,
+      draw.questions.map((q) => ({ ...q, source: 'fallback' })),
+    ),
     fallbackReason,
     overBudget: result.kind === 'budget_exceeded' || (await deps.isOverBudget()),
   };

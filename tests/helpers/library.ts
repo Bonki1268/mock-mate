@@ -70,6 +70,8 @@ export type Input = {
   typeRatio: { typeId: string; percent: number }[] | null;
   difficulty: 'easy' | 'medium' | 'hard';
   scoringFocus: string[];
+  mustAsk?: { questionTypeId: string; content: string }[];
+  featuredPerInterview?: number | null;
 };
 
 export function positionInput(

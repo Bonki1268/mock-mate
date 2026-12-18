@@ -7,9 +7,14 @@ import type { Shortage } from '@/server/services/fallback-check';
 import { assertDraftUsable } from '@/server/services/positions';
 import { getSetting } from '@/server/settings/service';
 import { DEFAULT_BANNED_TOPICS, DEFAULT_TONE } from '@/shared/ai/default-rules';
-import { storedFromInput, type PositionContentInput } from '@/shared/positions/content';
+import type { QuestionSource } from '@/shared/interviews/question-plan';
+import {
+  effectiveFeaturedCount,
+  storedFromInput,
+  type PositionContentInput,
+} from '@/shared/positions/content';
 
-export type PreviewQuestion = { typeName: string; content: string };
+export type PreviewQuestion = { typeName: string; content: string; source: QuestionSource };
 
 export type PreviewResult =
   | {
@@ -32,7 +37,7 @@ export async function previewQuestions(
   await assertLibraryAccess(actor);
   const db = getDb();
   const content = storedFromInput(input);
-  const typeRatio = await db.$transaction((tx) =>
+  const { typeRatio, category } = await db.$transaction((tx) =>
     assertDraftUsable(tx, actor, { categoryId: input.categoryId, content }, 'save'),
   );
 
@@ -45,6 +50,10 @@ export async function previewQuestions(
     purpose: 'preview',
     categoryId: input.categoryId,
     position: { ...content, typeRatio },
+    fixed: {
+      mustAsk: content.mustAsk,
+      featuredCount: effectiveFeaturedCount(content, category),
+    },
     rules: rules ?? { tone: DEFAULT_TONE, bannedTopics: DEFAULT_BANNED_TOPICS },
     modelCheck,
   });
@@ -63,6 +72,7 @@ export async function previewQuestions(
     questions: outcome.questions.map((q) => ({
       typeName: names.get(q.questionTypeId) ?? '',
       content: q.content,
+      source: q.source,
     })),
   };
 }

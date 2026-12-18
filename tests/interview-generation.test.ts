@@ -75,6 +75,44 @@ describe('出題工作', () => {
     expect(row.questions.every((q) => q.shownAt === null)).toBe(true);
   });
 
+  it('必問題排第一題，類別設定的精選題也放進來，每題記下來源', async () => {
+    const student = await seedUser({ role: 'student' });
+    const position = await seedOpenPosition({ questionCount: 4 });
+    const db = getDb();
+    await db.positionVersion.update({
+      where: { id: position.versionId },
+      data: {
+        mustAsk: [{ questionTypeId: position.typeId, content: '必問：為什麼想做這份工作？' }],
+      },
+    });
+    await db.positionCategory.update({
+      where: { id: position.categoryId },
+      data: { featuredPerInterview: 1 },
+    });
+    await db.featuredQuestion.create({
+      data: {
+        categoryId: position.categoryId,
+        questionTypeId: position.typeId,
+        difficulty: 'medium',
+        content: '精選：說一次你學新技術的經驗。',
+        createdBy: student.id,
+      },
+    });
+    const result = await startInterview(student.id, position.positionId);
+    if (result.kind !== 'started') throw new Error(result.kind);
+    await generateForInterview(result.id, routerDeps({ anthropic: good }));
+    const row = await interview(result.id);
+    const questions = row.questions.sort((a, b) => a.seq - b.seq);
+    expect(questions.map((q) => q.source)).toEqual([
+      'must_ask',
+      'featured',
+      'generated',
+      'generated',
+    ]);
+    expect(questions[0]!.content).toBe('必問：為什麼想做這份工作？');
+    expect(row.usedFallback).toBe(false);
+  });
+
   it('AI 失敗時整場改用備用題並標記', async () => {
     const { id } = await startOne();
     await generateForInterview(id, routerDeps({ anthropic: broken() }));

@@ -29,6 +29,7 @@ async function setup(fallbackPerType = 2) {
       difficulty: 'medium',
       scoringFocus: ['問題分析'],
     },
+    fixed: { mustAsk: [], featuredCount: 0 },
     rules: { tone: '友善', bannedTopics: DEFAULT_BANNED_TOPICS },
     modelCheck: false,
   };
@@ -246,5 +247,84 @@ describe('出題流程', () => {
       });
       expect(outcome).toMatchObject({ source: 'generated' });
     });
+  });
+});
+
+describe('必問題與精選題', () => {
+  async function withFixed() {
+    const ctx = await setup();
+    await getDb().featuredQuestion.create({
+      data: {
+        categoryId: ctx.category.id,
+        questionTypeId: ctx.situation.id,
+        difficulty: 'medium',
+        content: '精選：遇到需求變更你怎麼處理？',
+        createdBy: ctx.category.id,
+      },
+    });
+    const input: GenerationInput = {
+      ...ctx.input,
+      fixed: {
+        mustAsk: [{ questionTypeId: ctx.behavior.id, content: '必問：請自我介紹。' }],
+        featuredCount: 1,
+      },
+    };
+    return { ...ctx, input };
+  }
+
+  it('固定題先放，AI 只出剩下的題數，提示詞列出固定題要它避開', async () => {
+    const { input, behavior, situation } = await withFixed();
+    const fake = providerOf((user) => goodQuestions(user));
+    const outcome = await generateQuestionSet(routerDeps({ anthropic: fake }), input);
+    expect(fake.calls[0]!.system).toContain('總共出 2 題');
+    expect(fake.calls[0]!.user).toContain('必問：請自我介紹。');
+    expect(fake.calls[0]!.user).toContain('精選：遇到需求變更你怎麼處理？');
+    expect(outcome).toMatchObject({ kind: 'ok', source: 'generated' });
+    if (outcome.kind !== 'ok') return;
+    expect(outcome.questions.map((q) => [q.source, q.questionTypeId])).toEqual([
+      ['must_ask', behavior.id],
+      ['generated', behavior.id],
+      ['featured', situation.id],
+      ['generated', situation.id],
+    ]);
+    expect(outcome.questions[0]!.content).toBe('必問：請自我介紹。');
+  });
+
+  it('AI 失敗時剩下的改抽備用題，固定題保留', async () => {
+    const { input } = await withFixed();
+    const outcome = await generateQuestionSet(
+      routerDeps({
+        anthropic: stubProvider(() => Promise.reject(new ProviderError('error', '壞了'))),
+      }),
+      input,
+    );
+    expect(outcome).toMatchObject({ kind: 'ok', source: 'fallback', fallbackReason: 'error' });
+    if (outcome.kind !== 'ok') return;
+    expect(outcome.questions.map((q) => q.source)).toEqual([
+      'must_ask',
+      'fallback',
+      'featured',
+      'fallback',
+    ]);
+  });
+
+  it('題目全部是固定題時不呼叫 AI', async () => {
+    const { input, behavior, situation } = await withFixed();
+    const fake = providerOf((user) => goodQuestions(user));
+    const outcome = await generateQuestionSet(routerDeps({ anthropic: fake }), {
+      ...input,
+      position: { ...input.position, questionCount: 2 },
+      fixed: {
+        mustAsk: [{ questionTypeId: behavior.id, content: '必問：請自我介紹。' }],
+        featuredCount: 1,
+      },
+    });
+    expect(fake.calls).toHaveLength(0);
+    expect(outcome).toMatchObject({ kind: 'ok', source: 'generated', modelName: null });
+    if (outcome.kind !== 'ok') return;
+    expect(outcome.questions.map((q) => [q.source, q.questionTypeId])).toEqual([
+      ['must_ask', behavior.id],
+      ['featured', situation.id],
+    ]);
   });
 });
