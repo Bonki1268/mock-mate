@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ChevronRight, Download, TriangleAlert } from 'lucide-react';
+import { ChevronRight, Download, FileSpreadsheet, TriangleAlert } from 'lucide-react';
 import { ReportFilters } from '@/components/admin/report/report-filters';
 import { ScoreBarChart } from '@/components/admin/report/score-bar-chart';
 import { Alert } from '@/components/ui/alert';
@@ -13,6 +13,7 @@ import { requirePage } from '@/server/auth/page';
 import { AppError } from '@/server/errors';
 import { getAdminTodos, type TodoView } from '@/server/services/admin-todos';
 import { getDashboard, getStatsOptions, resolveStatsFilter } from '@/server/services/stats';
+import { exportFilterParams } from '@/shared/schemas/exports';
 import { ReportQuery, reportQueryString } from '@/shared/schemas/report';
 
 export const metadata: Metadata = { title: '儀表板' };
@@ -111,19 +112,35 @@ export default async function AdminDashboardPage({
   const { cards } = dashboard;
   const filtered = Object.values(query).some(Boolean);
   const qs = reportQueryString(query);
+  // 自訂匯出帶著同一組條件（評分方式版本只影響儀表板的平均，不帶）。
+  const exportQs = exportFilterParams({
+    cohortId: query.cohortId,
+    departmentId: query.departmentId,
+    positionId: query.positionId,
+    from: query.from,
+    to: query.to,
+  }).toString();
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-title font-semibold">儀表板</h1>
-        {cards.interviews > 0 && (
-          <Button asChild variant="secondary">
-            <a href={`/api/admin/export${qs ? `?${qs}` : ''}`}>
-              <Download className="size-4" aria-hidden />
-              匯出 Excel
-            </a>
+        <div className="flex flex-wrap items-center gap-2">
+          {cards.interviews > 0 && (
+            <Button asChild variant="secondary">
+              <a href={`/api/admin/export${qs ? `?${qs}` : ''}`}>
+                <Download className="size-4" aria-hidden />
+                匯出 Excel
+              </a>
+            </Button>
+          )}
+          <Button asChild variant="text">
+            <Link href={`/admin/exports${exportQs ? `?${exportQs}` : ''}`}>
+              <FileSpreadsheet className="size-4" aria-hidden />
+              自訂匯出
+            </Link>
           </Button>
-        )}
+        </div>
       </div>
       <TodoList todos={todos} />
       {skipped.length > 0 && (

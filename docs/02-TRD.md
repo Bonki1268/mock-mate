@@ -312,6 +312,8 @@ AI 檢查（`npm run measure:forbidden:model`，每題各呼叫一次分類模�
 
 **預算通知（PRD §8）。** 本月用量（與 `isOverBudget` 同一個定義）第一次達到 `budget_alert_ratio` × 預算時，寄 `budget_alert` 給每位啟用中的超級管理員；第一次達到預算本身時再寄 `budget_exceeded`。每月每種各一次：寄信前在 `notifications` 寫入 `dedupe_key = 種類:YYYY-MM`（唯一），與排入信件工作在同一個交易，同時檢查或重複檢查都只有一個交易寫得進去，信件排入失敗時那一筆也一併回滾。檢查發生在每次 `ai_call_logs` 寫入之後（先用一個查詢確認本月還有沒有未寄的通知，通知都寄完了就不再算用量）與每次掃描工作；失敗只記錄，不影響 AI 呼叫。預算為 0 代表關閉雲端 AI，不通知；警示比例為 0 代表不寄 `budget_alert`，達到預算時仍寄 `budget_exceeded`。信件連結指向 `/admin/settings?tab=budget`。
 
+**自訂匯出（RPT-07）。** 頁面 `/admin/exports`；`GET /admin/exports/count?dataset=…&條件` 回 `{ count, limit }`（頁面上的「符合 N 筆」），`GET /admin/exports?dataset=…&columns=a,b,c&條件` 回 `mockmate-<dataset>-YYYYMMDD.xlsx`，只有一個工作表，欄位依 `columns` 的順序。欄位只定義一次：`server/services/data-export.ts` 的 `EXPORT_COLUMNS`（每欄 `key、label、group、width、sensitive?`，取值是 `value(row)`，各維度分數是 `spread(row)` 展開成每個維度一欄、標題用維度名稱）；頁面的勾選清單、API 的欄位檢查與 Excel 標題都讀它，不認得的欄位回 400。資料集：`interviews` 一場一列、`answers` 一題一列（一場面試查一次再展開，不逐題重查學生與職位）、`students` 一人一列（場次、已完成場次、平均分數、最近一次面試；平均只算列入統計的已完成面試）。條件是面試紀錄搜尋（INT-06）的同一組欄位 `q、departmentId、cohortId、status、positionId`，加上 `categoryId、from、to、source`（題目來源：AI 出題、備用題、精選題、必問題）。面試與回答一律先套 `interviewScope`；系所與屆別也比對帳號已刪除面試的封存值，`q` 只比對還在的帳號，帳號已刪除的信箱欄顯示「（帳號已刪除）」。學生資料集的名單只看 `q`、系所、屆別（沒練習的學生也列出），其他條件只決定哪些面試算進場次與平均。選了題目來源時，面試資料集只列有這種題目的面試，回答資料集只列這種題目。系所管理員帶他系的 `departmentId` 回 404。上限：面試與學生 20,000 列、回答 40,000 列，超過回 400 並請管理員縮小條件。成功才寫操作日誌 `data.export`（`targetType` 為 `export`，`after` 是資料集、條件、欄位與列數；有填搜尋文字時只記「有填」，不記內容）。效能：測試資料庫 5,000 場、40,000 題，開發伺服器上回答資料集全欄匯出中位數約 2.9 秒（儀表板匯出同資料量約 0.3 秒），門檻 10 秒。「記住上次的勾選」存在瀏覽器 localStorage（`mockmate.export-columns`），沒有記住時預設勾所有不含個資的欄位。
+
 **篩選範圍。** 系所管理員帶入的系所或職位不在本系範圍內時回 404（職位以本系面試用過的職位為準），避免匯出摘要印出他系職位名稱。儀表板網址的篩選條件有欄位不正確時，只略過那幾個欄位並顯示提示，其餘條件照樣生效；API 與匯出遇到不正確的條件仍回 400。匯出明細的總分、各維度分數與評價只填所選評分方式版本的面試，和摘要頁的平均一致。
 
 **學生暫停公告與管理員警告。** 學生首頁用與 `POST /interviews` 相同的規則（`pausesNewInterviews`：路由有雲端步驟且用量達到預算）決定是否顯示暫停公告並停用職位卡片；進行中面試的「繼續作答」不受影響。試題預覽與注入測試的回應帶 `overBudget`，畫面顯示「已超過本月預算，這次的費用仍會照常計算。」
@@ -369,6 +371,7 @@ API 採 REST 與 JSON，路徑以 `/api` 開頭；錯誤格式固定為 `{ error
 | 備用題庫 | `GET、POST /admin/fallback-questions`、`PATCH /admin/fallback-questions/:id` | 同職位庫 | ADM-03 |
 | 精選題庫 | `GET、POST /admin/featured`、`PATCH /admin/featured/:id`（頁面 `/admin/featured`）；`PUT /admin/categories/:id/featured`（類別每場抽幾題，僅 sAdmin） | 同職位庫 | JOB-09 |
 | 報表 | `GET /admin/dashboard`、`GET /admin/export`（頁面 `/admin`） | 管理員（本系） | RPT-01 至 RPT-05 |
+| 資料匯出 | `GET /admin/exports/count`、`GET /admin/exports`（頁面 `/admin/exports`） | 管理員（本系） | RPT-07 |
 | 操作日誌 | `GET /admin/audit-logs` | 管理員（本系） | OPS-02 |
 | 管理員與選單 | `/admin/admins`、`/admin/departments`、`/admin/cohorts`、`/admin/categories`、`PUT /admin/categories/:id/ratio`（類別預設題型比例；沿用的上架職位備用題會不足時回 409，帶 `confirmShortage` 才儲存）、`/admin/question-types` | sAdmin | ACC-03、04，JOB-01、08，ADM-07 |
 | 規則與評分 | `/admin/global-rules`、`/admin/scoring` | sAdmin | JOB-02、SCO-01 |
