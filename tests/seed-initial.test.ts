@@ -9,7 +9,7 @@ import { updateCohort } from '@/server/services/options';
 import { generateForInterview } from '@/server/services/interview-generation';
 import { startInterview } from '@/server/services/interview-start';
 import { setPositionStatus } from '@/server/services/positions';
-import { saveScoringScheme } from '@/server/services/scoring-scheme';
+import { saveScoringSet } from '@/server/services/scoring-sets';
 import { updateFallback } from '@/server/services/fallback';
 import type { UserId } from '@/shared/ids';
 import { routerDeps } from './helpers/ai';
@@ -176,8 +176,9 @@ describe('初始資料', () => {
       where: { isCurrent: true },
       include: { dimensions: true },
     });
-    await saveScoringScheme(
+    await saveScoringSet(
       admin,
+      scheme.setId,
       {
         baseVersionId: scheme.id,
         dimensions: [{ name: '管理員自己的維度', description: '只有一個維度', weight: 100 }],

@@ -15,6 +15,7 @@ import {
   seedReportPosition,
   seedReportStudent,
   seedScheme,
+  seedScoringSet,
   type ReportBase,
 } from './helpers/report';
 
@@ -79,7 +80,11 @@ describe('匯出 Excel', () => {
   it('一場列入統計的面試一列，欄位依規格；不列系統故障的', async () => {
     const { s1 } = await seedData();
     const root = await admin('super_admin');
-    const { buffer, rows } = await exportReport(root.actor, {}, { ip: '1.1.1.1' });
+    const { buffer, rows } = await exportReport(
+      root.actor,
+      { setId: base.setId },
+      { ip: '1.1.1.1' },
+    );
     expect(rows).toBe(2);
 
     const book = await readBook(buffer);
@@ -119,25 +124,53 @@ describe('匯出 Excel', () => {
     expect(detail.getRow(3).getCell(8).value).toBeNull();
   });
 
-  it('其他評分方式版本的面試：分數和評價都留白，和摘要的平均一致', async () => {
+  it('選了評分設定時，用其他套評分的面試仍列出，但分數和評價都留白，和摘要的平均一致', async () => {
     const { s1 } = await seedData();
-    const old = await seedScheme(base, 0);
-    const pos = await seedReportPosition(base, '舊版職位');
+    const other = await seedScoringSet(base, '業務職');
+    const otherScheme = await seedScheme(base, 1, { isCurrent: true, setId: other.id });
+    const pos = await seedReportPosition(base, '業務職位');
     await seedReportInterview(base, {
       studentId: s1.id,
       versionId: pos.versionId,
-      schemeId: old.id,
+      schemeId: otherScheme.id,
       totalScore: 40,
       rating: 1,
       startedAt: new Date('2026-12-04T09:30:00+08:00'),
     });
     const root = await admin('super_admin');
-    const { buffer } = await exportReport(root.actor, {}, { ip: '1.1.1.1' });
-    const row = sheetRows((await readBook(buffer)).getWorksheet('面試明細')!).find(
-      (r) => r[5] === '舊版職位',
-    )!;
+    const { buffer } = await exportReport(root.actor, { setId: base.setId }, { ip: '1.1.1.1' });
+    const book = await readBook(buffer);
+    const row = sheetRows(book.getWorksheet('面試明細')!).find((r) => r[5] === '業務職位')!;
     expect(row[7]).toBeUndefined();
     expect(row[10]).toBeUndefined();
+    const summary = Object.fromEntries(
+      sheetRows(book.getWorksheet('摘要')!).map((r) => [r[0], r[1]]),
+    );
+    expect(summary).toMatchObject({ 平均分數: 82.5, 評分設定: '通用' });
+  });
+
+  it('沒選評分設定時沒有維度欄，總分跨套一起算', async () => {
+    const { s1 } = await seedData();
+    const other = await seedScoringSet(base, '業務職');
+    const otherScheme = await seedScheme(base, 1, { isCurrent: true, setId: other.id });
+    const pos = await seedReportPosition(base, '業務職位');
+    await seedReportInterview(base, {
+      studentId: s1.id,
+      versionId: pos.versionId,
+      schemeId: otherScheme.id,
+      totalScore: 40,
+      startedAt: new Date('2026-12-04T09:30:00+08:00'),
+    });
+    const root = await admin('super_admin');
+    const { buffer } = await exportReport(root.actor, {}, { ip: '1.1.1.1' });
+    const book = await readBook(buffer);
+    const detail = book.getWorksheet('面試明細')!;
+    expect((detail.getRow(1).values as unknown[]).slice(8, 10)).toEqual(['總分', '評價']);
+    expect(sheetRows(detail).find((r) => r[5] === '業務職位')![7]).toBe(40);
+    const summary = Object.fromEntries(
+      sheetRows(book.getWorksheet('摘要')!).map((r) => [r[0], r[1]]),
+    );
+    expect(summary).toMatchObject({ 平均分數: 61.3, 評分設定: '全部（只看總分）' });
   });
 
   it('摘要頁有四個數字與使用的條件，數字和儀表板一致', async () => {
@@ -160,31 +193,34 @@ describe('匯出 Excel', () => {
       系所: '資工系',
       開始日期: '2026-12-01',
       結束日期: '不限',
-      評分方式版本: '第 1 版',
+      評分設定: '全部（只看總分）',
     });
   });
 
-  it('其他版本的面試仍列出，但分數欄留白', async () => {
+  it('同一套的不同版本：維度欄用名稱對齊（新版本的維度在前），兩個版本的面試都算', async () => {
     const { s1 } = await seedData();
-    await getDb().scoringScheme.update({ where: { versionNo: 1 }, data: { isCurrent: false } });
-    const v2 = await seedScheme(base, 2, { isCurrent: true, dimensions: ['新維度'] });
+    await getDb().scoringScheme.updateMany({ data: { isCurrent: false } });
+    const v2 = await seedScheme(base, 2, { isCurrent: true, dimensions: ['新維度', '專業能力'] });
     const pos = await getDb().positionVersion.findFirstOrThrow();
     await seedReportInterview(base, {
       studentId: s1.id,
       versionId: pos.id,
       schemeId: v2.id,
       totalScore: 60,
-      scores: [{ dimensionId: v2.dimensions[0]!.id, score: 60 }],
+      scores: v2.dimensions.map((d) => ({ dimensionId: d.id, score: 60 })),
     });
     const root = await admin('super_admin');
-    const { buffer } = await exportReport(root.actor, {}, { ip: '1.1.1.1' });
+    const { buffer } = await exportReport(root.actor, { setId: base.setId }, { ip: '1.1.1.1' });
     const detail = (await readBook(buffer)).getWorksheet('面試明細')!;
-    expect((detail.getRow(1).values as unknown[]).slice(8, 10)).toEqual(['總分', '新維度']);
-    const totals = sheetRows(detail)
-      .slice(1)
-      .map((r) => r[7]);
-    expect(totals.filter((t) => t === 60)).toHaveLength(1);
-    expect(totals.filter((t) => t === 82.5)).toHaveLength(0);
+    expect((detail.getRow(1).values as unknown[]).slice(8, 12)).toEqual([
+      '總分',
+      '新維度',
+      '專業能力',
+      '溝通表達',
+    ]);
+    const rows = sheetRows(detail).slice(1);
+    expect(rows.find((r) => r[7] === 60)!.slice(8, 11)).toEqual([60, 60, undefined]);
+    expect(rows.find((r) => r[7] === 82.5)!.slice(8, 11)).toEqual([undefined, 85, 78]);
   });
 
   it('寫入 report.export 日誌，記下條件與列數', async () => {

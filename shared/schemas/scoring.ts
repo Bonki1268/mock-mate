@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 export const SCORING_LIMITS = {
+  setNameMax: 50,
   nameMax: 30,
   descriptionMax: 300,
   dimensionsMin: 1,
@@ -37,7 +38,7 @@ export const Dimensions = z
     `權重合計必須是 ${SCORING_LIMITS.weightTotal}。`,
   );
 
-/** baseVersionId 是編輯前看到的目前版本；還沒有任何版本時為 null。 */
+/** baseVersionId 是編輯前看到的這套的目前版本；這套還沒有任何版本時為 null。 */
 const BaseVersion = z.uuid().nullable();
 
 export const ScoringSave = z.object({ dimensions: Dimensions, baseVersionId: BaseVersion });
@@ -45,3 +46,21 @@ export type ScoringSave = z.infer<typeof ScoringSave>;
 
 export const ScoringRestore = z.object({ versionId: z.uuid(), baseVersionId: BaseVersion });
 export type ScoringRestore = z.infer<typeof ScoringRestore>;
+
+const SetName = z
+  .string()
+  .trim()
+  .min(1, '請填寫評分設定的名稱。')
+  .max(SCORING_LIMITS.setNameMax, `名稱最多 ${SCORING_LIMITS.setNameMax} 個字。`);
+
+/** 新增一套評分設定：名稱與第 1 版的維度。 */
+export const ScoringSetCreate = z.object({ name: SetName, dimensions: Dimensions });
+export type ScoringSetCreate = z.infer<typeof ScoringSetCreate>;
+
+/** 一套評分設定的名稱與狀態：重新命名、設為全站預設、停用或啟用，一次做一件事。 */
+export const ScoringSetUpdate = z.union([
+  z.object({ name: SetName }).strict(),
+  z.object({ isDefault: z.literal(true) }).strict(),
+  z.object({ isActive: z.boolean() }).strict(),
+]);
+export type ScoringSetUpdate = z.infer<typeof ScoringSetUpdate>;

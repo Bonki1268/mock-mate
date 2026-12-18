@@ -19,8 +19,10 @@ import {
   ratioFromInput,
   type TypeRatio,
 } from '@/shared/positions/content';
+import { assertSetSelectable } from '@/server/services/scoring-sets';
 import type {
   CategoryRatioUpdate,
+  CategoryScoringUpdate,
   CategoryUpdate,
   QuestionTypeUpdate,
 } from '@/shared/schemas/library';
@@ -268,6 +270,45 @@ export async function updateCategory(
   });
 }
 
+/**
+ * 類別的評分設定：沿用這個類別的職位下一場面試就用這套（已經開始的面試不受影響）。
+ * null 代表沿用全站預設。只能選啟用中的那套。
+ */
+export async function setCategoryScoringSet(
+  actor: SuperAdmin,
+  id: string,
+  input: CategoryScoringUpdate,
+  ctx: Ctx,
+) {
+  requireUuid(id, NO_CATEGORY);
+  return getDb().$transaction(async (tx) => {
+    await lockKey(tx, LIBRARY_LOCK);
+    const before = await tx.positionCategory.findUnique({ where: { id } });
+    if (!before) throw new AppError('not_found', NO_CATEGORY);
+    if (input.scoringSetId !== null) {
+      await assertSetSelectable(
+        tx,
+        input.scoringSetId,
+        () => '你選的評分設定不存在或已經停用，請重新選擇。',
+      );
+    }
+    await tx.positionCategory.update({
+      where: { id },
+      data: { scoringSetId: input.scoringSetId },
+    });
+    await writeAudit(tx, {
+      actorId: actor.userId,
+      action: 'category.update',
+      targetType: 'position_category',
+      targetId: id,
+      before: { scoringSetId: before.scoringSetId },
+      after: { scoringSetId: input.scoringSetId },
+      ip: ctx.ip,
+    });
+    return { id, scoringSetId: input.scoringSetId };
+  });
+}
+
 // ---------- 類別的預設題型比例 ----------
 
 export type InheritingPosition = {
@@ -318,6 +359,7 @@ export async function getCategorySettings(id: string) {
       featuredPerInterview: category.featuredPerInterview,
       featuredActive,
       mustAsk: parseMustAsk(category.mustAsk),
+      scoringSetId: category.scoringSetId,
     },
     types: types.map((t) => ({ id: t.id, name: t.name, isActive: t.isActive })),
     positions,

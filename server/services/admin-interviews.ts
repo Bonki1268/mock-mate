@@ -83,7 +83,7 @@ export async function getAdminInterview(actor: Admin, id: string) {
     where: scoped(actor, { id }),
     include: {
       ...include,
-      scoringScheme: { include: { dimensions: true } },
+      scoringScheme: { include: { dimensions: true, set: { select: { name: true } } } },
       scores: true,
       questions: { orderBy: { seq: 'asc' }, include: { answer: true } },
     },
@@ -98,6 +98,7 @@ export async function getAdminInterview(actor: Admin, id: string) {
     departmentName: row.student?.department?.name ?? null,
     positionName: row.positionVersion.name,
     positionVersionNo: row.positionVersion.versionNo,
+    schemeName: row.scoringScheme.set.name,
     schemeVersionNo: row.scoringScheme.versionNo,
     startedAt: row.startedAt,
     finishedAt: row.finishedAt,

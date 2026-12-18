@@ -14,6 +14,7 @@ import {
   EXPORT_ROW_LIMIT,
   exportFilename,
 } from '@/server/services/report-export';
+import { orderDimensionNames } from '@/server/services/stats';
 import { entryYearLabel } from '@/shared/cohort';
 import { QUESTION_SOURCE_LABEL } from '@/shared/interviews/question-plan';
 import { INTERVIEW_STATUS_LABEL } from '@/shared/interviews/status';
@@ -31,8 +32,9 @@ export const EXPORT_COLUMN_GROUPS = ['面試', '學生', '題目', '回答', '�
 type Group = (typeof EXPORT_COLUMN_GROUPS)[number];
 
 /**
- * 一個可匯出的欄位。value 回傳一格；spread 回傳多格（各維度分數），標題是每格的名稱，
- * 依資料裡第一次出現的順序排。sensitive 是含個資的欄位，頁面勾選時提醒。
+ * 一個可匯出的欄位。value 回傳一格；spread 回傳多格（各維度分數），標題是每格的名稱。
+ * 有 spread 的欄位不放在主工作表：每套評分設定各一張工作表，展開成那套的維度。
+ * sensitive 是含個資的欄位，頁面勾選時提醒。
  */
 type ColumnDef<Row> = {
   key: string;
@@ -62,6 +64,7 @@ type InterviewRow = {
   department: string;
   cohort: string;
   entryYear: string;
+  scoringSet: string;
   schemeVersion: number;
   totalScore: number | null;
   dimensions: [string, Cell][];
@@ -153,9 +156,10 @@ const interviewColumns: ColumnDef<InterviewRow>[] = [
   { key: 'department', label: '系所', group: '學生', width: 16, value: (r) => r.department },
   { key: 'cohort', label: '畢業屆別', group: '學生', width: 10, value: (r) => r.cohort },
   { key: 'entryYear', label: '入學屆別', group: '學生', width: 16, value: (r) => r.entryYear },
+  { key: 'scoringSet', label: '評分設定', group: '分數', width: 16, value: (r) => r.scoringSet },
   {
     key: 'schemeVersion',
-    label: '評分方式版本',
+    label: '評分設定版本',
     group: '分數',
     width: 12,
     value: (r) => r.schemeVersion,
@@ -215,7 +219,7 @@ const answerColumns: ColumnDef<AnswerRow>[] = [
     width: 16,
     value: (r) => yesNo(r.autoSubmitted),
   },
-  ...['schemeVersion', 'totalScore', 'dimensions'].map(fromInterview),
+  ...['scoringSet', 'schemeVersion', 'totalScore', 'dimensions'].map(fromInterview),
 ];
 
 const studentColumns: ColumnDef<StudentRow>[] = [
@@ -398,7 +402,7 @@ const interviewSelect = {
   positionVersion: {
     select: { name: true, position: { select: { category: { select: { name: true } } } } },
   },
-  scoringScheme: { select: { versionNo: true } },
+  scoringScheme: { select: { versionNo: true, set: { select: { name: true } } } },
   scores: { select: { score: true, dimension: { select: { name: true, sortOrder: true } } } },
 } as const satisfies Prisma.InterviewSelect;
 
@@ -439,6 +443,7 @@ function toInterviewRow(
       : (l.departments.get(r.archivedDepartmentId ?? '') ?? ''),
     cohort: cohort?.label ?? '',
     entryYear: entryYearLabel(cohort?.studentIdCode),
+    scoringSet: r.scoringScheme.set.name,
     schemeVersion: r.scoringScheme.versionNo,
     totalScore: r.totalScore === null ? null : Number(r.totalScore),
     dimensions: r.scores
@@ -478,13 +483,20 @@ const pageArgs = (size: number, after: string | undefined) => ({
   ...(after ? { cursor: { id: after }, skip: 1 } : {}),
 });
 
+/** 某套評分設定那張工作表的面試：用這套（任何版本）評分、有維度分數的。 */
+const scoredWith = (setId: string): Prisma.InterviewWhereInput => ({
+  scoringScheme: { setId },
+  scores: { some: {} },
+});
+
 async function* loadInterviews(
   actor: Admin,
   f: ExportFilter,
   size: number,
+  setId?: string,
 ): AsyncGenerator<InterviewRow[]> {
   const l = await lookups();
-  const where = interviewWhere(actor, f);
+  const where = { AND: [interviewWhere(actor, f), setId ? scoredWith(setId) : {}] };
   for await (const rows of inBatches(size, (after) =>
     getDb().interview.findMany({
       where,
@@ -501,9 +513,10 @@ async function* loadAnswers(
   actor: Admin,
   f: ExportFilter,
   size: number,
+  setId?: string,
 ): AsyncGenerator<AnswerRow[]> {
   const l = await lookups();
-  const where = interviewWhere(actor, f);
+  const where = { AND: [interviewWhere(actor, f), setId ? scoredWith(setId) : {}] };
   for await (const rows of inBatches(size, (after) =>
     getDb().interview.findMany({
       where,
@@ -628,36 +641,90 @@ function assertColumns(dataset: ExportDataset, keys: string[]) {
 const pickColumns = <Row>(all: ColumnDef<Row>[], keys: string[]) =>
   [...new Set(keys)].map((k) => all.find((c) => c.key === k)!);
 
+type ScoringSetSheet = { setId: string; name: string; dimensions: string[] };
+
 /**
- * 各維度分數展開成的欄名：符合條件的面試用到的所有維度，依維度順序；跨評分版本用名稱對齊。
- * 分批寫入時標題列要先寫，所以先查一次，不能等看完資料。
+ * 符合條件的面試用到的評分設定，每套一張工作表：欄名是那套各版本的維度，用名稱對齊。
+ * 分批寫入時標題列要先寫，所以先查一次，不能等看完資料。依評分設定名稱排序。
  */
-async function dimensionNames(actor: Admin, f: ExportFilter): Promise<string[]> {
+async function scoringSetSheets(actor: Admin, f: ExportFilter): Promise<ScoringSetSheet[]> {
   const rows = await getDb().interviewScore.findMany({
     where: { interview: interviewWhere(actor, f) },
     distinct: ['dimensionId'],
-    select: { dimension: { select: { name: true, sortOrder: true } } },
+    select: {
+      dimension: {
+        select: {
+          name: true,
+          sortOrder: true,
+          scheme: { select: { versionNo: true, set: { select: { id: true, name: true } } } },
+        },
+      },
+    },
   });
-  const dims = rows
-    .map((r) => r.dimension)
-    .toSorted((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
-  return [...new Set(dims.map((d) => d.name))];
+  const bySet = Map.groupBy(rows, (r) => r.dimension.scheme.set.id);
+  return [...bySet]
+    .map(([setId, dims]) => ({
+      setId,
+      name: dims[0]!.dimension.scheme.set.name,
+      dimensions: orderDimensionNames(
+        dims.map(({ dimension: d }) => ({
+          name: d.name,
+          sortOrder: d.sortOrder,
+          versionNo: d.scheme.versionNo,
+        })),
+      ),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'zh-TW'));
 }
 
-/** 把一個工作表寫成 path 的 Excel 檔，一批一批寫，寫完的列不留在記憶體；回傳列數。 */
-async function writeSheet<Row>(
-  path: string,
-  name: string,
-  columns: ColumnDef<Row>[],
-  batches: AsyncIterable<Row[]>,
-  spreadNames: readonly string[],
-): Promise<number> {
-  const headers = columns.flatMap((c) =>
-    c.spread
-      ? spreadNames.map((n) => ({ header: n, width: c.width }))
-      : [{ header: c.label, width: c.width }],
-  );
-  if (headers.length === 0) {
+const SHEET_NAME_MAX = 31;
+
+/**
+ * Excel 工作表名稱：最多 31 個字元，不能有 \ / ? * [ ] :，不能以單引號開頭或結尾，
+ * 不能叫 History，同一個檔案裡不分大小寫不能重複。名稱太長就截斷，重複時在後面加（2）、（3）。
+ */
+export function excelSheetName(name: string, taken: ReadonlySet<string>): string {
+  const cleaned =
+    name
+      .replace(/[\\/?*[\]:]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .replace(/^'+|'+$/g, '')
+      .trim() || '評分設定';
+  const fit = (base: string, suffix: string) => {
+    let out = '';
+    for (const ch of base) {
+      if ((out + ch).length + suffix.length > SHEET_NAME_MAX) break;
+      out += ch;
+    }
+    return `${out.replace(/'+$/, '').trimEnd()}${suffix}`;
+  };
+  const used = new Set([...taken].map((t) => t.toLowerCase()));
+  const free = (n: string) => !used.has(n.toLowerCase()) && n.toLowerCase() !== 'history';
+  let candidate = fit(cleaned, '');
+  for (let i = 2; !free(candidate); i++) candidate = fit(cleaned, `（${i}）`);
+  return candidate;
+}
+
+type SheetSpec<Row> = {
+  name: string;
+  columns: ColumnDef<Row>[];
+  batches: AsyncIterable<Row[]>;
+  spreadNames: readonly string[];
+};
+
+/**
+ * 把幾張工作表依序寫成 path 的 Excel 檔，一批一批寫，寫完的列不留在記憶體；回傳每張的列數。
+ * 標題是空的工作表略過（例如只勾各維度分數時，主工作表沒有欄位）。
+ */
+async function writeBook<Row>(path: string, sheets: SheetSpec<Row>[]): Promise<number[]> {
+  const headersOf = (spec: SheetSpec<Row>) =>
+    spec.columns.flatMap((c) =>
+      c.spread
+        ? spec.spreadNames.map((n) => ({ header: n, width: c.width }))
+        : [{ header: c.label, width: c.width }],
+    );
+  const kept = sheets.filter((spec) => headersOf(spec).length > 0);
+  if (kept.length === 0) {
     throw new AppError(
       'validation_error',
       '符合條件的面試都還沒有分數，只勾「各維度分數」會匯出一份空白的檔案。請多勾其他欄位，或改選已完成評分的面試。',
@@ -668,29 +735,61 @@ async function writeSheet<Row>(
     useStyles: true,
     useSharedStrings: false,
   });
-  const sheet = addTableSheet(book, name, headers);
-  let count = 0;
+  const counts = sheets.map(() => 0);
   try {
-    for await (const rows of batches) {
-      for (const r of rows) {
-        sheet
-          .addRow(
-            columns.flatMap((c) => {
-              if (!c.spread) return [c.value(r)];
-              const cells = new Map(c.spread(r));
-              return spreadNames.map((n) => cells.get(n) ?? null);
-            }),
-          )
-          .commit();
+    for (const spec of kept) {
+      const sheet = addTableSheet(book, spec.name, headersOf(spec));
+      try {
+        for await (const rows of spec.batches) {
+          for (const r of rows) {
+            sheet
+              .addRow(
+                spec.columns.flatMap((c) => {
+                  if (!c.spread) return [c.value(r)];
+                  const cells = new Map(c.spread(r));
+                  return spec.spreadNames.map((n) => cells.get(n) ?? null);
+                }),
+              )
+              .commit();
+          }
+          counts[sheets.indexOf(spec)]! += rows.length;
+        }
+      } finally {
+        sheet.commit();
       }
-      count += rows.length;
     }
   } finally {
     // 中途出錯也要把檔案關掉，暫存資料夾才刪得乾淨。
-    sheet.commit();
     await book.commit();
   }
-  return count;
+  return counts;
+}
+
+/**
+ * 面試與回答資料集：主工作表放勾選的欄位（不含各維度分數）；勾了各維度分數時，
+ * 每套評分設定再各一張工作表，放同樣的欄位加上那套的維度，只列用那套評分的面試。
+ */
+async function interviewBook<Row>(
+  path: string,
+  actor: Admin,
+  filter: ExportFilter,
+  main: { name: string; columns: ColumnDef<Row>[] },
+  load: (setId?: string) => AsyncIterable<Row[]>,
+): Promise<number> {
+  const plain = main.columns.filter((c) => !c.spread);
+  const withScores = plain.length < main.columns.length;
+  const sets = withScores ? await scoringSetSheets(actor, filter) : [];
+  const taken = new Set([main.name]);
+  const sheets: SheetSpec<Row>[] = [
+    { name: main.name, columns: plain, batches: load(), spreadNames: [] },
+    ...sets.map((set) => {
+      const name = excelSheetName(set.name, taken);
+      taken.add(name);
+      return { name, columns: main.columns, batches: load(set.setId), spreadNames: set.dimensions };
+    }),
+  ];
+  const [mainRows, ...setRows] = await writeBook(path, sheets);
+  return plain.length > 0 ? mainRows! : setRows.reduce((a, b) => a + b, 0);
 }
 
 async function* once<Row>(rows: Promise<Row[]>): AsyncGenerator<Row[]> {
@@ -711,7 +810,7 @@ function auditFilter(f: ExportFilter) {
 }
 
 /**
- * 自訂匯出（RPT-07）：選資料集、條件與欄位，產生一個工作表的 Excel。
+ * 自訂匯出（RPT-07）：選資料集、條件與欄位，產生 Excel；勾了各維度分數時每套評分設定另有一張工作表。
  * 先算筆數，超過上限就請管理員縮小條件；每次匯出都寫操作日誌。
  */
 export async function exportData(
@@ -744,24 +843,27 @@ export async function exportData(
   try {
     const path = join(dir, 'export.xlsx');
     const name = EXPORT_DATASET_LABEL[dataset];
-    const needsDimensions = (cols: { spread?: unknown }[]) => cols.some((c) => c.spread);
     let rows: number;
     switch (dataset) {
       case 'interviews': {
-        const cols = pickColumns(EXPORT_COLUMNS.interviews, keys);
-        const dims = needsDimensions(cols) ? await dimensionNames(actor, filter) : [];
-        rows = await writeSheet(path, name, cols, loadInterviews(actor, filter, batchSize), dims);
+        const columns = pickColumns(EXPORT_COLUMNS.interviews, keys);
+        rows = await interviewBook(path, actor, filter, { name, columns }, (setId) =>
+          loadInterviews(actor, filter, batchSize, setId),
+        );
         break;
       }
       case 'answers': {
-        const cols = pickColumns(EXPORT_COLUMNS.answers, keys);
-        const dims = needsDimensions(cols) ? await dimensionNames(actor, filter) : [];
-        rows = await writeSheet(path, name, cols, loadAnswers(actor, filter, batchSize), dims);
+        const columns = pickColumns(EXPORT_COLUMNS.answers, keys);
+        rows = await interviewBook(path, actor, filter, { name, columns }, (setId) =>
+          loadAnswers(actor, filter, batchSize, setId),
+        );
         break;
       }
       case 'students': {
-        const cols = pickColumns(EXPORT_COLUMNS.students, keys);
-        rows = await writeSheet(path, name, cols, once(loadStudents(actor, filter)), []);
+        const columns = pickColumns(EXPORT_COLUMNS.students, keys);
+        [rows] = (await writeBook(path, [
+          { name, columns, batches: once(loadStudents(actor, filter)), spreadNames: [] },
+        ])) as [number];
         break;
       }
     }

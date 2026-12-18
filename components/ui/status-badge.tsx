@@ -7,6 +7,7 @@ import {
   LifeBuoy,
   Loader2,
   PenLine,
+  Star,
 } from 'lucide-react';
 import { cn } from '@/lib/cn';
 
@@ -24,6 +25,7 @@ const STATUS = {
     Icon: Clock,
     tone: 'bg-warning/10 text-warning',
   },
+  default_set: { label: '全站預設', Icon: Star, tone: 'bg-primary-soft text-primary' },
   disabled: { label: '停用', Icon: CircleSlash, tone: 'bg-ink/10 text-ink-soft' },
   not_granted: { label: '未開放', Icon: CircleSlash, tone: 'bg-ink/10 text-ink-soft' },
   pending_review: { label: '待檢視', Icon: Clock, tone: 'bg-warning/10 text-warning' },

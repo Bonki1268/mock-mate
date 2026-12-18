@@ -33,6 +33,8 @@ export default async function NewPositionPage({
     mustAsk: [],
     featuredMode: 'category',
     featuredCount: '0',
+    scoringMode: 'category',
+    scoringSetId: '',
     scoringFocus: [''],
   };
   return (
@@ -43,6 +45,7 @@ export default async function NewPositionPage({
       departments={options.departments}
       fixedDepartment={own ? { id: own.id, name: own.name } : undefined}
       fallbackCounts={options.fallbackCounts}
+      scoringSets={options.scoringSets}
       lockedCategory={category !== undefined}
       back={
         category

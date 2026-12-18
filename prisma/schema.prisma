@@ -200,8 +200,11 @@ model PositionCategory {
   featuredPerInterview Int                @default(0) @map("featured_per_interview")
   /// 類別必問題：[{ questionTypeId, content }]，這個類別的每個職位每場都問，排在職位的必問題前面。
   mustAsk              Json               @default("[]") @map("must_ask")
+  /// 這個類別的職位預設用哪一套評分設定；null 代表沿用全站預設。
+  scoringSetId         String?            @map("scoring_set_id") @db.Uuid
   createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt            DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+  scoringSet           ScoringSet?        @relation(fields: [scoringSetId], references: [id], onDelete: Restrict)
   positions            Position[]
   fallbackQuestions    FallbackQuestion[]
   featuredQuestions    FeaturedQuestion[]
@@ -255,6 +258,8 @@ model PositionVersion {
   featuredPerInterview Int?        @map("featured_per_interview")
   /// 必問題：[{ questionTypeId, content }]，每場都問、排在最前面，算進該題型的題數。
   mustAsk              Json        @default("[]") @map("must_ask")
+  /// null 代表沿用類別的評分設定（類別也沒指定時用全站預設）。
+  scoringSetId         String?     @map("scoring_set_id") @db.Uuid
   difficulty           Difficulty
   scoringFocus         Json        @map("scoring_focus")
   departmentIds        Json        @map("department_ids")
@@ -262,6 +267,7 @@ model PositionVersion {
   createdAt            DateTime    @default(now()) @map("created_at") @db.Timestamptz
   updatedAt            DateTime    @updatedAt @map("updated_at") @db.Timestamptz
   position             Position    @relation("AllVersions", fields: [positionId], references: [id])
+  scoringSet           ScoringSet? @relation(fields: [scoringSetId], references: [id], onDelete: Restrict)
   currentOf            Position?   @relation("CurrentVersion")
   interviews           Interview[]
 
@@ -435,17 +441,38 @@ model InterviewScore {
   @@map("interview_scores")
 }
 
+/// 一套評分設定（例如「通用」「技術職」）：名稱、是否為全站預設、是否啟用；維度與權重在它的各個版本。
+model ScoringSet {
+  id               String             @id @default(uuid()) @db.Uuid
+  name             String             @unique
+  isDefault        Boolean            @default(false) @map("is_default")
+  isActive         Boolean            @default(true) @map("is_active")
+  createdBy        String             @map("created_by") @db.Uuid
+  createdAt        DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+  versions         ScoringScheme[]
+  categories       PositionCategory[]
+  positionVersions PositionVersion[]
+
+  // 另有部分唯一索引 (is_default) WHERE is_default，寫在 migration SQL
+  @@map("scoring_sets")
+}
+
+/// 一套評分設定的一個版本：每次修改維度都新增一列，面試記下開始時的那一列。
 model ScoringScheme {
   id         String             @id @default(uuid()) @db.Uuid
-  versionNo  Int                @unique @map("version_no")
+  setId      String             @map("set_id") @db.Uuid
+  versionNo  Int                @map("version_no")
   isCurrent  Boolean            @default(false) @map("is_current")
   createdBy  String             @map("created_by") @db.Uuid
   createdAt  DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt  DateTime           @updatedAt @map("updated_at") @db.Timestamptz
+  set        ScoringSet         @relation(fields: [setId], references: [id])
   dimensions ScoringDimension[]
   interviews Interview[]
 
-  // 另有部分唯一索引 (is_current) WHERE is_current，寫在 migration SQL
+  @@unique([setId, versionNo])
+  // 另有部分唯一索引 (set_id) WHERE is_current，寫在 migration SQL：每套同時只有一個目前版本
   @@map("scoring_schemes")
 }
 

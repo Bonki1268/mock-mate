@@ -5,7 +5,7 @@ import { getBoss } from '@/server/jobs/queue';
 import { studentPositionScope } from '@/server/repos/scope';
 import { lockKey } from '@/server/services/locks';
 import { ensureCurrentGlobalRules } from '@/server/services/global-rules';
-import { ensureCurrentScoringScheme } from '@/server/services/scoring-scheme';
+import { scoringVersionForInterview } from '@/server/services/scoring-sets';
 import { syncInterview } from '@/server/services/interview-sync';
 import { getSetting } from '@/server/settings/service';
 import { isUnfinished, UNFINISHED } from '@/shared/interviews/status';
@@ -69,7 +69,11 @@ export async function startInterview(
     if (!position?.currentVersion) return { kind: 'position_unavailable' };
 
     const rules = await ensureCurrentGlobalRules(tx);
-    const scheme = await ensureCurrentScoringScheme(tx);
+    // 職位自訂 → 類別 → 全站預設；記下那套此刻的目前版本，之後改評分設定不影響這一場。
+    const scheme = await scoringVersionForInterview(tx, {
+      positionSetId: position.currentVersion.scoringSetId,
+      categorySetId: position.category.scoringSetId,
+    });
     const created = await tx.interview.create({
       data: {
         studentId,

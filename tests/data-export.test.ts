@@ -8,6 +8,7 @@ import {
   countExport,
   EXPORT_COLUMNS,
   EXPORT_LIMITS,
+  excelSheetName,
   exportData,
 } from '@/server/services/data-export';
 import { XLSX_MIME } from '@/server/services/report-export';
@@ -19,6 +20,7 @@ import {
   seedReportPosition,
   seedReportStudent,
   seedScheme,
+  seedScoringSet,
   type ReportBase,
 } from './helpers/report';
 
@@ -33,10 +35,16 @@ async function admin(role: 'dept_admin' | 'super_admin', departmentId?: string) 
   return { user, actor: { role, userId: user.id, departmentId } as never };
 }
 
-async function readSheet(buffer: Buffer) {
+async function sheetNames(buffer: Buffer) {
   const book = new ExcelJS.Workbook();
   await book.xlsx.load(buffer as never);
-  const sheet = book.worksheets[0]!;
+  return book.worksheets.map((w) => w.name);
+}
+
+async function readSheet(buffer: Buffer, index = 0) {
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(buffer as never);
+  const sheet = book.worksheets[index]!;
   const rows = (sheet.getSheetValues().slice(1).filter(Boolean) as unknown[][]).map((r) =>
     r.slice(1),
   );
@@ -123,7 +131,7 @@ async function seedData() {
 }
 
 describe('自訂匯出', () => {
-  it('面試資料集：一場一列，欄位照勾選順序，各維度分數展開成多欄', async () => {
+  it('面試資料集：一場一列，欄位照勾選順序；各維度分數放在每套評分設定各一張工作表', async () => {
     const { cs, s1 } = await seedData();
     const root = await admin('super_admin');
     const { buffer, rows, filename } = await exportData(
@@ -138,12 +146,74 @@ describe('自訂匯出', () => {
     );
     expect(rows).toBe(2);
     expect(filename).toBe('mockmate-interviews-20261210.xlsx');
+    expect(await sheetNames(buffer)).toEqual(['面試', '通用']);
     const sheet = await readSheet(buffer);
     expect(sheet.name).toBe('面試');
     expect(sheet.frozenHeader).toBe(true);
-    expect(sheet.header).toEqual(['狀態', '學生信箱', '開始時間', '專業能力', '溝通表達', '總分']);
-    expect(sheet.body[0]).toEqual(['已完成', s1.email, '2026/12/02 09:30', 85, 78, 82.5]);
+    expect(sheet.header).toEqual(['狀態', '學生信箱', '開始時間', '總分']);
+    expect(sheet.body[0]).toEqual(['已完成', s1.email, '2026/12/02 09:30', 82.5]);
     expect(sheet.body[1]!.slice(0, 3)).toEqual(['中途放棄', s1.email, '2026/12/03 09:30']);
+    // 評分設定那張只列用這套評分、有分數的面試。
+    const scores = await readSheet(buffer, 1);
+    expect(scores.frozenHeader).toBe(true);
+    expect(scores.header).toEqual(['狀態', '學生信箱', '開始時間', '專業能力', '溝通表達', '總分']);
+    expect(scores.body).toEqual([['已完成', s1.email, '2026/12/02 09:30', 85, 78, 82.5]]);
+  });
+
+  it('每套評分設定各一張維度工作表；名稱太長或有 Excel 不允許的字元時截斷、清理，重複時加編號', async () => {
+    const { s1 } = await seedData();
+    const pos = await seedReportPosition(base, '業務');
+    const longName = '技術職／後端：雲端[平台]組*第一線?維運與資料庫團隊專用版本';
+    for (const name of [longName, `${longName}二`]) {
+      const set = await seedScoringSet(base, name);
+      const scheme = await seedScheme(base, 1, {
+        isCurrent: true,
+        setId: set.id,
+        dimensions: ['程式'],
+      });
+      await seedReportInterview(base, {
+        studentId: s1.id,
+        versionId: pos.versionId,
+        schemeId: scheme.id,
+        totalScore: 70,
+        scores: [{ dimensionId: scheme.dimensions[0]!.id, score: 70 }],
+      });
+    }
+    const root = await admin('super_admin');
+    const { buffer } = await exportData(
+      root.actor,
+      q({ dataset: 'interviews', columns: 'position,scoringSet,dimensions' }),
+      ip,
+    );
+    const names = await sheetNames(buffer);
+    expect(names).toHaveLength(4);
+    expect(names[0]).toBe('面試');
+    for (const n of names) {
+      expect(n.length).toBeLessThanOrEqual(31);
+      expect(n).not.toMatch(/[\\/?*[\]:]/);
+    }
+    expect(names).toContain('通用');
+    const tech = names.filter((n) => n.startsWith('技術職'));
+    expect(tech).toHaveLength(2);
+    expect(new Set(tech).size).toBe(2);
+    const techSheet = await readSheet(buffer, names.indexOf(tech[0]!));
+    expect(techSheet.header).toEqual(['職位', '評分設定', '程式']);
+    expect(techSheet.body).toHaveLength(1);
+    expect(techSheet.body[0]![2]).toBe(70);
+  });
+
+  it('工作表名稱：截斷到 31 個字元、清掉禁用字元與頭尾單引號、不分大小寫重複就加編號、不叫 History', () => {
+    expect(excelSheetName('通用', new Set(['面試']))).toBe('通用');
+    expect(excelSheetName('a/b\\c?d*e[f]g:h', new Set())).toBe('a b c d e f g h');
+    expect(excelSheetName("'引號'", new Set())).toBe('引號');
+    expect(excelSheetName('字'.repeat(40), new Set())).toBe('字'.repeat(31));
+    expect(excelSheetName('字'.repeat(40), new Set(['字'.repeat(31)]))).toBe(
+      `${'字'.repeat(28)}（2）`,
+    );
+    expect(excelSheetName('Tech', new Set(['tech']))).toBe('Tech（2）');
+    expect(excelSheetName('面試', new Set(['面試']))).toBe('面試（2）');
+    expect(excelSheetName('history', new Set())).toBe('history（2）');
+    expect(excelSheetName('???', new Set())).toBe('評分設定');
   });
 
   it('回答資料集：一題一列；條件系所＋屆別＋題目來源', async () => {

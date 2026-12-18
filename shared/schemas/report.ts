@@ -11,7 +11,7 @@ export const ReportQuery = z
     positionId: optional(z.uuid()),
     from: optional(z.iso.date()),
     to: optional(z.iso.date()),
-    schemeId: optional(z.uuid()),
+    setId: optional(z.uuid()),
   })
   .refine((q) => !q.from || !q.to || q.from <= q.to, {
     path: ['to'],

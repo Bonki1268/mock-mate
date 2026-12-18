@@ -53,6 +53,9 @@ export type FormValues = {
   /** category：沿用類別每場抽幾題精選題；custom：用 featuredCount。 */
   featuredMode: 'category' | 'custom';
   featuredCount: string;
+  /** category：沿用類別的評分設定（類別沒指定時是全站預設）；custom：用 scoringSetId。 */
+  scoringMode: 'category' | 'custom';
+  scoringSetId: string;
   scoringFocus: string[];
 };
 type Option = { id: string; name: string; isActive: boolean };
@@ -61,7 +64,10 @@ type CategoryOption = Option & {
   featuredPerInterview: number;
   /** 類別必問題：這個類別的每個職位每場都問，排在職位的必問題前面。 */
   mustAsk: { questionTypeId: string; content: string }[];
+  /** null 代表類別沿用全站預設。 */
+  scoringSetId: string | null;
 };
+type ScoringSetOption = { id: string; name: string; isDefault: boolean; isActive: boolean };
 
 export type PositionFormProps = {
   /** 新增職位時沒有 position。 */
@@ -80,6 +86,8 @@ export type PositionFormProps = {
   fixedDepartment?: { id: string; name: string };
   /** 各類別各題型目前啟用的備用題數量。 */
   fallbackCounts: Record<string, Record<string, number>>;
+  /** 所有評分設定（停用的也在，已指定的才看得到名稱）；全站預設在最前面。 */
+  scoringSets: ScoringSetOption[];
   /** 編輯頁的分頁列，放在標題與表單之間。 */
   tabs?: React.ReactNode;
   /** 「回到…」連結；上架後也回到這裡。職位屬於某個類別時就是那個類別頁。 */
@@ -108,6 +116,7 @@ const toInput = (v: FormValues, category: CategoryOption | undefined) => ({
       : v.featuredCount.trim() === ''
         ? Number.NaN
         : Number(v.featuredCount),
+  scoringSetId: v.scoringMode === 'category' ? null : v.scoringSetId,
   scoringFocus: v.scoringFocus,
 });
 
@@ -120,6 +129,7 @@ export function PositionForm({
   departments,
   fixedDepartment,
   fallbackCounts,
+  scoringSets,
   tabs,
   back,
   lockedCategory = false,
@@ -164,6 +174,19 @@ export function PositionForm({
   );
 
   const typeName = (id: string) => types.find((t) => t.id === id)?.name ?? '（未知題型）';
+
+  // 沿用類別時實際用哪一套：類別指定的，類別沒指定就是全站預設。
+  const defaultSet = scoringSets.find((s) => s.isDefault);
+  const categorySet = currentCategory?.scoringSetId
+    ? scoringSets.find((s) => s.id === currentCategory.scoringSetId)
+    : undefined;
+  const inheritedSetHint = !currentCategory
+    ? '先選擇職位類別。'
+    : categorySet
+      ? `目前用「${categorySet.name}」（類別指定）。`
+      : `目前用「${defaultSet?.name ?? '全站預設'}」（全站預設）。`;
+  // 停用的那套不能新選，但這個職位已經選了的話要看得到名稱。
+  const setChoices = scoringSets.filter((s) => s.isActive || s.id === initial.scoringSetId);
 
   // 必問與精選放不放得進題數；與存檔檢查用同一個判斷。
   const featuredCount =
@@ -595,6 +618,52 @@ export function PositionForm({
                 <p role="alert" className="text-caption text-danger">
                   {shown('mustAsk')}
                 </p>
+              )}
+            </fieldset>
+          </Card>
+
+          <Card className="flex flex-col gap-4">
+            <CardTitle>評分設定</CardTitle>
+            <fieldset className="flex flex-col gap-3">
+              <legend className="sr-only">評分設定</legend>
+              <p className="text-caption text-ink-soft">
+                面試用哪一套評分維度與權重。改了只影響之後開始的面試。
+              </p>
+              <div role="radiogroup" aria-label="評分設定的來源" className="flex flex-col">
+                <RadioOption
+                  name="scoringMode"
+                  label="沿用類別"
+                  hint={inheritedSetHint}
+                  checked={values.scoringMode === 'category'}
+                  onChange={() => set('scoringMode', 'category')}
+                />
+                <RadioOption
+                  name="scoringMode"
+                  label="自訂"
+                  hint="這個職位用自己選的評分設定，類別改了也不受影響。"
+                  checked={values.scoringMode === 'custom'}
+                  onChange={() => set('scoringMode', 'custom')}
+                />
+              </div>
+              {values.scoringMode === 'custom' && (
+                <Field
+                  label="這個職位的評分設定"
+                  error={shown('scoringSetId')}
+                  className="max-w-sm"
+                >
+                  <Select
+                    value={values.scoringSetId}
+                    onChange={(e) => set('scoringSetId', e.target.value)}
+                  >
+                    <option value="">請選擇</option>
+                    {setChoices.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                        {s.isDefault ? '（全站預設）' : s.isActive ? '' : '（已停用）'}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
               )}
             </fieldset>
           </Card>

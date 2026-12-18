@@ -4,6 +4,7 @@ import { writeAudit } from '@/server/audit';
 import { AppError } from '@/server/errors';
 import type { Actor } from '@/server/auth/actor';
 import {
+  orderDimensionNames,
   resolveStatsFilter,
   statRowSelect,
   statsWhere,
@@ -35,7 +36,7 @@ const detailSelect = {
     },
   },
   positionVersion: { select: { positionId: true, name: true } },
-  scores: { select: { dimensionId: true, score: true } },
+  scores: { select: { score: true, dimension: { select: { name: true } } } },
 } as const;
 
 const taipeiIso = (d: Date) => new Date(d.getTime() + 8 * 3_600_000).toISOString();
@@ -66,7 +67,7 @@ export function addTableSheet(
 
 async function describeFilter(filter: StatsFilter) {
   const db = getDb();
-  const [cohort, department, position, scheme] = await Promise.all([
+  const [cohort, department, position, scoringSet] = await Promise.all([
     filter.cohortId ? db.cohort.findUnique({ where: { id: filter.cohortId } }) : null,
     filter.departmentId ? db.department.findUnique({ where: { id: filter.departmentId } }) : null,
     filter.positionId
@@ -75,7 +76,7 @@ async function describeFilter(filter: StatsFilter) {
           orderBy: { versionNo: 'desc' },
         })
       : null,
-    filter.schemeId ? db.scoringScheme.findUnique({ where: { id: filter.schemeId } }) : null,
+    filter.setId ? db.scoringSet.findUnique({ where: { id: filter.setId } }) : null,
   ]);
   return [
     ['畢業屆別', cohort?.label ?? '全部'],
@@ -83,7 +84,7 @@ async function describeFilter(filter: StatsFilter) {
     ['職位', position?.name ?? '全部'],
     ['開始日期', filter.from ?? '不限'],
     ['結束日期', filter.to ?? '不限'],
-    ['評分方式版本', scheme ? `第 ${scheme.versionNo} 版` : '（尚未建立）'],
+    ['評分設定', scoringSet?.name ?? '全部（只看總分）'],
   ] as const;
 }
 
@@ -111,10 +112,10 @@ export async function exportReport(
       select: detailSelect,
       orderBy: [{ startedAt: 'asc' }, { id: 'asc' }],
     }),
-    filter.schemeId
+    filter.setId
       ? db.scoringDimension.findMany({
-          where: { schemeId: filter.schemeId },
-          orderBy: { sortOrder: 'asc' },
+          where: { scheme: { setId: filter.setId } },
+          select: { name: true, sortOrder: true, scheme: { select: { versionNo: true } } },
         })
       : [],
     describeFilter(filter),
@@ -135,6 +136,15 @@ export async function exportReport(
     (await db.cohort.findMany({ where: { id: { in: archivedCohortIds } } })).map((c) => [c.id, c]),
   );
 
+  // 選了評分設定才有維度欄：這套所有版本的維度，用名稱對齊。
+  const dimensionNames = orderDimensionNames(
+    dimensions.map((d) => ({
+      name: d.name,
+      sortOrder: d.sortOrder,
+      versionNo: d.scheme.versionNo,
+    })),
+  );
+
   const book = new ExcelJS.Workbook();
   const sheet = addTableSheet(book, '面試明細', [
     { header: '開始時間', width: 18 },
@@ -145,16 +155,17 @@ export async function exportReport(
     { header: '職位', width: 24 },
     { header: '狀態', width: 14 },
     { header: '總分', width: 8 },
-    ...dimensions.map((d) => ({ header: d.name, width: 12 })),
+    ...dimensionNames.map((name) => ({ header: name, width: 12 })),
     { header: '評價', width: 8 },
     { header: '是否標記待檢視', width: 16 },
   ]);
 
   const stats = rows.map(toStatRow);
   for (const [i, r] of rows.entries()) {
-    const counted = r.status === 'scored' && r.scoringSchemeId === filter.schemeId;
+    const counted =
+      r.status === 'scored' && (!filter.setId || stats[i]!.scoringSetId === filter.setId);
     const cohort = r.student?.cohort ?? archivedCohorts.get(r.archivedCohortId ?? '');
-    const scoreOf = new Map(r.scores.map((s) => [s.dimensionId, Number(s.score)]));
+    const scoreOf = new Map(r.scores.map((s) => [s.dimension.name, Number(s.score)]));
     sheet.addRow([
       cellTime(r.startedAt),
       r.student?.email ?? '（帳號已刪除）',
@@ -164,13 +175,13 @@ export async function exportReport(
       r.positionVersion.name,
       INTERVIEW_STATUS_LABEL[r.status],
       counted && stats[i]!.totalScore !== null ? Number(stats[i]!.totalScore) : null,
-      ...dimensions.map((d) => (counted ? (scoreOf.get(d.id) ?? null) : null)),
+      ...dimensionNames.map((name) => (counted ? (scoreOf.get(name) ?? null) : null)),
       counted ? r.rating : null,
       r.reviewStatus === 'none' ? '否' : '是',
     ]);
   }
 
-  const cards = summarize(stats, filter.schemeId);
+  const cards = summarize(stats, filter.setId);
   const summary = book.addWorksheet('摘要');
   summary.columns = [{ width: 18 }, { width: 40 }];
   const lines: (readonly [string, string | number])[] = [
@@ -182,7 +193,12 @@ export async function exportReport(
     ['', ''],
     ...filterRows,
     ['匯出時間', cellTime(now)],
-    ['說明', '總分與各維度只填所選評分方式版本的已評分面試。'],
+    [
+      '說明',
+      filter.setId
+        ? '總分與各維度只填用所選評分設定（任何版本）評分的已評分面試；各版本的維度用名稱對齊。'
+        : '總分包含所有評分設定的已評分面試；選一套評分設定才會匯出各維度分數。',
+    ],
   ];
   for (const line of lines) summary.addRow([...line]);
   summary.getColumn(1).font = { bold: true };

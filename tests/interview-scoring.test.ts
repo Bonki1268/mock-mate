@@ -216,8 +216,11 @@ describe('評分', () => {
   it('評分用面試開始時記下的評分方案，之後方案改了也不影響', async () => {
     const { id } = await finishInterview(['答']);
     const before = (await interview(id)).scoringSchemeId;
+    const { setId } = await getDb().scoringScheme.findUniqueOrThrow({ where: { id: before } });
+    await getDb().scoringScheme.updateMany({ where: { setId }, data: { isCurrent: false } });
     await getDb().scoringScheme.create({
       data: {
+        setId,
         versionNo: 99,
         isCurrent: true,
         createdBy: '00000000-0000-0000-0000-000000000000',

@@ -12,6 +12,7 @@ import { Card, CardTitle } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api';
 import { POSITION_LIMITS as L } from '@/shared/positions/limits';
@@ -28,15 +29,27 @@ type Props = {
     featuredActive: number;
     /** 依出題順序；typeName 已換成題型名稱。 */
     mustAsk: (MustAskRow & { typeName: string })[];
+    /** null 代表沿用全站預設。 */
+    scoringSetId: string | null;
   };
+  /** 所有評分設定，全站預設在最前面。 */
+  scoringSets: { id: string; name: string; isDefault: boolean; isActive: boolean }[];
   /** 只有超級管理員拿得到：有的話就能修改，沒有就是唯讀。 */
   editor?: RatioEditorProps;
 };
 
-type Editing = { kind: 'name' | 'featured'; value: string } | null;
+type Editing = { kind: 'name' | 'featured' | 'scoring'; value: string } | null;
 
-/** 類別頁上方的整類設定：名稱、預設題型比例、每場抽幾題精選題、類別必問題。系所管理員只能看。 */
-export function CategorySettings({ category, editor }: Props) {
+const DONE = {
+  name: '已儲存名稱。',
+  featured: '已儲存。沿用類別設定的職位下一場面試就用新的題數。',
+  scoring: '已儲存。沿用類別的職位下一場面試就用這套評分設定。',
+} as const;
+
+const TITLE = { name: '重新命名類別', featured: '每場抽幾題精選題', scoring: '評分設定' } as const;
+
+/** 類別頁上方的整類設定：名稱、預設題型比例、每場抽幾題精選題、評分設定、類別必問題。系所管理員只能看。 */
+export function CategorySettings({ category, scoringSets, editor }: Props) {
   const router = useRouter();
   const toast = useToast();
   const [ratioOpen, setRatioOpen] = useState(false);
@@ -50,19 +63,22 @@ export function CategorySettings({ category, editor }: Props) {
             method: 'PATCH',
             body: { name: e.value },
           })
-        : api(`/api/admin/categories/${category.id}/featured`, {
-            method: 'PUT',
-            body: { featuredPerInterview: Number(e.value) },
-          }),
+        : e.kind === 'featured'
+          ? api(`/api/admin/categories/${category.id}/featured`, {
+              method: 'PUT',
+              body: { featuredPerInterview: Number(e.value) },
+            })
+          : api(`/api/admin/categories/${category.id}/scoring`, {
+              method: 'PUT',
+              body: { scoringSetId: e.value || null },
+            }),
     onSuccess: (_d, e) => {
       setEditing(null);
-      toast.success(
-        e.kind === 'name' ? '已儲存名稱。' : '已儲存。沿用類別設定的職位下一場面試就用新的題數。',
-      );
+      toast.success(DONE[e.kind]);
       router.refresh();
     },
   });
-  const open = (kind: 'name' | 'featured', value: string) => {
+  const open = (kind: NonNullable<Editing>['kind'], value: string) => {
     save.reset();
     setEditing({ kind, value });
   };
@@ -72,7 +88,12 @@ export function CategorySettings({ category, editor }: Props) {
       Number.isInteger(Number(editing.value)) &&
       Number(editing.value) >= 0 &&
       Number(editing.value) <= L.questionCountMax);
-  const valid = editing !== null && editing.value.trim() !== '' && featuredValid;
+  const valid =
+    editing !== null &&
+    (editing.kind === 'scoring' || editing.value.trim() !== '') &&
+    featuredValid;
+  const defaultSet = scoringSets.find((s) => s.isDefault);
+  const chosenSet = scoringSets.find((s) => s.id === category.scoringSetId);
 
   const rows: { label: string; value: React.ReactNode; action?: React.ReactNode }[] = [
     {
@@ -113,6 +134,31 @@ export function CategorySettings({ category, editor }: Props) {
           variant="text"
           aria-label="設定每場抽幾題精選題"
           onClick={() => open('featured', String(category.featuredPerInterview))}
+        >
+          設定
+        </Button>
+      ),
+    },
+    {
+      label: '評分設定',
+      value: chosenSet ? (
+        <>
+          <span className="break-words">{chosenSet.name}</span>
+          {!chosenSet.isActive && <span className="text-ink-soft">（已停用）</span>}
+        </>
+      ) : (
+        <>
+          沿用全站預設
+          <span className="block text-caption text-ink-soft">
+            目前是「{defaultSet?.name ?? '通用'}」
+          </span>
+        </>
+      ),
+      action: (
+        <Button
+          variant="text"
+          aria-label="設定類別的評分設定"
+          onClick={() => open('scoring', category.scoringSetId ?? '')}
         >
           設定
         </Button>
@@ -187,11 +233,13 @@ export function CategorySettings({ category, editor }: Props) {
 
       <ConfirmDialog
         open={editing !== null}
-        title={editing?.kind === 'name' ? '重新命名類別' : '每場抽幾題精選題'}
+        title={editing ? TITLE[editing.kind] : ''}
         description={
           editing?.kind === 'name'
             ? `改名後，「${category.name}」底下的職位與備用題都會顯示新的名稱。`
-            : '每場面試從這個類別的精選題中隨機抽這麼多題，算進題數，AI 只出剩下的。0 代表不抽；題庫的題目比這個數字少時，有幾題抽幾題。'
+            : editing?.kind === 'scoring'
+              ? '這個類別的職位預設用這套評分；職位在職位表單選「自訂」的不受影響。只影響之後開始的面試。'
+              : '每場面試從這個類別的精選題中隨機抽這麼多題，算進題數，AI 只出剩下的。0 代表不抽；題庫的題目比這個數字少時，有幾題抽幾題。'
         }
         confirmLabel="儲存"
         loading={save.isPending}
@@ -201,7 +249,24 @@ export function CategorySettings({ category, editor }: Props) {
       >
         {editing && (
           <div className="mt-4 flex flex-col gap-3">
-            {editing.kind === 'name' ? (
+            {editing.kind === 'scoring' ? (
+              <Field label="這個類別的評分設定">
+                <Select
+                  value={editing.value}
+                  onChange={(e) => setEditing({ ...editing, value: e.target.value })}
+                >
+                  <option value="">沿用全站預設（{defaultSet?.name ?? '通用'}）</option>
+                  {scoringSets
+                    .filter((s) => s.isActive || s.id === category.scoringSetId)
+                    .map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                        {s.isDefault ? '（全站預設）' : s.isActive ? '' : '（已停用）'}
+                      </option>
+                    ))}
+                </Select>
+              </Field>
+            ) : editing.kind === 'name' ? (
               <Field label="新名稱">
                 <Input
                   value={editing.value}

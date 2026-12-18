@@ -36,7 +36,8 @@ export async function createFullInterview(
   });
   const scheme = await db.scoringScheme.create({
     data: {
-      versionNo: (await db.scoringScheme.count()) + 1,
+      set: { create: { name: `評分設定${randomUUID()}`, createdBy } },
+      versionNo: 1,
       createdBy,
       dimensions: {
         create: [

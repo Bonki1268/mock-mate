@@ -11,6 +11,7 @@ import { requireLibraryPage } from '@/server/auth/page';
 import { AppError } from '@/server/errors';
 import { getCategorySettings } from '@/server/services/catalog';
 import { listPositions } from '@/server/services/positions';
+import { scoringSetOptions } from '@/server/services/scoring-sets';
 import { describeRatio } from '@/shared/positions/format';
 
 export const metadata: Metadata = { title: '職位類別' };
@@ -31,7 +32,10 @@ export default async function CategoryPage({
     if (e instanceof AppError && e.code === 'not_found') notFound();
     throw e;
   });
-  const positions = await listPositions(actor, { categoryId: id, page, pageSize: 20 });
+  const [positions, scoringSets] = await Promise.all([
+    listPositions(actor, { categoryId: id, page, pageSize: 20 }),
+    scoringSetOptions(),
+  ]);
   const { category, types } = settings;
   const typeName = (typeId: string) =>
     types.find((t) => t.id === typeId)?.name ?? '（已刪除的題型）';
@@ -64,7 +68,9 @@ export default async function CategoryPage({
           featuredPerInterview: category.featuredPerInterview,
           featuredActive: category.featuredActive,
           mustAsk: category.mustAsk.map((m) => ({ ...m, typeName: typeName(m.questionTypeId) })),
+          scoringSetId: category.scoringSetId,
         }}
+        scoringSets={scoringSets}
         // 沿用中的職位清單包含其他系所的職位，只給能修改的超級管理員。
         editor={actor.role === 'super_admin' ? settings : undefined}
       />

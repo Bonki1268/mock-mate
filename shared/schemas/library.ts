@@ -167,3 +167,9 @@ export type CategoryFeaturedUpdate = z.infer<typeof CategoryFeaturedUpdate>;
 /** 類別必問題：整份替換，順序就是出題順序。 */
 export const CategoryMustAskUpdate = z.object({ mustAsk: MustAskInput });
 export type CategoryMustAskUpdate = z.infer<typeof CategoryMustAskUpdate>;
+
+/** 類別的評分設定：選一套，或 null 沿用全站預設。 */
+export const CategoryScoringUpdate = z.object({
+  scoringSetId: z.uuid('選擇不正確，請重新選擇。').nullable(),
+});
+export type CategoryScoringUpdate = z.infer<typeof CategoryScoringUpdate>;

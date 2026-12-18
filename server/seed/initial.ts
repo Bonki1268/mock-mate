@@ -6,7 +6,7 @@ import { createCategory, createQuestionType } from '@/server/services/catalog';
 import { createCohort } from '@/server/services/options';
 import { createFallback } from '@/server/services/fallback';
 import { createPosition, setPositionStatus } from '@/server/services/positions';
-import { ensureCurrentScoringScheme } from '@/server/services/scoring-scheme';
+import { ensureDefaultScoringVersion } from '@/server/services/scoring-sets';
 import type { UserId } from '@/shared/ids';
 import { EXAMPLE_POSITION, SEED_CATEGORIES, SEED_QUESTION_TYPES } from '@/server/seed/data';
 
@@ -160,6 +160,7 @@ export async function seedInitial(now = new Date()): Promise<SeedResult> {
         difficulty: EXAMPLE_POSITION.difficulty,
         mustAsk: [],
         featuredPerInterview: null,
+        scoringSetId: null,
         scoringFocus: [...c.position.scoringFocus],
       },
       CTX,
@@ -179,19 +180,18 @@ export async function seedInitial(now = new Date()): Promise<SeedResult> {
   }
 
   const scheme = await db.$transaction(async (tx) => {
-    const had = (await tx.scoringScheme.count({ where: { isCurrent: true } })) > 0;
-    const current = await ensureCurrentScoringScheme(tx);
-    if (!had) {
+    const { version, created } = await ensureDefaultScoringVersion(tx);
+    if (created) {
       await writeAudit(tx, {
         actorId: actor.userId,
         action: 'scoring_scheme.seed',
-        targetType: 'scoring_scheme',
-        targetId: current.id,
-        after: { versionNo: current.versionNo },
+        targetType: 'scoring_set',
+        targetId: version.setId,
+        after: { versionNo: version.versionNo },
         ip: CTX.ip,
       });
     }
-    return !had;
+    return created;
   });
   result.created.scoringScheme = scheme;
   if (!scheme) result.skipped.push('評分維度已經存在');

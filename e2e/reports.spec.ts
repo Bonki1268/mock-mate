@@ -37,12 +37,20 @@ async function seedReportData(stamp: number): Promise<Seeded> {
     const one = async (sql: string, params: unknown[] = []) =>
       (await c.query<{ id: string }>(sql, params)).rows[0]?.id;
 
-    const scheme =
-      (await one('SELECT id FROM scoring_schemes WHERE is_current')) ??
+    // 用全站預設那套的目前版本；剛清空的資料庫還沒有時建一套。
+    const set =
+      (await one('SELECT id FROM scoring_sets WHERE is_default')) ??
       (await one(
-        `INSERT INTO scoring_schemes (id, version_no, is_current, created_by, updated_at)
-         VALUES (gen_random_uuid(), 1, true, $1, now()) RETURNING id`,
+        `INSERT INTO scoring_sets (id, name, is_default, created_by, updated_at)
+         VALUES (gen_random_uuid(), '通用', true, $1, now()) RETURNING id`,
         [CREATOR],
+      ))!;
+    const scheme =
+      (await one('SELECT id FROM scoring_schemes WHERE is_current AND set_id = $1', [set])) ??
+      (await one(
+        `INSERT INTO scoring_schemes (id, set_id, version_no, is_current, created_by, updated_at)
+         VALUES (gen_random_uuid(), $1, 1, true, $2, now()) RETURNING id`,
+        [set, CREATOR],
       ))!;
     const rules =
       (await one('SELECT id FROM global_rule_versions WHERE is_current')) ??
@@ -144,9 +152,9 @@ test.describe.serial('報表', () => {
 
     // 一個欄位不正確只略過那一個，系所條件照樣生效，並告訴管理員
     const invalid = new URL(page.url());
-    invalid.searchParams.set('schemeId', 'not-a-uuid');
+    invalid.searchParams.set('setId', 'not-a-uuid');
     await page.goto(invalid.toString());
-    await expect(page.getByText('有些篩選條件不正確，已略過：評分方式版本。')).toBeVisible();
+    await expect(page.getByText('有些篩選條件不正確，已略過：評分設定。')).toBeVisible();
     await expect(card(page, '面試場次')).toHaveText('面試場次3');
 
     await deptSelect(page).selectOption({ label: data.deptB });

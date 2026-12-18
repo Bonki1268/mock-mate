@@ -7,7 +7,11 @@ import { DIFFICULTY_LABEL } from './limits';
  */
 export function versionFields(
   c: StoredContent,
-  names: { type: (id: string) => string; department: (id: string) => string },
+  names: {
+    type: (id: string) => string;
+    department: (id: string) => string;
+    scoringSet: (id: string) => string;
+  },
 ): { label: string; value: string }[] {
   return [
     { label: '職位名稱', value: c.name },
@@ -30,6 +34,10 @@ export function versionFields(
     {
       label: '每場精選題',
       value: c.featuredPerInterview === null ? '沿用類別設定' : `${c.featuredPerInterview} 題`,
+    },
+    {
+      label: '評分設定',
+      value: c.scoringSetId === null ? '沿用類別' : names.scoringSet(c.scoringSetId),
     },
     { label: '評分重點', value: c.scoringFocus.map((f, i) => `${i + 1}. ${f}`).join('\n') },
     {

@@ -18,20 +18,28 @@ import { SCORING_LIMITS } from '@/shared/schemas/scoring';
 
 type Row = { name: string; description: string; weight: string };
 type Props = {
-  baseVersionId: string | null;
   dimensions: { name: string; description: string; weight: number }[];
-};
+} & (
+  | { mode: 'edit'; setId: string; baseVersionId: string | null }
+  /** 新增一套：多一個名稱欄位，建立後進到這套的頁面。 */
+  | { mode: 'create' }
+);
 
 const toRows = (dims: Props['dimensions']): Row[] =>
   dims.map((d) => ({ name: d.name, description: d.description, weight: String(d.weight) }));
 
-/** 評分維度表單（SCO-01）：每次儲存產生新版本，之後的面試才用新版本，舊面試保留當時的維度與權重。 */
-export function ScoringEditor({ baseVersionId, dimensions }: Props) {
+/**
+ * 一套評分設定的維度表單（SCO-01）：每次儲存產生這套的新版本，之後的面試才用新版本，
+ * 舊面試保留當時的維度與權重。新增一套時同一個表單多填名稱。
+ */
+export function ScoringEditor(props: Props) {
+  const { dimensions } = props;
   const router = useRouter();
   const toast = useToast();
   const initial = toRows(dimensions);
   const [rows, setRows] = useState<Row[]>(initial);
-  const dirty = JSON.stringify(rows) !== JSON.stringify(initial);
+  const [name, setName] = useState('');
+  const dirty = JSON.stringify(rows) !== JSON.stringify(initial) || name !== '';
   const warning = useUnsavedWarning(dirty);
 
   const weights = rows.map((r) => (/^\d+$/.test(r.weight) ? Number(r.weight) : NaN));
@@ -39,23 +47,30 @@ export function ScoringEditor({ baseVersionId, dimensions }: Props) {
   const valid =
     rows.length >= SCORING_LIMITS.dimensionsMin &&
     rows.every((r, i) => r.name.trim() && r.description.trim() && weights[i]! >= 1) &&
-    total === SCORING_LIMITS.weightTotal;
+    total === SCORING_LIMITS.weightTotal &&
+    (props.mode === 'edit' || name.trim() !== '');
 
   const save = useMutation({
-    mutationFn: () =>
-      api('/api/admin/scoring', {
-        body: {
-          baseVersionId,
-          dimensions: rows.map((r, i) => ({
-            name: r.name,
-            description: r.description,
-            weight: weights[i],
-          })),
-        },
-      }),
-    onSuccess: () => {
-      toast.success('已儲存評分設定，並產生新的版本。');
-      router.refresh();
+    mutationFn: () => {
+      const dims = rows.map((r, i) => ({
+        name: r.name,
+        description: r.description,
+        weight: weights[i],
+      }));
+      return props.mode === 'create'
+        ? api<{ id: string }>('/api/admin/scoring', { body: { name, dimensions: dims } })
+        : api<{ id: string }>(`/api/admin/scoring/${props.setId}/versions`, {
+            body: { baseVersionId: props.baseVersionId, dimensions: dims },
+          });
+    },
+    onSuccess: (created) => {
+      if (props.mode === 'create') {
+        toast.success('已新增評分設定。到類別或職位指定它，之後的面試就會用這套評分。');
+        router.push(`/admin/scoring/${created.id}`);
+      } else {
+        toast.success('已儲存評分設定，並產生新的版本。');
+        router.refresh();
+      }
     },
   });
   const edit = (index: number, patch: Partial<Row>) =>
@@ -70,6 +85,22 @@ export function ScoringEditor({ baseVersionId, dimensions }: Props) {
       }}
     >
       {warning}
+      {props.mode === 'create' && (
+        <Card className="flex flex-col gap-4">
+          <CardTitle>名稱</CardTitle>
+          <Field
+            label="評分設定名稱"
+            help="例如「技術職」「業務職」。類別與職位的選單、報表與匯出都用這個名稱。"
+            className="max-w-xl"
+          >
+            <Input
+              value={name}
+              maxLength={SCORING_LIMITS.setNameMax}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </Field>
+        </Card>
+      )}
       <Card className="flex flex-col gap-4">
         <CardTitle>評分維度</CardTitle>
         <p className="text-ink-soft">
@@ -142,9 +173,12 @@ export function ScoringEditor({ baseVersionId, dimensions }: Props) {
         alwaysVisible
         dirty={dirty}
         saving={save.isPending}
-        saveLabel="儲存評分設定"
+        saveLabel={props.mode === 'create' ? '建立評分設定' : '儲存評分設定'}
         canSave={valid}
-        onReset={() => setRows(initial)}
+        onReset={() => {
+          setRows(initial);
+          setName('');
+        }}
       >
         <span
           role="status"

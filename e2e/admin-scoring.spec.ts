@@ -8,7 +8,7 @@ import type { Page } from '@playwright/test';
 // 上一次的成功提示會留 3 秒，送出中按鈕本來就停用，都不能當作完成的訊號。
 async function saveScoring(page: Page) {
   const saved = page.waitForResponse(
-    (r) => r.url().endsWith('/api/admin/scoring') && r.request().method() !== 'GET' && r.ok(),
+    (r) => /\/api\/admin\/scoring\/[^/]+\/versions$/.test(r.url()) && r.ok(),
   );
   await page.getByRole('button', { name: '儲存評分設定' }).click();
   await saved;
@@ -21,6 +21,11 @@ test('評分設定：權重合計不是 100 不能儲存，儲存後出現新版
   await signIn(page, ADMIN.email, ADMIN.password);
   await page.goto('/admin/scoring');
   await expect(page.getByRole('heading', { name: '評分設定' })).toBeVisible();
+  await page
+    .getByRole('row', { name: /全站預設/ })
+    .getByRole('link')
+    .click();
+  await expect(page.getByRole('heading', { name: '通用' })).toBeVisible();
   await expect(page.getByText('權重合計 100，要 100')).toBeVisible();
 
   const stamp = Date.now();

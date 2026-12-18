@@ -10,18 +10,26 @@ export async function seedReportBase() {
   const rules = await db.globalRuleVersion.create({
     data: { versionNo: 1, bannedTopics: [], tone: 't', createdBy },
   });
-  return { createdBy, categoryId: category.id, rulesId: rules.id };
+  const set = await db.scoringSet.create({
+    data: { name: '通用', isDefault: true, createdBy },
+  });
+  return { createdBy, categoryId: category.id, rulesId: rules.id, setId: set.id };
+}
+
+export async function seedScoringSet(base: ReportBase, name: string) {
+  return getDb().scoringSet.create({ data: { name, createdBy: base.createdBy } });
 }
 export type ReportBase = Awaited<ReturnType<typeof seedReportBase>>;
 
 export async function seedScheme(
   base: ReportBase,
   versionNo: number,
-  opts: { isCurrent?: boolean; createdAt?: Date; dimensions?: string[] } = {},
+  opts: { isCurrent?: boolean; createdAt?: Date; dimensions?: string[]; setId?: string } = {},
 ) {
   const names = opts.dimensions ?? ['專業能力', '溝通表達'];
   return getDb().scoringScheme.create({
     data: {
+      setId: opts.setId ?? base.setId,
       versionNo,
       isCurrent: opts.isCurrent ?? false,
       createdBy: base.createdBy,

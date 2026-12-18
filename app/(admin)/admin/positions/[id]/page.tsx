@@ -58,6 +58,7 @@ export default async function PositionPage({
     const versions = await listPositionVersions(actor, id).catch(notFoundOnMiss);
     const typeNames = new Map(options.types.map((t) => [t.id, t.name]));
     const deptNames = new Map(options.departments.map((d) => [d.id, d.name]));
+    const setNames = new Map(options.scoringSets.map((s) => [s.id, s.name]));
     const entries: VersionEntry[] = versions.map((v) => ({
       id: v.id,
       versionNo: v.versionNo,
@@ -67,6 +68,7 @@ export default async function PositionPage({
       fields: versionFields(v.content, {
         type: (typeId) => typeNames.get(typeId) ?? '（未知題型）',
         department: (deptId) => deptNames.get(deptId) ?? '（其他系所）',
+        scoringSet: (setId) => setNames.get(setId) ?? '（未知的評分設定）',
       }),
     }));
     return (
@@ -107,6 +109,8 @@ export default async function PositionPage({
     mustAsk: c.mustAsk,
     featuredMode: c.featuredPerInterview === null ? 'category' : 'custom',
     featuredCount: String(c.featuredPerInterview ?? 0),
+    scoringMode: c.scoringSetId === null ? 'category' : 'custom',
+    scoringSetId: c.scoringSetId ?? '',
     scoringFocus: c.scoringFocus,
   };
   return (
@@ -124,6 +128,7 @@ export default async function PositionPage({
       departments={options.departments}
       fixedDepartment={own ? { id: own.id, name: own.name } : undefined}
       fallbackCounts={options.fallbackCounts}
+      scoringSets={options.scoringSets}
       tabs={tabs}
       back={back}
     />

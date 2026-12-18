@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { getDb } from '@/server/db';
 import { GET as dashboardRoute } from '@/app/api/admin/dashboard/route';
-import { getDashboard, resolveStatsFilter } from '@/server/services/stats';
+import { dimensionAverages, getDashboard, resolveStatsFilter } from '@/server/services/stats';
 import { requestAs, resetDb, seedCohort, seedDepartment, seedUser } from './helpers/db';
 import {
   seedReportBase,
@@ -9,6 +9,7 @@ import {
   seedReportPosition,
   seedReportStudent,
   seedScheme,
+  seedScoringSet,
   type ReportBase,
 } from './helpers/report';
 
@@ -67,7 +68,8 @@ describe('哪些面試列入統計', () => {
       averageRating: null,
       ratingCount: 0,
     });
-    expect(d.filter.schemeId).toBeNull();
+    expect(d.filter.setId).toBeUndefined();
+    expect(d.dimensions).toBeNull();
     expect(d.byDepartment).toEqual([]);
   });
 
@@ -175,58 +177,87 @@ describe('篩選', () => {
   });
 });
 
-describe('評分方式版本', () => {
-  async function twoVersions() {
+describe('評分設定', () => {
+  /** 「通用」兩個版本（維度改過）各一場，「技術職」一場。 */
+  async function twoSets() {
     const dept = await seedDepartment('資工系');
-    const v1 = await seedScheme(base, 1, { createdAt: new Date('2026-10-05T10:00:00+08:00') });
+    const v1 = await seedScheme(base, 1, { dimensions: ['專業能力', '溝通表達'] });
     const v2 = await seedScheme(base, 2, {
       isCurrent: true,
-      createdAt: new Date('2026-11-20T10:00:00+08:00'),
+      dimensions: ['溝通表達', '團隊合作'],
+    });
+    const tech = await seedScoringSet(base, '技術職');
+    const t1 = await seedScheme(base, 1, {
+      isCurrent: true,
+      setId: tech.id,
+      dimensions: ['程式能力'],
     });
     const pos = await seedReportPosition(base, '職位');
     const s1 = await seedReportStudent(dept.id);
     const s2 = await seedReportStudent(dept.id);
-    const mk = (studentId: string, schemeId: string, totalScore: number, startedAt: string) =>
+    const mk = (
+      studentId: string,
+      scheme: Awaited<ReturnType<typeof seedScheme>>,
+      totalScore: number,
+      scores: number[],
+    ) =>
       seedReportInterview(base, {
         studentId,
         versionId: pos.versionId,
-        schemeId,
+        schemeId: scheme.id,
         totalScore,
-        startedAt: new Date(startedAt),
+        scores: scheme.dimensions
+          .toSorted((a, b) => a.sortOrder - b.sortOrder)
+          .map((d, i) => ({ dimensionId: d.id, score: scores[i]! })),
       });
-    await mk(s1.id, v1.id, 50, '2026-10-20T10:00:00+08:00');
-    await mk(s2.id, v2.id, 90, '2026-12-02T10:00:00+08:00');
-    await mk(s2.id, v2.id, 80, '2026-12-03T10:00:00+08:00');
-    return { v1, v2 };
+    await mk(s1.id, v1, 50, [40, 60]);
+    await mk(s2.id, v2, 90, [80, 100]);
+    await mk(s2.id, t1, 70, [70]);
+    return { tech };
   }
 
-  it('預設只算目前版本的分數，場次與人數不分版本', async () => {
-    const { v2 } = await twoVersions();
+  it('沒選評分設定時總分跨套一起算，不算各維度', async () => {
+    await twoSets();
     const d = await dashboard(root);
-    expect(d.filter.schemeId).toBe(v2.id);
-    expect(d.cards).toMatchObject({ students: 2, interviews: 3, averageScore: 85 });
-    expect(d.byPosition[0]).toMatchObject({ average: 85, count: 2 });
+    expect(d.cards).toMatchObject({ students: 2, interviews: 3, averageScore: 70 });
+    expect(d.dimensions).toBeNull();
+    expect(d.sets.map((s) => s.name)).toEqual(['通用', '技術職']);
   });
 
-  it('可以選舊版本；兩版都有已評分面試時，標示最後一次修改的日期與目前顯示的版本', async () => {
-    const { v1, v2 } = await twoVersions();
-    const d = await dashboard(root, { schemeId: v1.id });
-    expect(d.cards).toMatchObject({ interviews: 3, averageScore: 50 });
-    expect(d.schemeNotice).toEqual({ changedAt: v2.createdAt, versionNo: 1 });
-    expect(d.schemes.map((s) => s.versionNo)).toEqual([2, 1]);
+  it('選一套：總分與各維度只算用這套（任何版本）評分的面試，維度用名稱對齊、新版本的在前', async () => {
+    const { tech } = await twoSets();
+    const general = await dashboard(root, { setId: base.setId });
+    expect(general.cards).toMatchObject({ interviews: 3, averageScore: 70 });
+    expect(general.dimensions).toEqual([
+      { name: '溝通表達', average: 70, count: 2 },
+      { name: '團隊合作', average: 100, count: 1 },
+      { name: '專業能力', average: 40, count: 1 },
+    ]);
+    const techOnly = await dashboard(root, { setId: tech.id });
+    expect(techOnly.cards.averageScore).toBe(70);
+    expect(techOnly.dimensions).toEqual([{ name: '程式能力', average: 70, count: 1 }]);
+    expect(techOnly.byPosition[0]).toMatchObject({ average: 70, count: 1 });
   });
 
-  it('範圍內只有一版有已評分面試時不顯示提示', async () => {
-    const { v2 } = await twoVersions();
-    const d = await dashboard(root, { from: '2026-12-01' });
-    expect(d.schemeNotice).toBeNull();
-    expect(d.filter.schemeId).toBe(v2.id);
+  it('維度平均的排序：最新用到的版本在前，同版本依維度順序', () => {
+    expect(
+      dimensionAverages([
+        { name: '舊', sortOrder: 0, versionNo: 1, score: 10 },
+        { name: '乙', sortOrder: 1, versionNo: 2, score: 20 },
+        { name: '甲', sortOrder: 0, versionNo: 2, score: 30 },
+        { name: '甲', sortOrder: 3, versionNo: 1, score: 50 },
+      ]).map((d) => [d.name, d.average]),
+    ).toEqual([
+      ['甲', 40],
+      ['乙', 20],
+      ['舊', 10],
+    ]);
   });
 
-  it('不存在的版本回 404', async () => {
-    await twoVersions();
+  it('不存在的評分設定回 404', async () => {
+    await twoSets();
     await expect(
-      resolveStatsFilter(root, { schemeId: '00000000-0000-4000-8000-000000000000' }),
+      resolveStatsFilter(root, { setId: '00000000-0000-4000-8000-000000000000' }),
     ).rejects.toMatchObject({ status: 404 });
   });
 });

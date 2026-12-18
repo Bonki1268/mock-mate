@@ -5,6 +5,7 @@ import { versionFields } from '@/shared/positions/format';
 const names = {
   type: (id: string) => ({ t1: '技術', t2: '行為' })[id] ?? id,
   department: (id: string) => ({ d1: '資工系', d2: '企管系' })[id] ?? id,
+  scoringSet: (id: string) => ({ s1: '技術職' })[id] ?? id,
 };
 const content: StoredContent = {
   name: '後端工程師',
@@ -14,6 +15,7 @@ const content: StoredContent = {
   difficulty: 'medium',
   mustAsk: [{ questionTypeId: 't2', content: '請自我介紹。' }],
   featuredPerInterview: null,
+  scoringSetId: null,
   scoringFocus: ['問題分析', '溝通'],
   departments: { all: false, ids: ['d2', 'd1'] },
 };
@@ -30,6 +32,7 @@ describe('版本比對的欄位文字', () => {
       難度: '中等',
       必問題: '1. 行為：請自我介紹。',
       每場精選題: '沿用類別設定',
+      評分設定: '沿用類別',
       評分重點: '1. 問題分析\n2. 溝通',
       適用系所: '企管系、資工系',
     });
@@ -46,7 +49,16 @@ describe('版本比對的欄位文字', () => {
     const b = versionFields(other, names);
     expect(a.filter((f, i) => f.value !== b[i]!.value).map((f) => f.label)).toEqual(['題數']);
     expect(
-      versionFields({ ...content, departments: { all: true, ids: [] } }, names)[8]!.value,
+      versionFields({ ...content, departments: { all: true, ids: [] } }, names).at(-1)!.value,
     ).toBe('全部系所');
+  });
+
+  it('自訂的評分設定顯示那套的名稱，和沿用類別比對時算有變更', () => {
+    const custom = versionFields({ ...content, scoringSetId: 's1' }, names);
+    const inherited = versionFields(content, names);
+    expect(custom.find((f) => f.label === '評分設定')!.value).toBe('技術職');
+    expect(custom.filter((f, i) => f.value !== inherited[i]!.value).map((f) => f.label)).toEqual([
+      '評分設定',
+    ]);
   });
 });

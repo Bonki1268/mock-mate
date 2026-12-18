@@ -60,8 +60,10 @@ export default async function InterviewDetailPage({ params }: { params: Promise<
           <dd>{i.departmentName ?? '—'}</dd>
           <dt className="text-ink-soft">職位版本</dt>
           <dd>第 {i.positionVersionNo} 版</dd>
-          <dt className="text-ink-soft">評分設定版本</dt>
-          <dd>第 {i.schemeVersionNo} 版</dd>
+          <dt className="text-ink-soft">評分設定</dt>
+          <dd className="min-w-0 break-words">
+            {i.schemeName}（第 {i.schemeVersionNo} 版）
+          </dd>
           <dt className="text-ink-soft">開始時間</dt>
           <dd className="tabular">{formatDateTime(i.startedAt)}</dd>
           <dt className="text-ink-soft">完成時間</dt>

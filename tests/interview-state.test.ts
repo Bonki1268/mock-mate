@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { getDb } from '@/server/db';
 import { ensureCurrentGlobalRules } from '@/server/services/global-rules';
 import { transitionInterview } from '@/server/services/interview-state';
-import { ensureCurrentScoringScheme } from '@/server/services/scoring-scheme';
+import { ensureDefaultScoringVersion } from '@/server/services/scoring-sets';
 import { DEFAULT_BANNED_TOPICS, DEFAULT_TONE } from '@/shared/ai/default-rules';
 import { INTERVIEW_STATUSES, TRANSITIONS, canTransition } from '@/shared/interviews/status';
 import { DEFAULT_DIMENSIONS } from '@/shared/scoring/default-scheme';
@@ -97,14 +97,18 @@ describe('預設的版本資料', () => {
     expect(await db.globalRuleVersion.count()).toBe(1);
   });
 
-  it('沒有評分方案時寫入第 1 版：四個維度、權重合計 100', async () => {
+  it('沒有評分設定時建立全站預設「通用」與它的第 1 版：四個維度、權重合計 100', async () => {
     const db = getDb();
     const results = await Promise.all(
-      Array.from({ length: 4 }, () => db.$transaction((tx) => ensureCurrentScoringScheme(tx))),
+      Array.from({ length: 4 }, () => db.$transaction((tx) => ensureDefaultScoringVersion(tx))),
     );
-    expect(new Set(results.map((r) => r.id)).size).toBe(1);
-    const scheme = await db.scoringScheme.findFirstOrThrow({ include: { dimensions: true } });
+    expect(new Set(results.map((r) => r.version.id)).size).toBe(1);
+    expect(results.filter((r) => r.created)).toHaveLength(1);
+    const scheme = await db.scoringScheme.findFirstOrThrow({
+      include: { dimensions: true, set: true },
+    });
     expect(scheme).toMatchObject({ versionNo: 1, isCurrent: true });
+    expect(scheme.set).toMatchObject({ name: '通用', isDefault: true, isActive: true });
     expect(scheme.dimensions.map((d) => d.name).sort()).toEqual(
       DEFAULT_DIMENSIONS.map((d) => d.name).sort(),
     );
@@ -112,10 +116,19 @@ describe('預設的版本資料', () => {
     expect(await db.scoringScheme.count()).toBe(1);
   });
 
-  it('資料庫擋下第二個目前的評分方案', async () => {
+  it('資料庫擋下同一套的第二個目前版本與第二套全站預設；不同套各有自己的目前版本與版本序號', async () => {
     const db = getDb();
-    const data = { createdBy: '00000000-0000-0000-0000-000000000001', isCurrent: true };
-    await db.scoringScheme.create({ data: { ...data, versionNo: 1 } });
-    await expect(db.scoringScheme.create({ data: { ...data, versionNo: 2 } })).rejects.toThrow();
+    const createdBy = '00000000-0000-0000-0000-000000000001';
+    const a = await db.scoringSet.create({ data: { name: '甲', isDefault: true, createdBy } });
+    const b = await db.scoringSet.create({ data: { name: '乙', createdBy } });
+    const data = { createdBy, isCurrent: true };
+    await db.scoringScheme.create({ data: { ...data, setId: a.id, versionNo: 1 } });
+    await expect(
+      db.scoringScheme.create({ data: { ...data, setId: a.id, versionNo: 2 } }),
+    ).rejects.toThrow();
+    await db.scoringScheme.create({ data: { ...data, setId: b.id, versionNo: 1 } });
+    await expect(
+      db.scoringSet.create({ data: { name: '丙', isDefault: true, createdBy } }),
+    ).rejects.toThrow();
   });
 });

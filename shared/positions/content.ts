@@ -91,6 +91,8 @@ export const PositionContentInput = z
       .max(L.questionCountMax, `精選題最多 ${L.questionCountMax} 題。`)
       .nullable()
       .default(null),
+    /** 這個職位用哪一套評分設定；null 代表沿用類別。 */
+    scoringSetId: Uuid.nullable().default(null),
     scoringFocus: z
       .array(
         z
@@ -127,6 +129,8 @@ export type StoredContent = {
   mustAsk: MustAsk[];
   /** null 代表沿用類別；實際抽幾題一律透過 effectiveFeaturedCount 取得。 */
   featuredPerInterview: number | null;
+  /** null 代表沿用類別的評分設定（類別也沒指定時用全站預設）。 */
+  scoringSetId: string | null;
   scoringFocus: string[];
   /** 適用系所；all 為 true 時 ids 是空的（positions.all_departments 不隨版本保存，所以版本自己記）。 */
   departments: { all: boolean; ids: string[] };
@@ -148,6 +152,7 @@ export function storedFromInput(input: PositionContentInput): StoredContent {
     difficulty: input.difficulty,
     mustAsk: input.mustAsk,
     featuredPerInterview: input.featuredPerInterview,
+    scoringSetId: input.scoringSetId,
     scoringFocus: input.scoringFocus,
     departments: input.allDepartments
       ? { all: true, ids: [] }
@@ -164,6 +169,7 @@ export function contentFromRow(row: {
   difficulty: (typeof DIFFICULTIES)[number];
   mustAsk: unknown;
   featuredPerInterview: number | null;
+  scoringSetId: string | null;
   scoringFocus: unknown;
   departmentIds: unknown;
 }): StoredContent {
@@ -175,6 +181,7 @@ export function contentFromRow(row: {
     difficulty: row.difficulty,
     mustAsk: parseMustAsk(row.mustAsk),
     featuredPerInterview: row.featuredPerInterview,
+    scoringSetId: row.scoringSetId,
     scoringFocus: z.array(z.string()).parse(row.scoringFocus),
     departments: StoredDepartments.parse(row.departmentIds),
   };
@@ -208,6 +215,17 @@ export function effectiveFeaturedCount(
   category: { featuredPerInterview: number },
 ): number {
   return version.featuredPerInterview ?? category.featuredPerInterview;
+}
+
+/**
+ * 這個版本實際用哪一套評分設定：職位自訂 → 類別 → 全站預設。面試開始時與表單的「沿用類別」說明都從這裡取。
+ */
+export function effectiveScoringSetId(
+  version: { scoringSetId: string | null },
+  category: { scoringSetId: string | null },
+  defaultSetId: string,
+): string {
+  return version.scoringSetId ?? category.scoringSetId ?? defaultSetId;
 }
 
 export function ratioEntries(typeRatio: TypeRatio): RatioEntry[] {

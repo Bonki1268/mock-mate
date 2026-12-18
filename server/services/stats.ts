@@ -4,6 +4,7 @@ import { AppError } from '@/server/errors';
 import type { Actor } from '@/server/auth/actor';
 import { interviewScope } from '@/server/repos/scope';
 import { listInterviewPositions } from '@/server/services/admin-interviews';
+import { scoringSetOptions, type ScoringSetOption } from '@/server/services/scoring-sets';
 import type { ReportQuery } from '@/shared/schemas/report';
 
 type Admin = Extract<Actor, { role: 'dept_admin' | 'super_admin' }>;
@@ -11,8 +12,8 @@ type Admin = Extract<Actor, { role: 'dept_admin' | 'super_admin' }>;
 const DAY_MS = 86_400_000;
 
 /**
- * 篩選條件。from、to 是台北時間的日期（含當天）；schemeId 是分數只算哪一版評分方式，
- * 系統裡還沒有任何評分方式時是 null（也就沒有任何分數）。
+ * 篩選條件。from、to 是台北時間的日期（含當天）。setId 是分數只算哪一套評分設定（任何版本）；
+ * 沒選時總分跨套一起算，不算各維度（各套的維度不同，放在一起沒有意義）。
  */
 export type StatsFilter = {
   cohortId?: string;
@@ -20,7 +21,7 @@ export type StatsFilter = {
   positionId?: string;
   from?: string;
   to?: string;
-  schemeId: string | null;
+  setId?: string;
 };
 
 const REPORTABLE = {
@@ -77,17 +78,11 @@ export async function resolveStatsFilter(actor: Admin, query: ReportQuery): Prom
   ) {
     throw new AppError('not_found', '找不到這個職位。');
   }
-  const db = getDb();
-  let schemeId: string | null;
-  if (query.schemeId) {
-    const hit = await db.scoringScheme.findUnique({
-      where: { id: query.schemeId },
-      select: { id: true },
-    });
-    if (!hit) throw new AppError('not_found', '找不到這個評分方式版本。');
-    schemeId = hit.id;
-  } else {
-    schemeId = (await db.scoringScheme.findFirst({ where: { isCurrent: true } }))?.id ?? null;
+  if (
+    query.setId &&
+    !(await getDb().scoringSet.findUnique({ where: { id: query.setId }, select: { id: true } }))
+  ) {
+    throw new AppError('not_found', '找不到這套評分設定。');
   }
   return {
     cohortId: query.cohortId,
@@ -95,7 +90,7 @@ export async function resolveStatsFilter(actor: Admin, query: ReportQuery): Prom
     positionId: query.positionId,
     from: query.from,
     to: query.to,
-    schemeId,
+    setId: query.setId,
   };
 }
 
@@ -105,6 +100,7 @@ export type StatRow = {
   totalScore: Prisma.Decimal | null;
   rating: number | null;
   scoringSchemeId: string;
+  scoringSetId: string;
   departmentId: string | null;
   positionId: string;
 };
@@ -115,6 +111,7 @@ export const statRowSelect = {
   totalScore: true,
   rating: true,
   scoringSchemeId: true,
+  scoringScheme: { select: { setId: true } },
   archivedDepartmentId: true,
   student: { select: { departmentId: true } },
   positionVersion: { select: { positionId: true } },
@@ -129,6 +126,7 @@ export function toStatRow(
     totalScore: r.totalScore,
     rating: r.rating,
     scoringSchemeId: r.scoringSchemeId,
+    scoringSetId: r.scoringScheme.setId,
     departmentId: r.student?.departmentId ?? r.archivedDepartmentId,
     positionId: r.positionVersion.positionId,
   };
@@ -148,14 +146,18 @@ export type ReportCards = {
 
 export type BarEntry = { id: string; name: string; average: number; count: number };
 
-function scoredIn(rows: StatRow[], schemeId: string | null): StatRow[] {
+/** 算進平均的場次：已評分；選了評分設定時只算用那套（任何版本）評分的。 */
+function scoredIn(rows: StatRow[], setId: string | undefined): StatRow[] {
   return rows.filter(
-    (r) => r.status === 'scored' && r.totalScore !== null && r.scoringSchemeId === schemeId,
+    (r) =>
+      r.status === 'scored' &&
+      r.totalScore !== null &&
+      (setId === undefined || r.scoringSetId === setId),
   );
 }
 
-export function summarize(rows: StatRow[], schemeId: string | null): ReportCards {
-  const scored = scoredIn(rows, schemeId);
+export function summarize(rows: StatRow[], setId: string | undefined): ReportCards {
+  const scored = scoredIn(rows, setId);
   const ratings = scored.flatMap((r) => (r.rating === null ? [] : [r.rating]));
   return {
     students: new Set(rows.flatMap((r) => (r.studentId ? [r.studentId] : []))).size,
@@ -168,12 +170,12 @@ export function summarize(rows: StatRow[], schemeId: string | null): ReportCards
 
 function barsBy(
   rows: StatRow[],
-  schemeId: string | null,
+  setId: string | undefined,
   key: (r: StatRow) => string | null,
   names: Map<string, string>,
 ): BarEntry[] {
   const groups = Map.groupBy(
-    scoredIn(rows, schemeId).filter((r) => key(r) !== null),
+    scoredIn(rows, setId).filter((r) => key(r) !== null),
     (r) => key(r)!,
   );
   return [...groups]
@@ -197,26 +199,86 @@ async function latestPositionNames(positionIds: string[]): Promise<Map<string, s
   return names;
 }
 
-export type SchemeOption = { id: string; versionNo: number; createdAt: Date; isCurrent: boolean };
+export type DimensionAverage = { name: string; average: number; count: number };
+
+type DimensionRef = { name: string; sortOrder: number; versionNo: number };
+type DimensionScore = DimensionRef & { score: number };
+
+/**
+ * 一套評分設定各版本的維度用名稱對齊後的順序：照最新用到它的版本排，改名或刪掉的舊維度排在後面。
+ * 儀表板的維度平均與匯出的維度欄都用這個順序。
+ */
+export function orderDimensionNames(dims: DimensionRef[]): string[] {
+  const newest = new Map<string, DimensionRef>();
+  for (const d of dims) {
+    const seen = newest.get(d.name);
+    if (!seen || d.versionNo > seen.versionNo) newest.set(d.name, d);
+  }
+  return [...newest.values()]
+    .sort(
+      (a, b) =>
+        b.versionNo - a.versionNo ||
+        a.sortOrder - b.sortOrder ||
+        a.name.localeCompare(b.name, 'zh-TW'),
+    )
+    .map((d) => d.name);
+}
+
+/** 一套評分設定各維度的平均（任何版本，用維度名稱對齊）。 */
+export function dimensionAverages(scores: DimensionScore[]): DimensionAverage[] {
+  const groups = Map.groupBy(scores, (s) => s.name);
+  return orderDimensionNames(scores).map((name) => {
+    const items = groups.get(name)!;
+    return { name, average: mean(items.map((i) => i.score))!, count: items.length };
+  });
+}
+
+/** 範圍內用這套評分的已評分面試的各維度分數。 */
+export async function dimensionScores(
+  actor: Admin,
+  filter: StatsFilter & { setId: string },
+): Promise<DimensionScore[]> {
+  const rows = await getDb().interviewScore.findMany({
+    where: {
+      interview: {
+        AND: [
+          statsWhere(actor, filter),
+          { status: 'scored', totalScore: { not: null }, scoringScheme: { setId: filter.setId } },
+        ],
+      },
+    },
+    select: {
+      score: true,
+      dimension: {
+        select: { name: true, sortOrder: true, scheme: { select: { versionNo: true } } },
+      },
+    },
+  });
+  return rows.map((r) => ({
+    score: Number(r.score),
+    name: r.dimension.name,
+    sortOrder: r.dimension.sortOrder,
+    versionNo: r.dimension.scheme.versionNo,
+  }));
+}
 
 export type Dashboard = {
   filter: StatsFilter;
   cards: ReportCards;
   byDepartment: BarEntry[];
   byPosition: BarEntry[];
-  schemes: SchemeOption[];
-  /** 範圍內有不只一版評分方式的已評分面試時，記下最後一次修改的日期與目前顯示的版本。 */
-  schemeNotice: { changedAt: Date; versionNo: number } | null;
+  sets: ScoringSetOption[];
+  /** 選了評分設定才有；沒選時是 null，畫面只顯示總分。 */
+  dimensions: DimensionAverage[] | null;
 };
 
 export async function getDashboard(actor: Admin, filter: StatsFilter): Promise<Dashboard> {
   const db = getDb();
-  const [found, schemes] = await Promise.all([
+  const setId = filter.setId;
+  const [found, sets, scores] = await Promise.all([
     db.interview.findMany({ where: statsWhere(actor, filter), select: statRowSelect }),
-    db.scoringScheme.findMany({
-      select: { id: true, versionNo: true, createdAt: true, isCurrent: true },
-      orderBy: { versionNo: 'desc' },
-    }),
+    scoringSetOptions(),
+    setId ? dimensionScores(actor, { ...filter, setId }) : null,
   ]);
   const rows = found.map(toStatRow);
 
@@ -229,26 +291,18 @@ export async function getDashboard(actor: Admin, filter: StatsFilter): Promise<D
     latestPositionNames([...new Set(rows.map((r) => r.positionId))]),
   ]);
 
-  const usedSchemes = new Set(
-    rows.filter((r) => r.status === 'scored').map((r) => r.scoringSchemeId),
-  );
-  const selected = schemes.find((s) => s.id === filter.schemeId);
-  const changed = schemes.find((s) => usedSchemes.has(s.id));
   return {
     filter,
-    cards: summarize(rows, filter.schemeId),
+    cards: summarize(rows, setId),
     byDepartment: barsBy(
       rows,
-      filter.schemeId,
+      setId,
       (r) => r.departmentId,
       new Map(departments.map((d) => [d.id, d.name])),
     ),
-    byPosition: barsBy(rows, filter.schemeId, (r) => r.positionId, positionNames),
-    schemes,
-    schemeNotice:
-      usedSchemes.size > 1 && selected && changed
-        ? { changedAt: changed.createdAt, versionNo: selected.versionNo }
-        : null,
+    byPosition: barsBy(rows, setId, (r) => r.positionId, positionNames),
+    sets,
+    dimensions: scores && dimensionAverages(scores),
   };
 }
 

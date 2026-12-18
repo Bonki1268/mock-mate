@@ -8,7 +8,6 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
-import { formatDate } from '@/lib/format';
 import { requirePage } from '@/server/auth/page';
 import { AppError } from '@/server/errors';
 import { getAdminTodos, type TodoView } from '@/server/services/admin-todos';
@@ -73,7 +72,7 @@ const FILTER_LABEL: Record<string, string> = {
   positionId: '職位',
   from: '開始日期',
   to: '結束日期',
-  schemeId: '評分方式版本',
+  setId: '評分設定',
 };
 
 /** 不正確的篩選欄位只略過那一個，並告訴管理員，不要整組清掉、讓畫面默默顯示全部資料。 */
@@ -110,9 +109,10 @@ export default async function AdminDashboardPage({
     getAdminTodos(actor),
   ]);
   const { cards } = dashboard;
+  const selectedSet = dashboard.sets.find((s) => s.id === filter.setId);
   const filtered = Object.values(query).some(Boolean);
   const qs = reportQueryString(query);
-  // 自訂匯出帶著同一組條件（評分方式版本只影響儀表板的平均，不帶）。
+  // 自訂匯出帶著同一組條件（評分設定只影響儀表板的平均，不帶；自訂匯出每套各一張維度工作表）。
   const exportQs = exportFilterParams({
     cohortId: query.cohortId,
     departmentId: query.departmentId,
@@ -148,12 +148,7 @@ export default async function AdminDashboardPage({
           有些篩選條件不正確，已略過：{skipped.map((k) => FILTER_LABEL[k] ?? k).join('、')}。
         </Alert>
       )}
-      <ReportFilters
-        options={options}
-        schemes={dashboard.schemes}
-        filter={filter}
-        filtered={filtered}
-      />
+      <ReportFilters options={options} sets={dashboard.sets} filter={filter} filtered={filtered} />
 
       {cards.interviews === 0 ? (
         <Card>
@@ -181,12 +176,6 @@ export default async function AdminDashboardPage({
         </Card>
       ) : (
         <>
-          {dashboard.schemeNotice && (
-            <Alert variant="info">
-              評分方式在 {formatDate(dashboard.schemeNotice.changedAt)} 修改過，只顯示第{' '}
-              {dashboard.schemeNotice.versionNo} 版的分數。
-            </Alert>
-          )}
           <section aria-label="重點數字" className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
             <StatCard label="使用人數" value={String(cards.students)} />
             <StatCard label="面試場次" value={String(cards.interviews)} />
@@ -217,6 +206,27 @@ export default async function AdminDashboardPage({
               </Card>
             ))}
           </div>
+          {dashboard.dimensions ? (
+            <Card className="flex flex-col gap-4">
+              <CardTitle>各維度平均分數</CardTitle>
+              <p className="text-caption text-ink-soft">
+                只算用「{selectedSet?.name}
+                」評分的面試（包含這套的每個版本）；各版本的維度用名稱對齊，改過名的維度分開計算。
+              </p>
+              {dashboard.dimensions.length === 0 ? (
+                <p className="text-ink-soft">這個條件下還沒有用這套評分的面試。</p>
+              ) : (
+                <ScoreBarChart
+                  title="各維度平均分數"
+                  data={dashboard.dimensions.map((d) => ({ id: d.name, ...d }))}
+                />
+              )}
+            </Card>
+          ) : (
+            <p className="text-caption text-ink-soft">
+              平均分數包含所有評分設定的面試。要看各維度的平均，請在上方選一套評分設定。
+            </p>
+          )}
         </>
       )}
     </div>

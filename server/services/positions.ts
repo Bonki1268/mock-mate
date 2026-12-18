@@ -12,6 +12,7 @@ import {
   type Shortage,
 } from '@/server/services/fallback-check';
 import { currentBannedTopics } from '@/server/services/global-rules';
+import { assertSetSelectable, scoringSetOptions } from '@/server/services/scoring-sets';
 import { positionScope } from '@/server/repos/scope';
 import { fixedQuestionProblem, forbiddenProblem } from '@/shared/positions/fixed-questions';
 import {
@@ -149,6 +150,7 @@ type Draft = { categoryId: string; content: StoredContent };
 /**
  * 儲存、還原與上架共用：類別與題型都要是啟用中、適用系所都要存在；系所管理員只能設定本系。
  * 沿用類別比例的版本，類別要有預設比例。必問題與精選題要放得進題數，必問題不能碰到禁問主題。
+ * 自訂的評分設定要是啟用中的。
  * 回傳這份內容實際用的題型比例與類別。
  * mode 不是 save 時訊息改成還原或上架的說法，因為使用者不是在改欄位。
  */
@@ -208,6 +210,13 @@ export async function assertDraftUsable(
           : '系所管理員只能把職位設定為適用本系。',
       );
     }
+  }
+  if (content.scoringSetId !== null) {
+    await assertSetSelectable(tx, content.scoringSetId, (name) =>
+      mode === 'save'
+        ? '你選的評分設定不存在或已經停用，請重新選擇。'
+        : `這個內容用的評分設定${name ? `「${name}」` : ''}已經停用，無法${mode === 'restore' ? '還原' : '上架'}。請先到評分設定啟用，或編輯職位改選其他評分設定後儲存。`,
+    );
   }
   await assertFixedQuestionsUsable(tx, content, ratio, category, mode);
   return { typeRatio: ratio, category };
@@ -320,6 +329,7 @@ async function writeVersion(
       questionCount: content.questionCount,
       typeRatio: content.typeRatio ?? Prisma.DbNull,
       featuredPerInterview: content.featuredPerInterview,
+      scoringSetId: content.scoringSetId,
       mustAsk: content.mustAsk,
       difficulty: content.difficulty,
       scoringFocus: content.scoringFocus,
@@ -525,10 +535,10 @@ export async function activePositionsInCategory(db: Tx, categoryId: string) {
 
 // ---------- 表單需要的選項 ----------
 
-/** 職位表單的下拉選項與各類別的備用題數量（右側面板即時比對用）。 */
+/** 職位表單的下拉選項、評分設定與各類別的備用題數量（右側面板即時比對用）。 */
 export async function positionFormOptions(actor: LibraryActor) {
   const db = getDb();
-  const [categories, types, departments, counts] = await Promise.all([
+  const [categories, types, departments, counts, scoringSets] = await Promise.all([
     db.positionCategory.findMany({ orderBy: [{ isActive: 'desc' }, { name: 'asc' }] }),
     db.questionType.findMany({
       orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
@@ -542,6 +552,7 @@ export async function positionFormOptions(actor: LibraryActor) {
       where: { isActive: true },
       _count: true,
     }),
+    scoringSetOptions(),
   ]);
   const fallbackCounts: Record<string, Record<string, number>> = {};
   for (const row of counts) {
@@ -555,9 +566,11 @@ export async function positionFormOptions(actor: LibraryActor) {
       defaultTypeRatio: parseTypeRatio(c.defaultTypeRatio),
       featuredPerInterview: c.featuredPerInterview,
       mustAsk: parseMustAsk(c.mustAsk),
+      scoringSetId: c.scoringSetId,
     })),
     types: types.map((t) => ({ id: t.id, name: t.name, isActive: t.isActive })),
     departments: departments.map((d) => ({ id: d.id, name: d.name, isActive: d.isActive })),
     fallbackCounts,
+    scoringSets,
   };
 }
