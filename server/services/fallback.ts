@@ -15,7 +15,7 @@ import {
 import { fallbackEditScope, positionScope } from '@/server/repos/scope';
 import type { QuestionTypeId } from '@/shared/ids';
 import { allocateQuestions } from '@/shared/positions/allocation';
-import { contentFromRow, ratioEntries } from '@/shared/positions/content';
+import { contentFromRow, effectiveTypeRatio, ratioEntries } from '@/shared/positions/content';
 import type { FallbackCreate, FallbackListQuery, FallbackUpdate } from '@/shared/schemas/library';
 
 type Ctx = { ip: string };
@@ -142,7 +142,7 @@ async function positionsAffectedByRemoval(
 ): Promise<AffectedPosition[]> {
   const positions = await tx.position.findMany({
     where: { categoryId, status: 'active' },
-    include: { currentVersion: true },
+    include: { currentVersion: true, category: true },
   });
   const order = await questionTypeOrder(tx);
   const counts = await fallbackCounts(tx, categoryId);
@@ -152,9 +152,11 @@ async function positionsAffectedByRemoval(
     if (!p.currentVersion) continue;
     const content = contentFromRow(p.currentVersion);
     const need =
-      allocateQuestions(content.questionCount, ratioEntries(content.typeRatio), order).get(
-        typeId as QuestionTypeId,
-      ) ?? 0;
+      allocateQuestions(
+        content.questionCount,
+        ratioEntries(effectiveTypeRatio(content, p.category)),
+        order,
+      ).get(typeId as QuestionTypeId) ?? 0;
     if (need > 0 && have - 1 < need) affected.push({ id: p.id, name: content.name, need, have });
   }
   return affected.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
@@ -298,7 +300,10 @@ export async function listShortageReports(actor: LibraryActor): Promise<Shortage
     const content = contentFromRow(p.currentVersion);
     const shortages = await fallbackShortage(db, {
       categoryId: p.categoryId,
-      need: await questionNeed(db, content),
+      need: await questionNeed(db, {
+        questionCount: content.questionCount,
+        typeRatio: effectiveTypeRatio(content, p.category),
+      }),
     });
     if (shortages.length === 0) continue;
     const report = reports.get(p.categoryId) ?? {

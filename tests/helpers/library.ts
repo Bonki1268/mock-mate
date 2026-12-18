@@ -67,7 +67,7 @@ export type Input = {
   departmentIds: string[];
   description: string;
   questionCount: number;
-  typeRatio: { typeId: string; percent: number }[];
+  typeRatio: { typeId: string; percent: number }[] | null;
   difficulty: 'easy' | 'medium' | 'hard';
   scoringFocus: string[];
 };

@@ -1,14 +1,27 @@
+import { Prisma } from '@/server/generated/prisma/client';
 import { getDb } from '@/server/db';
 import { writeAudit } from '@/server/audit';
 import { AppError } from '@/server/errors';
 import { requireUuid } from '@/server/services/ids';
 import { LIBRARY_LOCK, lockKey } from '@/server/services/locks';
+import { fallbackShortage, questionNeed, type Shortage } from '@/server/services/fallback-check';
 import { activePositionsInCategory, activePositionsUsingType } from '@/server/services/positions';
 import type { Actor } from '@/server/auth/actor';
-import type { CategoryUpdate, QuestionTypeUpdate } from '@/shared/schemas/library';
+import {
+  effectiveTypeRatio,
+  parseTypeRatio,
+  ratioFromInput,
+  type TypeRatio,
+} from '@/shared/positions/content';
+import type {
+  CategoryRatioUpdate,
+  CategoryUpdate,
+  QuestionTypeUpdate,
+} from '@/shared/schemas/library';
 
 type SuperAdmin = Extract<Actor, { role: 'super_admin' }>;
 type Ctx = { ip: string };
+type Tx = Prisma.TransactionClient;
 
 /** 仍被上架中的職位使用就不能停用；列出這些職位，管理員才知道要先改哪裡。 */
 function inUse(what: string, positions: { id: string; name: string }[]) {
@@ -157,6 +170,7 @@ export async function listCategories() {
     id: c.id,
     name: c.name,
     isActive: c.isActive,
+    defaultTypeRatio: parseTypeRatio(c.defaultTypeRatio),
     positionCount: c._count.positions,
     activePositionCount: activeBy.get(c.id) ?? 0,
   }));
@@ -214,4 +228,131 @@ export async function updateCategory(
     });
     return after;
   });
+}
+
+// ---------- 類別的預設題型比例 ----------
+
+export type InheritingPosition = {
+  id: string;
+  name: string;
+  status: 'active' | 'disabled';
+  questionCount: number;
+};
+
+/** 目前版本沿用這個類別比例的職位。 */
+async function inheritingPositions(tx: Tx, categoryId: string): Promise<InheritingPosition[]> {
+  const rows = await tx.position.findMany({
+    where: { categoryId, currentVersion: { typeRatio: { equals: Prisma.DbNull } } },
+    include: { currentVersion: true },
+  });
+  return rows
+    .map((p) => ({
+      id: p.id,
+      name: p.currentVersion!.name,
+      status: p.status,
+      questionCount: p.currentVersion!.questionCount,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
+}
+
+/** 類別比例頁要的資料：類別、題型清單、沿用中的職位與這個類別各題型的備用題數量。 */
+export async function getCategoryRatio(id: string) {
+  requireUuid(id, NO_CATEGORY);
+  const db = getDb();
+  const category = await db.positionCategory.findUnique({ where: { id } });
+  if (!category) throw new AppError('not_found', NO_CATEGORY);
+  const [types, positions, counts] = await Promise.all([
+    listQuestionTypes(),
+    inheritingPositions(db, id),
+    db.fallbackQuestion.groupBy({
+      by: ['questionTypeId'],
+      where: { categoryId: id, isActive: true },
+      _count: true,
+    }),
+  ]);
+  return {
+    category: {
+      id: category.id,
+      name: category.name,
+      isActive: category.isActive,
+      defaultTypeRatio: parseTypeRatio(category.defaultTypeRatio),
+    },
+    types: types.map((t) => ({ id: t.id, name: t.name, isActive: t.isActive })),
+    positions,
+    fallbackCounts: Object.fromEntries(counts.map((c) => [c.questionTypeId, c._count])),
+  };
+}
+
+export type RatioShortage = { id: string; name: string; shortages: Shortage[] };
+
+/**
+ * 設定類別的預設題型比例。沿用中的職位下一場面試就用新比例，所以先檢查上架中的那些備用題夠不夠；
+ * 不夠時列出職位，管理員確認（confirmShortage）後才儲存。停用中的職位上架時才檢查。
+ */
+export async function setCategoryRatio(
+  actor: SuperAdmin,
+  id: string,
+  input: CategoryRatioUpdate,
+  ctx: Ctx,
+) {
+  requireUuid(id, NO_CATEGORY);
+  const ratio = ratioFromInput(input.typeRatio);
+  return getDb().$transaction(async (tx) => {
+    await lockKey(tx, LIBRARY_LOCK);
+    const before = await tx.positionCategory.findUnique({ where: { id } });
+    if (!before) throw new AppError('not_found', NO_CATEGORY);
+    await assertTypesActive(tx, ratio);
+
+    const category = { name: before.name, defaultTypeRatio: ratio };
+    const short: RatioShortage[] = [];
+    for (const p of await inheritingPositions(tx, id)) {
+      if (p.status !== 'active') continue;
+      const need = await questionNeed(tx, {
+        questionCount: p.questionCount,
+        typeRatio: effectiveTypeRatio({ typeRatio: null }, category),
+      });
+      const shortages = await fallbackShortage(tx, { categoryId: id, need });
+      if (shortages.length > 0) short.push({ id: p.id, name: p.name, shortages });
+    }
+    if (short.length > 0 && !input.confirmShortage) {
+      throw new AppError(
+        'conflict',
+        `改成這個比例後，${short.map((p) => `「${p.name}」`).join('、')}的備用題會不夠。確認後仍可儲存，但 AI 出題失敗時這些職位的面試會開不成。`,
+        { kind: 'ratio_shortage', positions: short },
+      );
+    }
+
+    const after = await tx.positionCategory.update({
+      where: { id },
+      data: { defaultTypeRatio: ratio },
+    });
+    await writeAudit(tx, {
+      actorId: actor.userId,
+      action: 'category.update',
+      targetType: 'position_category',
+      targetId: id,
+      before: { defaultTypeRatio: parseTypeRatio(before.defaultTypeRatio) },
+      after: {
+        defaultTypeRatio: ratio,
+        ...(short.length > 0 ? { confirmedShortage: short.map((p) => p.name) } : {}),
+      },
+      ip: ctx.ip,
+    });
+    return { id: after.id, defaultTypeRatio: ratio };
+  });
+}
+
+async function assertTypesActive(tx: Tx, ratio: TypeRatio) {
+  const ids = Object.keys(ratio);
+  const types = await tx.questionType.findMany({ where: { id: { in: ids } } });
+  if (types.length !== ids.length) {
+    throw new AppError('validation_error', '你選的題型不存在，請重新整理頁面後再選擇。');
+  }
+  const inactive = types.filter((t) => !t.isActive).map((t) => `「${t.name}」`);
+  if (inactive.length > 0) {
+    throw new AppError(
+      'validation_error',
+      `題型${inactive.join('、')}已經停用，不能用在預設比例。請改選其他題型。`,
+    );
+  }
 }

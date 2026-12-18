@@ -50,6 +50,7 @@ export async function createFullInterview(
     data: {
       studentId,
       positionVersionId: version.id,
+      typeRatioUsed: {},
       globalRuleVersionId: rules.id,
       scoringSchemeId: scheme.id,
       status,

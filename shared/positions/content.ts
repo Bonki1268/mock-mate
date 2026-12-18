@@ -5,6 +5,34 @@ import { DIFFICULTIES, POSITION_LIMITS as L } from './limits';
 
 const Uuid = z.uuid('選擇不正確，請重新選擇。');
 
+/** 題型比例的編輯格式；職位表單與類別的預設比例共用。合計須為 100，題型不重複。 */
+export const TypeRatioInput = z
+  .array(
+    z.object({
+      typeId: Uuid,
+      percent: z
+        .number('請填寫比例。')
+        .int('比例要是整數。')
+        .min(1, '比例最少 1%，不需要的題型請移除。')
+        .max(100, '比例最多 100%。'),
+    }),
+  )
+  .min(1, '請至少選一個題型。')
+  .superRefine((rows, ctx) => {
+    const ids = rows.map((r) => r.typeId);
+    if (new Set(ids).size !== ids.length) {
+      ctx.addIssue({ code: 'custom', message: '同一個題型只能出現一次。' });
+    }
+    const total = rows.reduce((sum, r) => sum + r.percent, 0);
+    if (total !== 100) {
+      ctx.addIssue({ code: 'custom', message: `題型比例合計要等於 100%，目前是 ${total}%。` });
+    }
+  });
+export type TypeRatioInput = z.infer<typeof TypeRatioInput>;
+
+/** 存在資料庫的題型比例：鍵為 question_types.id，值為百分比，合計 100。 */
+export type TypeRatio = Record<string, number>;
+
 /** 表單與 API 的職位內容；儲存時整份寫成新的版本（JOB-05）。 */
 export const PositionContentInput = z
   .object({
@@ -26,18 +54,8 @@ export const PositionContentInput = z
       .int('題數要是整數。')
       .min(L.questionCountMin, `題數最少 ${L.questionCountMin} 題。`)
       .max(L.questionCountMax, `題數最多 ${L.questionCountMax} 題。`),
-    typeRatio: z
-      .array(
-        z.object({
-          typeId: Uuid,
-          percent: z
-            .number('請填寫比例。')
-            .int('比例要是整數。')
-            .min(1, '比例最少 1%，不需要的題型請移除。')
-            .max(100, '比例最多 100%。'),
-        }),
-      )
-      .min(1, '請至少選一個題型。'),
+    /** null 代表沿用類別的預設題型比例。 */
+    typeRatio: TypeRatioInput.nullable(),
     difficulty: z.enum(DIFFICULTIES, { error: '請選擇難度。' }),
     scoringFocus: z
       .array(
@@ -51,18 +69,6 @@ export const PositionContentInput = z
       .max(L.scoringFocusMax, `評分重點最多 ${L.scoringFocusMax} 條。`),
   })
   .superRefine((v, ctx) => {
-    const ids = v.typeRatio.map((r) => r.typeId);
-    if (new Set(ids).size !== ids.length) {
-      ctx.addIssue({ code: 'custom', path: ['typeRatio'], message: '同一個題型只能出現一次。' });
-    }
-    const total = v.typeRatio.reduce((sum, r) => sum + r.percent, 0);
-    if (total !== 100) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['typeRatio'],
-        message: `題型比例合計要等於 100%，目前是 ${total}%。`,
-      });
-    }
     if (!v.allDepartments && v.departmentIds.length === 0) {
       ctx.addIssue({
         code: 'custom',
@@ -81,15 +87,16 @@ export type StoredContent = {
   name: string;
   description: string;
   questionCount: number;
-  /** 鍵為 question_types.id，值為百分比，合計 100。 */
-  typeRatio: Record<string, number>;
+  /** null 代表沿用類別的預設比例；實際用的比例一律透過 effectiveTypeRatio 取得。 */
+  typeRatio: TypeRatio | null;
   difficulty: (typeof DIFFICULTIES)[number];
   scoringFocus: string[];
   /** 適用系所；all 為 true 時 ids 是空的（positions.all_departments 不隨版本保存，所以版本自己記）。 */
   departments: { all: boolean; ids: string[] };
 };
 
-const StoredRatio = z.record(z.string(), z.number());
+/** jsonb 裡的題型比例。 */
+export const TypeRatioJson = z.record(z.string(), z.number());
 const StoredDepartments = z.object({ all: z.boolean(), ids: z.array(z.string()) });
 
 export function storedFromInput(input: PositionContentInput): StoredContent {
@@ -97,7 +104,7 @@ export function storedFromInput(input: PositionContentInput): StoredContent {
     name: input.name,
     description: input.description,
     questionCount: input.questionCount,
-    typeRatio: Object.fromEntries(input.typeRatio.map((r) => [r.typeId, r.percent])),
+    typeRatio: input.typeRatio && ratioFromInput(input.typeRatio),
     difficulty: input.difficulty,
     scoringFocus: input.scoringFocus,
     departments: input.allDepartments
@@ -120,14 +127,36 @@ export function contentFromRow(row: {
     name: row.name,
     description: row.description,
     questionCount: row.questionCount,
-    typeRatio: StoredRatio.parse(row.typeRatio),
+    typeRatio: parseTypeRatio(row.typeRatio),
     difficulty: row.difficulty,
     scoringFocus: z.array(z.string()).parse(row.scoringFocus),
     departments: StoredDepartments.parse(row.departmentIds),
   };
 }
 
-export function ratioEntries(typeRatio: Record<string, number>): RatioEntry[] {
+export const ratioFromInput = (rows: TypeRatioInput): TypeRatio =>
+  Object.fromEntries(rows.map((r) => [r.typeId, r.percent]));
+
+/** 資料庫的 jsonb 比例欄位（可為 null）解析成型別。 */
+export const parseTypeRatio = (value: unknown): TypeRatio | null =>
+  value == null ? null : TypeRatioJson.parse(value);
+
+/**
+ * 這個版本實際用的題型比例：版本自訂就用自己的，沿用類別就用類別的預設比例。
+ * 出題、上架檢查與備用題是否足夠都只從這裡取比例，不在各處判斷 null。
+ * 沿用類別卻沒有預設比例的版本在儲存時就會被擋下（assertDraftUsable），所以這裡不會遇到。
+ */
+export function effectiveTypeRatio(
+  version: { typeRatio: TypeRatio | null },
+  category: { name: string; defaultTypeRatio: unknown },
+): TypeRatio {
+  const ratio = version.typeRatio ?? parseTypeRatio(category.defaultTypeRatio);
+  if (!ratio)
+    throw new Error(`職位類別「${category.name}」沒有預設題型比例，沿用類別的版本無法出題。`);
+  return ratio;
+}
+
+export function ratioEntries(typeRatio: TypeRatio): RatioEntry[] {
   return Object.entries(typeRatio).map(([typeId, percent]) => ({
     typeId: typeId as QuestionTypeId,
     percent,

@@ -188,6 +188,8 @@ model PositionCategory {
   id                String             @id @default(uuid()) @db.Uuid
   name              String
   isActive          Boolean            @default(true) @map("is_active")
+  /// 預設題型比例（鍵為 question_types.id，值為百分比，合計 100）；沿用類別的職位版本用它出題。
+  defaultTypeRatio  Json?              @map("default_type_ratio")
   createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz
   positions         Position[]
@@ -235,7 +237,8 @@ model PositionVersion {
   name          String
   description   String
   questionCount Int         @map("question_count")
-  typeRatio     Json        @map("type_ratio")
+  /// null 代表沿用類別的預設題型比例。
+  typeRatio     Json?       @map("type_ratio")
   difficulty    Difficulty
   scoringFocus  Json        @map("scoring_focus")
   departmentIds Json        @map("department_ids")
@@ -308,6 +311,8 @@ model Interview {
   countsTowardLimit    Boolean             @default(true) @map("counts_toward_limit")
   estimatedCost        Decimal             @default(0) @map("estimated_cost") @db.Decimal(12, 6)
   usedFallback         Boolean             @default(false) @map("used_fallback")
+  /// 面試開始時實際用到的題型比例；類別比例之後再改，回看這場仍知道當時用什麼比例。
+  typeRatioUsed        Json                @map("type_ratio_used")
   promptText           String?             @map("prompt_text")
   modelName            String?             @map("model_name")
   scoringPromptText    String?             @map("scoring_prompt_text")

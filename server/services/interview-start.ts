@@ -9,6 +9,7 @@ import { ensureCurrentScoringScheme } from '@/server/services/scoring-scheme';
 import { syncInterview } from '@/server/services/interview-sync';
 import { getSetting } from '@/server/settings/service';
 import { isUnfinished, UNFINISHED } from '@/shared/interviews/status';
+import { contentFromRow, effectiveTypeRatio } from '@/shared/positions/content';
 
 export type StartResult =
   | { kind: 'started'; id: string }
@@ -62,16 +63,21 @@ export async function startInterview(
     const position = z.uuid().safeParse(positionId).success
       ? await tx.position.findFirst({
           where: { id: positionId, ...studentPositionScope(student.departmentId) },
+          include: { currentVersion: true, category: true },
         })
       : null;
-    if (!position?.currentVersionId) return { kind: 'position_unavailable' };
+    if (!position?.currentVersion) return { kind: 'position_unavailable' };
 
     const rules = await ensureCurrentGlobalRules(tx);
     const scheme = await ensureCurrentScoringScheme(tx);
     const created = await tx.interview.create({
       data: {
         studentId,
-        positionVersionId: position.currentVersionId,
+        positionVersionId: position.currentVersion.id,
+        typeRatioUsed: effectiveTypeRatio(
+          contentFromRow(position.currentVersion),
+          position.category,
+        ),
         globalRuleVersionId: rules.id,
         scoringSchemeId: scheme.id,
         status: 'generating',

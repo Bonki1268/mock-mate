@@ -17,6 +17,7 @@ const ROUTES: Record<string, Who> = {
   '/api/admin/backups/[id]/download': 'super_admin',
   '/api/admin/categories': 'super_admin',
   '/api/admin/categories/[id]': 'super_admin',
+  '/api/admin/categories/[id]/ratio': 'super_admin',
   '/api/admin/cohorts': 'super_admin',
   '/api/admin/cohorts/[id]': 'super_admin',
   '/api/admin/dashboard': 'admins',

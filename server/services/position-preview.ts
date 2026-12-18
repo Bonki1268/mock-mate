@@ -32,7 +32,7 @@ export async function previewQuestions(
   await assertLibraryAccess(actor);
   const db = getDb();
   const content = storedFromInput(input);
-  await db.$transaction((tx) =>
+  const typeRatio = await db.$transaction((tx) =>
     assertDraftUsable(tx, actor, { categoryId: input.categoryId, content }, 'save'),
   );
 
@@ -44,7 +44,7 @@ export async function previewQuestions(
   const outcome = await generateQuestionSet(deps, {
     purpose: 'preview',
     categoryId: input.categoryId,
-    position: content,
+    position: { ...content, typeRatio },
     rules: rules ?? { tone: DEFAULT_TONE, bannedTopics: DEFAULT_BANNED_TOPICS },
     modelCheck,
   });

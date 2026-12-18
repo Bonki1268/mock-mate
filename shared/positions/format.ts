@@ -1,4 +1,4 @@
-import type { StoredContent } from './content';
+import type { StoredContent, TypeRatio } from './content';
 import { DIFFICULTY_LABEL } from './limits';
 
 /**
@@ -15,10 +15,7 @@ export function versionFields(
     { label: '題數', value: `${c.questionCount} 題` },
     {
       label: '題型比例',
-      value: Object.entries(c.typeRatio)
-        .map(([id, percent]) => `${names.type(id)} ${percent}%`)
-        .sort()
-        .join('、'),
+      value: c.typeRatio ? describeRatio(c.typeRatio, names.type) : '沿用類別預設',
     },
     { label: '難度', value: DIFFICULTY_LABEL[c.difficulty] },
     { label: '評分重點', value: c.scoringFocus.map((f, i) => `${i + 1}. ${f}`).join('\n') },
@@ -29,4 +26,12 @@ export function versionFields(
         : c.departments.ids.map(names.department).sort().join('、'),
     },
   ];
+}
+
+/** 比例的文字，例如「技術 40%、行為 60%」；依題型名稱排序，版本比對時順序才固定。 */
+export function describeRatio(ratio: TypeRatio, typeName: (id: string) => string): string {
+  return Object.entries(ratio)
+    .map(([id, percent]) => `${typeName(id)} ${percent}%`)
+    .sort()
+    .join('、');
 }

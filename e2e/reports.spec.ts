@@ -85,8 +85,8 @@ async function seedReportData(stamp: number): Promise<Seeded> {
       excluded = false,
     ) =>
       c.query(
-        `INSERT INTO interviews (id, student_id, position_version_id, global_rule_version_id, scoring_scheme_id, status, total_score, rating, excluded_from_stats, updated_at)
-         VALUES (gen_random_uuid(), $1, $2, $3, $4, $5::"InterviewStatus", $6, $7, $8, now())`,
+        `INSERT INTO interviews (id, student_id, position_version_id, type_ratio_used, global_rule_version_id, scoring_scheme_id, status, total_score, rating, excluded_from_stats, updated_at)
+         VALUES (gen_random_uuid(), $1, $2, '{}', $3, $4, $5::"InterviewStatus", $6, $7, $8, now())`,
         [studentId, version, rules, scheme, status, score, rating, excluded],
       );
 

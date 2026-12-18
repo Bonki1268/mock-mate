@@ -17,6 +17,8 @@ export default async function NewPositionPage() {
     departmentIds: own ? [own.id] : [],
     description: '',
     questionCount: '8',
+    // 新職位預設沿用類別的比例；類別沒有設定時表單改用自訂。
+    ratioMode: 'category',
     typeRatio: [],
     difficulty: 'medium',
     scoringFocus: [''],

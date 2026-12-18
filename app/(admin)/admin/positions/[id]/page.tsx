@@ -96,7 +96,8 @@ export default async function PositionPage({
     departmentIds: c.departments.ids,
     description: c.description,
     questionCount: String(c.questionCount),
-    typeRatio: Object.entries(c.typeRatio).map(([typeId, percent]) => ({
+    ratioMode: c.typeRatio === null ? 'category' : 'custom',
+    typeRatio: Object.entries(c.typeRatio ?? {}).map(([typeId, percent]) => ({
       typeId,
       percent: String(percent),
     })),

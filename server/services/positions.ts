@@ -1,4 +1,4 @@
-import type { Prisma } from '@/server/generated/prisma/client';
+import { Prisma } from '@/server/generated/prisma/client';
 import { getDb } from '@/server/db';
 import { writeAudit } from '@/server/audit';
 import { AppError } from '@/server/errors';
@@ -14,9 +14,12 @@ import {
 import { positionScope } from '@/server/repos/scope';
 import {
   contentFromRow,
+  effectiveTypeRatio,
+  parseTypeRatio,
   storedFromInput,
   type PositionContentInput,
   type StoredContent,
+  type TypeRatio,
 } from '@/shared/positions/content';
 import type {
   PositionListQuery,
@@ -140,14 +143,15 @@ type Draft = { categoryId: string; content: StoredContent };
 
 /**
  * 儲存、還原與上架共用：類別與題型都要是啟用中、適用系所都要存在；系所管理員只能設定本系。
- * restoring 為 true 時訊息改成還原的說法，因為使用者不是在改欄位。
+ * 沿用類別比例的版本，類別要有預設比例。回傳這份內容實際用的題型比例。
+ * mode 不是 save 時訊息改成還原或上架的說法，因為使用者不是在改欄位。
  */
 export async function assertDraftUsable(
   tx: Tx,
   actor: LibraryActor,
   draft: Draft,
   mode: 'save' | 'restore' | 'publish',
-) {
+): Promise<TypeRatio> {
   const { content } = draft;
   const category = await tx.positionCategory.findUnique({ where: { id: draft.categoryId } });
   if (!category?.isActive) {
@@ -158,7 +162,14 @@ export async function assertDraftUsable(
         : `職位類別${category ? `「${category.name}」` : ''}已經停用，請先到職位類別啟用，或改選其他類別後再儲存。`,
     );
   }
-  const typeIds = Object.keys(content.typeRatio);
+  if (content.typeRatio === null && parseTypeRatio(category.defaultTypeRatio) === null) {
+    throw new AppError(
+      'validation_error',
+      `「${category.name}」類別還沒設定預設題型比例，請改成自訂比例，或請超級管理員先到職位類別設定。`,
+    );
+  }
+  const ratio = effectiveTypeRatio(content, category);
+  const typeIds = Object.keys(ratio);
   const types = await tx.questionType.findMany({ where: { id: { in: typeIds } } });
   const inactive = types.filter((t) => !t.isActive).map((t) => `「${t.name}」`);
   if (types.length !== typeIds.length) {
@@ -168,9 +179,11 @@ export async function assertDraftUsable(
     const names = inactive.join('、');
     throw new AppError(
       'validation_error',
-      mode === 'save'
-        ? `題型${names}已經停用，不能用在新的版本。請改選其他題型。`
-        : `這個內容用到已經停用的題型${names}，無法${mode === 'restore' ? '還原' : '上架'}。請先到題型清單啟用，或改選其他題型後儲存。`,
+      content.typeRatio === null
+        ? `「${category.name}」類別的預設比例用到已經停用的題型${names}。請到職位類別調整預設比例，或改成自訂比例。`
+        : mode === 'save'
+          ? `題型${names}已經停用，不能用在新的版本。請改選其他題型。`
+          : `這個內容用到已經停用的題型${names}，無法${mode === 'restore' ? '還原' : '上架'}。請先到題型清單啟用，或改選其他題型後儲存。`,
     );
   }
   if (!content.departments.all) {
@@ -190,6 +203,7 @@ export async function assertDraftUsable(
       );
     }
   }
+  return ratio;
 }
 
 function shortageError(shortages: Shortage[], categoryName: string, consequence: string) {
@@ -201,8 +215,16 @@ function shortageError(shortages: Shortage[], categoryName: string, consequence:
 }
 
 /** 上架中的職位內容不能讓備用題不足；停用中的職位不檢查，上架時才檢查。 */
-async function assertFallbackEnough(tx: Tx, draft: Draft, consequence: string) {
-  const need = await questionNeed(tx, draft.content);
+async function assertFallbackEnough(
+  tx: Tx,
+  draft: Draft,
+  typeRatio: TypeRatio,
+  consequence: string,
+) {
+  const need = await questionNeed(tx, {
+    questionCount: draft.content.questionCount,
+    typeRatio,
+  });
   const shortages = await fallbackShortage(tx, { categoryId: draft.categoryId, need });
   if (shortages.length > 0) {
     const category = await tx.positionCategory.findUniqueOrThrow({
@@ -236,7 +258,7 @@ async function writeVersion(
       name: content.name,
       description: content.description,
       questionCount: content.questionCount,
-      typeRatio: content.typeRatio,
+      typeRatio: content.typeRatio ?? Prisma.DbNull,
       difficulty: content.difficulty,
       scoringFocus: content.scoringFocus,
       departmentIds: content.departments,
@@ -307,11 +329,12 @@ async function appendPositionVersion(
     if (position.currentVersionId !== baseVersionId) throw new AppError('conflict', STALE_POSITION);
     const before = position.currentVersion!;
     const { draft, restoredFrom } = await pick(tx, position);
-    await assertDraftUsable(tx, actor, draft, mode);
+    const ratio = await assertDraftUsable(tx, actor, draft, mode);
     if (position.status === 'active') {
       await assertFallbackEnough(
         tx,
         draft,
+        ratio,
         mode === 'save' ? '所以無法儲存這次的修改' : '所以無法還原這個版本',
       );
     }
@@ -399,8 +422,8 @@ export async function setPositionStatus(
         categoryId: position.categoryId,
         content: contentFromRow(position.currentVersion!),
       };
-      await assertDraftUsable(tx, actor, draft, 'publish');
-      await assertFallbackEnough(tx, draft, '所以無法上架');
+      const ratio = await assertDraftUsable(tx, actor, draft, 'publish');
+      await assertFallbackEnough(tx, draft, ratio, '所以無法上架');
     }
     await tx.position.update({ where: { id }, data: { status: input.status } });
     const content = contentFromRow(position.currentVersion!);
@@ -424,7 +447,9 @@ export async function activePositionsUsingType(db: Tx, typeId: string) {
   return db.$queryRaw<{ id: string; name: string }[]>`
     SELECT p.id, v.name FROM positions p
     JOIN position_versions v ON v.id = p.current_version_id
-    WHERE p.status = 'active' AND jsonb_exists(v.type_ratio, ${typeId})
+    JOIN position_categories c ON c.id = p.category_id
+    WHERE p.status = 'active'
+      AND jsonb_exists(COALESCE(v.type_ratio, c.default_type_ratio), ${typeId})
     ORDER BY v.name`;
 }
 
@@ -461,7 +486,12 @@ export async function positionFormOptions(actor: LibraryActor) {
     (fallbackCounts[row.categoryId] ??= {})[row.questionTypeId] = row._count;
   }
   return {
-    categories: categories.map((c) => ({ id: c.id, name: c.name, isActive: c.isActive })),
+    categories: categories.map((c) => ({
+      id: c.id,
+      name: c.name,
+      isActive: c.isActive,
+      defaultTypeRatio: parseTypeRatio(c.defaultTypeRatio),
+    })),
     types: types.map((t) => ({ id: t.id, name: t.name, isActive: t.isActive })),
     departments: departments.map((d) => ({ id: d.id, name: d.name, isActive: d.isActive })),
     fallbackCounts,

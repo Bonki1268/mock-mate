@@ -6,7 +6,7 @@ import { enqueueEmail, getBoss } from '@/server/jobs/queue';
 import { rulesContent } from '@/server/services/global-rules';
 import { transitionInterview } from '@/server/services/interview-state';
 import { getSetting } from '@/server/settings/service';
-import { contentFromRow } from '@/shared/positions/content';
+import { contentFromRow, TypeRatioJson } from '@/shared/positions/content';
 
 export type GenerationResult = 'in_progress' | 'system_failed' | 'skipped';
 
@@ -57,7 +57,11 @@ export async function generateForInterview(
     purpose: 'question',
     interviewId,
     categoryId: version.position.categoryId,
-    position: contentFromRow(version),
+    // 用開始時記下的比例：類別比例在開始之後才改，也不影響這一場。
+    position: {
+      ...contentFromRow(version),
+      typeRatio: TypeRatioJson.parse(interview.typeRatioUsed),
+    },
     rules: rulesContent(interview.globalRuleVersion),
     modelCheck: await getSetting('banned_check_with_model'),
   });

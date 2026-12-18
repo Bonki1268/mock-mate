@@ -89,6 +89,7 @@ export async function seedReportInterview(
       studentId: o.studentId,
       archivedDepartmentId: o.archivedDepartmentId,
       positionVersionId: o.versionId,
+      typeRatioUsed: {},
       globalRuleVersionId: base.rulesId,
       scoringSchemeId: o.schemeId,
       status,

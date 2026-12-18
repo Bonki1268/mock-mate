@@ -110,7 +110,7 @@ describe('試題預覽', () => {
   it('內容不合格時和儲存一樣被擋下，系所管理員不能預覽別系的內容', async () => {
     const { input } = await base();
     const cookie = await superCookie();
-    const bad = { ...input, typeRatio: input.typeRatio.map((r) => ({ ...r, percent: 10 })) };
+    const bad = { ...input, typeRatio: input.typeRatio!.map((r) => ({ ...r, percent: 10 })) };
     expect((await preview(cookie, bad)).status).toBe(400);
     const open = await deptAdmin('資工系', true);
     const res = await preview(open.cookie, input);

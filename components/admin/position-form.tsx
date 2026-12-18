@@ -4,8 +4,15 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
-import { CheckCircle2, ChevronLeft, Plus, TriangleAlert, X } from 'lucide-react';
+import { ChevronLeft, Plus, X } from 'lucide-react';
 import { PositionPreview } from '@/components/admin/position-preview';
+import {
+  liveAllocation,
+  ratioRows,
+  rowsToInput,
+  TypeRatioEditor,
+  type RatioRow,
+} from '@/components/admin/type-ratio-editor';
 import { useUnsavedWarning } from '@/components/admin/use-unsaved-warning';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -19,10 +26,8 @@ import { StatusBadge } from '@/components/ui/status-badge';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/toast';
 import { api, ApiError } from '@/lib/api';
-import { cn } from '@/lib/cn';
-import type { QuestionTypeId } from '@/shared/ids';
-import { allocateQuestions, starvedTypes } from '@/shared/positions/allocation';
 import { PositionContentInput } from '@/shared/positions/content';
+import { describeRatio } from '@/shared/positions/format';
 import {
   DIFFICULTIES,
   DIFFICULTY_LABEL,
@@ -37,11 +42,14 @@ export type FormValues = {
   departmentIds: string[];
   description: string;
   questionCount: string;
-  typeRatio: { typeId: string; percent: string }[];
+  /** category：沿用類別的預設比例（類別有設定時才算數）；custom：用下面的 typeRatio。 */
+  ratioMode: 'category' | 'custom';
+  typeRatio: RatioRow[];
   difficulty: DifficultyValue;
   scoringFocus: string[];
 };
 type Option = { id: string; name: string; isActive: boolean };
+type CategoryOption = Option & { defaultTypeRatio: Record<string, number> | null };
 
 export type PositionFormProps = {
   /** 新增職位時沒有 position。 */
@@ -52,7 +60,7 @@ export type PositionFormProps = {
     versionNo: number;
   };
   initial: FormValues;
-  categories: Option[];
+  categories: CategoryOption[];
   /** 依題型清單的順序排列。 */
   types: Option[];
   departments: Option[];
@@ -64,17 +72,18 @@ export type PositionFormProps = {
   tabs?: React.ReactNode;
 };
 
-const toInput = (v: FormValues) => ({
+/** 實際沿用類別比例：選了沿用，而且類別有預設比例。 */
+const inheritsCategory = (v: FormValues, category: CategoryOption | undefined) =>
+  v.ratioMode === 'category' && !!category?.defaultTypeRatio;
+
+const toInput = (v: FormValues, category: CategoryOption | undefined) => ({
   name: v.name,
   categoryId: v.categoryId,
   allDepartments: v.allDepartments,
   departmentIds: v.allDepartments ? [] : v.departmentIds,
   description: v.description,
   questionCount: v.questionCount.trim() === '' ? Number.NaN : Number(v.questionCount),
-  typeRatio: v.typeRatio.map((r) => ({
-    typeId: r.typeId,
-    percent: r.percent.trim() === '' ? Number.NaN : Number(r.percent),
-  })),
+  typeRatio: inheritsCategory(v, category) ? null : rowsToInput(v.typeRatio),
   difficulty: v.difficulty,
   scoringFocus: v.scoringFocus,
 });
@@ -100,7 +109,13 @@ export function PositionForm({
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) =>
     setValues((v) => ({ ...v, [key]: value }));
 
-  const parsed = useMemo(() => PositionContentInput.safeParse(toInput(values)), [values]);
+  const currentCategory = categories.find((c) => c.id === values.categoryId);
+  const categoryRatio = currentCategory?.defaultTypeRatio ?? null;
+  const inheriting = inheritsCategory(values, currentCategory);
+  const parsed = useMemo(
+    () => PositionContentInput.safeParse(toInput(values, currentCategory)),
+    [values, currentCategory],
+  );
   const errors = useMemo(() => {
     const out: Record<string, string> = {};
     if (!parsed.success) {
@@ -110,27 +125,16 @@ export function PositionForm({
   }, [parsed]);
   const shown = (key: string) => (submitted ? errors[key] : undefined);
 
-  // 即時換算題數：比例合計為 100 且題數合理時才算。
-  const live = useMemo(() => {
-    const count = Number(values.questionCount);
-    const entries = values.typeRatio.map((r) => ({
-      typeId: r.typeId as QuestionTypeId,
-      percent: Number(r.percent),
-    }));
-    const total = entries.reduce((s, e) => s + (Number.isFinite(e.percent) ? e.percent : 0), 0);
-    const valid =
-      Number.isInteger(count) &&
-      count >= 1 &&
-      total === 100 &&
-      entries.every((e) => Number.isInteger(e.percent) && e.percent >= 0);
-    if (!valid) return { total, counts: null, starved: [] as string[] };
-    const counts = allocateQuestions(
-      count,
-      entries,
-      types.map((t) => t.id as QuestionTypeId),
-    );
-    return { total, counts, starved: starvedTypes(entries, counts) as string[] };
-  }, [values.questionCount, values.typeRatio, types]);
+  // 即時換算題數：沿用時用類別的比例，自訂時用表單上的比例。
+  const live = useMemo(
+    () =>
+      liveAllocation(
+        Number(values.questionCount),
+        inheriting && categoryRatio ? ratioRows(categoryRatio) : values.typeRatio,
+        types,
+      ),
+    [values.questionCount, values.typeRatio, inheriting, categoryRatio, types],
+  );
 
   const typeName = (id: string) => types.find((t) => t.id === id)?.name ?? '（未知題型）';
   const have = fallbackCounts[values.categoryId] ?? {};
@@ -142,7 +146,7 @@ export function PositionForm({
 
   const save = useMutation({
     mutationFn: async () => {
-      const input = PositionContentInput.parse(toInput(values));
+      const input = PositionContentInput.parse(toInput(values, currentCategory));
       return position
         ? api<{ id: string }>(`/api/admin/positions/${position.id}`, {
             method: 'PUT',
@@ -176,10 +180,6 @@ export function PositionForm({
     save.mutate();
   };
   const serverError = save.error ?? changeStatus.error;
-
-  const used = new Set(values.typeRatio.map((r) => r.typeId));
-  const addableType = types.find((t) => t.isActive && !used.has(t.id));
-  const currentCategory = categories.find((c) => c.id === values.categoryId);
 
   return (
     <div className="flex flex-col gap-6">
@@ -376,109 +376,75 @@ export function PositionForm({
             <fieldset className="flex flex-col gap-3">
               <legend className="font-medium">題型比例</legend>
               <p className="text-caption text-ink-soft">
-                各題型佔幾成，題型從題型清單選擇，合計要等於 100%。
+                各題型佔幾成。可以沿用類別的預設比例，類別的比例改了，這個職位下一場面試就跟著用新的比例。
               </p>
-              {values.typeRatio.map((row, index) => {
-                const count = live.counts?.get(row.typeId as QuestionTypeId);
-                return (
-                  <div key={index} className="flex flex-wrap items-center gap-3">
-                    <Select
-                      aria-label={`題型 ${index + 1}`}
-                      className="min-w-40 flex-1"
-                      value={row.typeId}
-                      onChange={(e) =>
-                        set(
-                          'typeRatio',
-                          values.typeRatio.map((r, i) =>
-                            i === index ? { ...r, typeId: e.target.value } : r,
-                          ),
-                        )
-                      }
-                    >
-                      {types
-                        .filter((t) => (t.isActive && !used.has(t.id)) || t.id === row.typeId)
-                        .map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name}
-                            {t.isActive ? '' : '（已停用）'}
-                          </option>
-                        ))}
-                    </Select>
-                    <div className="flex items-center gap-1">
-                      <Input
-                        aria-label={`題型 ${index + 1} 的比例（%）`}
-                        type="number"
-                        inputMode="numeric"
-                        className="w-24"
-                        value={row.percent}
-                        onChange={(e) =>
-                          set(
-                            'typeRatio',
-                            values.typeRatio.map((r, i) =>
-                              i === index ? { ...r, percent: e.target.value } : r,
-                            ),
-                          )
-                        }
-                      />
-                      <span aria-hidden>%</span>
-                    </div>
-                    <span className="tabular w-20 text-ink-soft">
-                      {count === undefined ? '— 題' : `${count} 題`}
+              <div role="radiogroup" aria-label="題型比例的來源" className="flex flex-col">
+                <label className="flex min-h-11 cursor-pointer items-start gap-3 py-1.5">
+                  <input
+                    type="radio"
+                    name="ratioMode"
+                    className="mt-1 size-5 shrink-0 accent-primary"
+                    checked={inheriting}
+                    disabled={!categoryRatio}
+                    onChange={() => set('ratioMode', 'category')}
+                  />
+                  <span className={categoryRatio ? undefined : 'text-ink-soft'}>
+                    沿用類別預設
+                    <span className="block text-caption text-ink-soft">
+                      {!currentCategory
+                        ? '先選擇職位類別。'
+                        : categoryRatio
+                          ? `目前：${describeRatio(categoryRatio, typeName)}`
+                          : `「${currentCategory.name}」類別還沒設定預設比例。`}
                     </span>
-                    <Button
-                      type="button"
-                      variant="text"
-                      className="min-w-11 px-2"
-                      aria-label={`移除題型 ${index + 1}`}
-                      onClick={() =>
-                        set(
-                          'typeRatio',
-                          values.typeRatio.filter((_, i) => i !== index),
-                        )
-                      }
-                    >
-                      <X className="size-4" aria-hidden />
-                    </Button>
-                  </div>
-                );
-              })}
-              <div className="flex flex-wrap items-center gap-3">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={!addableType}
-                  onClick={() =>
-                    addableType &&
-                    set('typeRatio', [...values.typeRatio, { typeId: addableType.id, percent: '' }])
-                  }
-                >
-                  <Plus className="size-4" aria-hidden />
-                  新增題型
-                </Button>
-                <p
-                  className={cn(
-                    'tabular inline-flex items-center gap-1',
-                    live.total === 100 ? 'text-success' : 'text-ink-soft',
-                  )}
-                >
-                  {live.total === 100 ? (
-                    <CheckCircle2 className="size-4" aria-hidden />
-                  ) : (
-                    <TriangleAlert className="size-4" aria-hidden />
-                  )}
-                  合計 {live.total}%{live.total === 100 ? '' : '（要等於 100%）'}
-                </p>
+                  </span>
+                </label>
+                <label className="flex min-h-11 cursor-pointer items-start gap-3 py-1.5">
+                  <input
+                    type="radio"
+                    name="ratioMode"
+                    className="mt-1 size-5 shrink-0 accent-primary"
+                    checked={!inheriting}
+                    onChange={() =>
+                      setValues((v) => ({
+                        ...v,
+                        ratioMode: 'custom',
+                        // 從類別的比例開始改，比從空白開始填省事。
+                        typeRatio:
+                          v.typeRatio.length === 0 && categoryRatio
+                            ? ratioRows(categoryRatio)
+                            : v.typeRatio,
+                      }))
+                    }
+                  />
+                  <span>
+                    自訂
+                    <span className="block text-caption text-ink-soft">
+                      這個職位用自己的比例，類別的比例改了也不受影響。
+                    </span>
+                  </span>
+                </label>
               </div>
-              {live.starved.length > 0 && (
-                <Alert variant="warning">
-                  {live.starved.map((id) => `「${typeName(id)}」`).join('、')}
-                  的比例大於 0，但依目前的題數換算後分不到題目。可以調高比例或增加題數。
-                </Alert>
-              )}
-              {shown('typeRatio') && (
-                <p role="alert" className="text-caption text-danger">
-                  {shown('typeRatio')}
-                </p>
+              {inheriting ? (
+                <ul className="flex flex-col gap-1" aria-label="沿用的題型比例">
+                  {live.counts
+                    ? [...live.counts].map(([id, count]) => (
+                        <li key={id} className="tabular flex gap-3">
+                          <span className="min-w-40 flex-1">{typeName(id)}</span>
+                          <span>{categoryRatio?.[id]}%</span>
+                          <span className="w-20 text-ink-soft">{count} 題</span>
+                        </li>
+                      ))
+                    : null}
+                </ul>
+              ) : (
+                <TypeRatioEditor
+                  rows={values.typeRatio}
+                  onChange={(rows) => set('typeRatio', rows)}
+                  types={types}
+                  live={live}
+                  error={shown('typeRatio')}
+                />
               )}
             </fieldset>
           </Card>

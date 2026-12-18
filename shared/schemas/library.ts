@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { TypeRatioInput } from '@/shared/positions/content';
 import { DIFFICULTIES, FALLBACK_CONTENT_MAX, RULE_LIMITS } from '@/shared/positions/limits';
 
 const NAME_MAX = 60;
@@ -12,6 +13,13 @@ export const CategoryUpdate = z
   .partial()
   .refine(Changed, NOTHING);
 export type CategoryUpdate = z.infer<typeof CategoryUpdate>;
+
+/** 類別的預設題型比例；沿用中的上架職位備用題會不夠時，要管理員確認才儲存。 */
+export const CategoryRatioUpdate = z.object({
+  typeRatio: TypeRatioInput,
+  confirmShortage: z.boolean().default(false),
+});
+export type CategoryRatioUpdate = z.infer<typeof CategoryRatioUpdate>;
 
 const TypeDescription = z.string().trim().max(500, '題型說明最多 500 個字。');
 export const QuestionTypeCreate = z.object({
