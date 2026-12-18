@@ -217,17 +217,6 @@ export function effectiveFeaturedCount(
   return version.featuredPerInterview ?? category.featuredPerInterview;
 }
 
-/**
- * 這個版本實際用哪一套評分設定：職位自訂 → 類別 → 全站預設。面試開始時與表單的「沿用類別」說明都從這裡取。
- */
-export function effectiveScoringSetId(
-  version: { scoringSetId: string | null },
-  category: { scoringSetId: string | null },
-  defaultSetId: string,
-): string {
-  return version.scoringSetId ?? category.scoringSetId ?? defaultSetId;
-}
-
 export function ratioEntries(typeRatio: TypeRatio): RatioEntry[] {
   return Object.entries(typeRatio).map(([typeId, percent]) => ({
     typeId: typeId as QuestionTypeId,

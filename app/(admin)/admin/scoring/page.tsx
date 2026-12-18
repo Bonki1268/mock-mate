@@ -66,7 +66,7 @@ export default async function ScoringSetsPage() {
                 <dd className="tabular">{s.dimensionCount} 個</dd>
                 <dt className="text-ink-soft">目前版本</dt>
                 <dd className="tabular">{versionText(s)}</dd>
-                <dt className="text-ink-soft">使用中</dt>
+                <dt className="text-ink-soft">指定給</dt>
                 <dd className="tabular">{usageText(s)}</dd>
               </dl>
             </li>
