@@ -40,15 +40,29 @@ const detailSelect = {
 
 const taipeiIso = (d: Date) => new Date(d.getTime() + 8 * 3_600_000).toISOString();
 
-export function exportFilename(now: Date): string {
-  return `mockmate-export-${taipeiIso(now).slice(0, 10).replaceAll('-', '')}.xlsx`;
+/** 匯出檔名：mockmate-<種類>-<台北日期>.xlsx；儀表板的匯出是 export。 */
+export function exportFilename(now: Date, kind = 'export'): string {
+  return `mockmate-${kind}-${taipeiIso(now).slice(0, 10).replaceAll('-', '')}.xlsx`;
 }
 
 /** 台北時間的 YYYY/MM/DD HH:mm；Intl 的輸出夾著特殊空白字元，貼到別的程式會出問題。 */
-const cellTime = (d: Date) => {
+export const cellTime = (d: Date) => {
   const iso = taipeiIso(d);
   return `${iso.slice(0, 10).replaceAll('-', '/')} ${iso.slice(11, 16)}`;
 };
+
+/** 資料表：標題列粗體、捲動時固定在上方。自訂匯出（data-export）也用這個。 */
+export function addTableSheet(
+  book: ExcelJS.Workbook,
+  name: string,
+  columns: { header: string; width: number }[],
+): ExcelJS.Worksheet {
+  const sheet = book.addWorksheet(name);
+  sheet.columns = columns;
+  sheet.getRow(1).font = { bold: true };
+  sheet.views = [{ state: 'frozen', ySplit: 1 }];
+  return sheet;
+}
 
 async function describeFilter(filter: StatsFilter) {
   const db = getDb();
@@ -122,8 +136,7 @@ export async function exportReport(
   );
 
   const book = new ExcelJS.Workbook();
-  const sheet = book.addWorksheet('面試明細');
-  sheet.columns = [
+  const sheet = addTableSheet(book, '面試明細', [
     { header: '開始時間', width: 18 },
     { header: '學號信箱', width: 32 },
     { header: '系所', width: 16 },
@@ -135,9 +148,7 @@ export async function exportReport(
     ...dimensions.map((d) => ({ header: d.name, width: 12 })),
     { header: '評價', width: 8 },
     { header: '是否標記待檢視', width: 16 },
-  ];
-  sheet.getRow(1).font = { bold: true };
-  sheet.views = [{ state: 'frozen', ySplit: 1 }];
+  ]);
 
   const stats = rows.map(toStatRow);
   for (const [i, r] of rows.entries()) {
