@@ -5,9 +5,14 @@ import { AppError } from '@/server/errors';
 import { requireUuid } from '@/server/services/ids';
 import { LIBRARY_LOCK, lockKey } from '@/server/services/locks';
 import { fallbackShortage, questionNeed, type Shortage } from '@/server/services/fallback-check';
-import { activePositionsInCategory, activePositionsUsingType } from '@/server/services/positions';
+import {
+  activePositionsInCategory,
+  activePositionsUsingType,
+  fixedFitProblem,
+} from '@/server/services/positions';
 import type { Actor } from '@/server/auth/actor';
 import {
+  contentFromRow,
   effectiveTypeRatio,
   parseMustAsk,
   parseTypeRatio,
@@ -109,6 +114,18 @@ export async function updateQuestionType(
           'conflict',
           `題型「${before.name}」還在${categories.map((c) => `「${c.name}」`).join('、')}的預設題型比例裡，不能停用。請先到職位庫，在這些類別的整類設定修改預設比例。`,
           { kind: 'in_category_ratio', categories: categories.map((c) => c.name) },
+        );
+      }
+      // 類別必問題用到這個題型時也不能停用：停用後這個類別的職位都分不到這個題型，存檔與上架都會失敗。
+      const askedBy = await tx.$queryRaw<{ name: string }[]>`
+        SELECT name FROM position_categories
+        WHERE jsonb_path_exists(must_ask, '$[*] ? (@.questionTypeId == $id)', jsonb_build_object('id', ${id}::text))
+        ORDER BY name`;
+      if (askedBy.length > 0) {
+        throw new AppError(
+          'conflict',
+          `題型「${before.name}」還是${askedBy.map((c) => `「${c.name}」`).join('、')}類別必問題的題型，不能停用。請先到職位庫，在這些類別的整類設定修改必問題。`,
+          { kind: 'in_category_must_ask', categories: askedBy.map((c) => c.name) },
         );
       }
     }
@@ -333,6 +350,27 @@ export async function setCategoryRatio(
       { typeRatio: null },
       { name: before.name, defaultTypeRatio: ratio },
     );
+    // 必問題（類別＋職位）與精選題要放得下：沿用中的職位不論上架或停用都檢查，
+    // 否則之後這些職位存檔、上架才失敗，而類別必問題只有超級管理員能改。
+    const categoryMustAsk = parseMustAsk(before.mustAsk);
+    const overflow: { id: string; name: string; status: string; problem: string }[] = [];
+    for (const p of await tx.position.findMany({
+      where: { categoryId: id, currentVersion: { typeRatio: { equals: Prisma.DbNull } } },
+      include: { currentVersion: true },
+    })) {
+      const content = contentFromRow(p.currentVersion!);
+      const problem = await fixedFitProblem(tx, content, inherited, before, categoryMustAsk);
+      if (problem) overflow.push({ id: p.id, name: content.name, status: p.status, problem });
+    }
+    if (overflow.length > 0) {
+      overflow.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
+      throw new AppError(
+        'conflict',
+        `改成這個比例後，${overflow.map((p) => `「${p.name}」`).join('、')}放不下必問題或精選題：${overflow[0]!.problem}`,
+        { kind: 'must_ask_overflow', positions: overflow },
+      );
+    }
+
     const short: RatioShortage[] = [];
     for (const p of await inheritingPositions(tx, id)) {
       if (p.status !== 'active') continue;

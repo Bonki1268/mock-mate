@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { PUT as putMustAsk } from '@/app/api/admin/categories/[id]/must-ask/route';
 import { PUT as putFeatured } from '@/app/api/admin/categories/[id]/featured/route';
+import { PUT as putRatio } from '@/app/api/admin/categories/[id]/ratio/route';
+import { PATCH as patchType } from '@/app/api/admin/question-types/[id]/route';
 import { getDb } from '@/server/db';
 import { jsonRequest } from './helpers/app';
 import { resetDb } from './helpers/db';
@@ -148,5 +150,52 @@ describe('類別必問題', () => {
     );
     expect(res.status).toBe(400);
     expect((await json<ErrorBody>(res)).error.message).toContain('「沿用職位」');
+  });
+
+  it('改類別預設比例會讓沿用中的職位（含停用中）放不下類別必問題時，列出職位、不儲存', async () => {
+    const { root, category, tech, behavior, base, ask } = await world();
+    const ratio = (t: number, b: number) => [
+      { typeId: tech.id, percent: t },
+      { typeId: behavior.id, percent: b },
+    ];
+    const set = (typeRatio: object[]) =>
+      putRatio(
+        jsonRequest('/x', { typeRatio }, { cookie: root, method: 'PUT' }),
+        params(category.id),
+      );
+    expect((await set(ratio(50, 50))).status).toBe(200);
+    await createPosition(root, positionInput(base, { name: '沿用職位', typeRatio: null }));
+    expect(
+      (
+        await setMustAsk(root, category.id, [
+          ask(tech.id, '類別必問一'),
+          ask(tech.id, '類別必問二'),
+        ])
+      ).status,
+    ).toBe(200);
+
+    // 技術 25% → 每場只分到 1 題，放不下 2 題類別必問
+    const res = await set(ratio(25, 75));
+    expect(res.status).toBe(409);
+    const body = await json<ErrorBody>(res);
+    expect(body.error.details?.kind).toBe('must_ask_overflow');
+    expect(body.error.message).toContain('「沿用職位」');
+    expect(body.error.message).toContain('請超級管理員調整類別必問題');
+    const row = await getDb().positionCategory.findUniqueOrThrow({ where: { id: category.id } });
+    expect(row.defaultTypeRatio).toEqual({ [tech.id]: 50, [behavior.id]: 50 });
+  });
+
+  it('類別必問題用到的題型不能停用，即使類別裡沒有上架中的職位', async () => {
+    const { root, category, tech, ask } = await world();
+    expect((await setMustAsk(root, category.id, [ask(tech.id, '類別必問一')])).status).toBe(200);
+    const res = await patchType(
+      jsonRequest('/x', { isActive: false }, { cookie: root, method: 'PATCH' }),
+      params(tech.id),
+    );
+    expect(res.status).toBe(409);
+    expect((await json<ErrorBody>(res)).error.message).toContain('類別必問題的題型');
+    expect(
+      (await getDb().questionType.findUniqueOrThrow({ where: { id: tech.id } })).isActive,
+    ).toBe(true);
   });
 });

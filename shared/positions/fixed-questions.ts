@@ -25,8 +25,10 @@ export function fixedQuestionProblem(args: {
   const perType = new Map<string, number>();
   for (const m of all) {
     if ((args.counts.get(m.questionTypeId) ?? 0) === 0) {
-      const which = args.mustAsk.includes(m) ? '必問題' : '類別必問題';
-      return `${which}「${short(m.content)}」的題型「${args.typeName(m.questionTypeId)}」在這個職位每場分不到題目，請改選其他題型，或調整題型比例。`;
+      if (args.mustAsk.includes(m)) {
+        return `必問題「${short(m.content)}」的題型「${args.typeName(m.questionTypeId)}」在這個職位每場分不到題目，請改選其他題型，或調整題型比例。`;
+      }
+      return `類別必問題「${short(m.content)}」的題型「${args.typeName(m.questionTypeId)}」在這個職位每場分不到題目。請把這個職位的題型比例改成自訂並給這個題型題數，或請超級管理員調整類別必問題。`;
     }
     perType.set(m.questionTypeId, (perType.get(m.questionTypeId) ?? 0) + 1);
   }
@@ -36,7 +38,11 @@ export function fixedQuestionProblem(args: {
       const fromCategory = args.categoryMustAsk.filter((m) => m.questionTypeId === typeId).length;
       const detail =
         fromCategory > 0 ? `（類別 ${fromCategory} 題、職位 ${n - fromCategory} 題）` : '';
-      return `「${args.typeName(typeId)}」每場只有 ${slots} 題，必問題卻有 ${n} 題${detail}。請減少這個題型的必問題，或調整題型比例。`;
+      const fix =
+        fromCategory > 0
+          ? '請減少這個職位的必問題、把題型比例改成自訂並給這個題型更多題數，或請超級管理員調整類別必問題。'
+          : '請減少這個題型的必問題，或調整題型比例。';
+      return `「${args.typeName(typeId)}」每場只有 ${slots} 題，必問題卻有 ${n} 題${detail}。${fix}`;
     }
   }
   if (all.length + args.featuredCount > args.questionCount) {
