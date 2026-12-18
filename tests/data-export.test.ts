@@ -40,7 +40,12 @@ async function readSheet(buffer: Buffer) {
   const rows = (sheet.getSheetValues().slice(1).filter(Boolean) as unknown[][]).map((r) =>
     r.slice(1),
   );
-  return { name: sheet.name, header: rows[0], body: rows.slice(1) };
+  return {
+    name: sheet.name,
+    header: rows[0],
+    body: rows.slice(1),
+    frozenHeader: sheet.views[0]?.state === 'frozen' && sheet.getRow(1).font?.bold === true,
+  };
 }
 
 const q = (o: Record<string, string>) => ExportQuery.parse(o);
@@ -135,6 +140,7 @@ describe('自訂匯出', () => {
     expect(filename).toBe('mockmate-interviews-20261210.xlsx');
     const sheet = await readSheet(buffer);
     expect(sheet.name).toBe('面試');
+    expect(sheet.frozenHeader).toBe(true);
     expect(sheet.header).toEqual(['狀態', '學生信箱', '開始時間', '專業能力', '溝通表達', '總分']);
     expect(sheet.body[0]).toEqual(['已完成', s1.email, '2026/12/02 09:30', 85, 78, 82.5]);
     expect(sheet.body[1]!.slice(0, 3)).toEqual(['中途放棄', s1.email, '2026/12/03 09:30']);
@@ -270,6 +276,54 @@ describe('自訂匯出', () => {
         limits: { ...limits, answers: 5 },
       }),
     ).resolves.toMatchObject({ rows: 5 });
+  });
+
+  it('分批讀取：一批一筆時，內容和順序與一次讀完相同', async () => {
+    const { cs } = await seedData();
+    const root = await admin('super_admin');
+    for (const dataset of ['interviews', 'answers'] as const) {
+      const query = q({
+        dataset,
+        departmentId: cs.id,
+        columns: dataset === 'answers' ? 'email,seq,question,dimensions' : 'email,startedAt,status',
+      });
+      const whole = await exportData(root.actor, query, ip);
+      const oneByOne = await exportData(root.actor, query, ip, { batchSize: 1 });
+      expect(oneByOne.rows).toBe(whole.rows);
+      expect(await readSheet(oneByOne.buffer)).toEqual(await readSheet(whole.buffer));
+    }
+  });
+
+  it('只勾各維度分數、符合條件的面試都沒有分數時，說明原因而不是匯出空白檔', async () => {
+    const { cs } = await seedData();
+    const root = await admin('super_admin');
+    await expect(
+      exportData(
+        root.actor,
+        q({
+          dataset: 'interviews',
+          departmentId: cs.id,
+          status: 'abandoned',
+          columns: 'dimensions',
+        }),
+        ip,
+      ),
+    ).rejects.toThrow('還沒有分數');
+  });
+
+  it('同時最多兩份匯出，第三份請管理員稍後再試', async () => {
+    const { cs } = await seedData();
+    const root = await admin('super_admin');
+    const query = q({ dataset: 'answers', departmentId: cs.id, columns: 'email,rawText' });
+    const results = await Promise.allSettled(
+      [1, 2, 3].map(() => exportData(root.actor, query, ip)),
+    );
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(2);
+    expect(results.find((r) => r.status === 'rejected')).toMatchObject({
+      reason: { code: 'rate_limited' },
+    });
+    // 前面的做完後名額會還回來
+    expect((await exportData(root.actor, query, ip)).rows).toBe(4);
   });
 
   it('不認得的欄位回 400；欄位清單每個資料集的 key 不重複', async () => {

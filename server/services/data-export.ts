@@ -1,3 +1,6 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import ExcelJS from 'exceljs';
 import type { Prisma } from '@/server/generated/prisma/client';
 import { getDb } from '@/server/db';
@@ -450,24 +453,62 @@ const byTime = [
   { id: 'asc' },
 ] as const satisfies Prisma.InterviewOrderByWithRelationInput[];
 
-async function loadInterviews(actor: Admin, f: ExportFilter): Promise<InterviewRow[]> {
-  const [rows, l] = await Promise.all([
+/**
+ * 面試與回答都依時間分批讀（一批 BATCH 場），讀一批寫一批：
+ * 回答全文可能很長，整份資料一次讀進記憶體，數萬題時會吃掉數百 MB。
+ */
+const BATCH = 500;
+
+async function* inBatches<Row extends { id: string }>(
+  size: number,
+  page: (after: string | undefined) => Promise<Row[]>,
+): AsyncGenerator<Row[]> {
+  let after: string | undefined;
+  for (;;) {
+    const rows = await page(after);
+    if (rows.length > 0) yield rows;
+    if (rows.length < size) return;
+    after = rows.at(-1)!.id;
+  }
+}
+
+const pageArgs = (size: number, after: string | undefined) => ({
+  orderBy: byTime,
+  take: size,
+  ...(after ? { cursor: { id: after }, skip: 1 } : {}),
+});
+
+async function* loadInterviews(
+  actor: Admin,
+  f: ExportFilter,
+  size: number,
+): AsyncGenerator<InterviewRow[]> {
+  const l = await lookups();
+  const where = interviewWhere(actor, f);
+  for await (const rows of inBatches(size, (after) =>
     getDb().interview.findMany({
-      where: interviewWhere(actor, f),
-      select: interviewSelect,
-      orderBy: byTime,
+      where,
+      select: { id: true, ...interviewSelect },
+      ...pageArgs(size, after),
     }),
-    lookups(),
-  ]);
-  return rows.map((r) => toInterviewRow(r, l));
+  )) {
+    yield rows.map((r) => toInterviewRow(r, l));
+  }
 }
 
 /** 一場面試查一次、再展開成每題一列，不必每題重複查同一場的學生與職位。 */
-async function loadAnswers(actor: Admin, f: ExportFilter): Promise<AnswerRow[]> {
-  const [rows, l] = await Promise.all([
+async function* loadAnswers(
+  actor: Admin,
+  f: ExportFilter,
+  size: number,
+): AsyncGenerator<AnswerRow[]> {
+  const l = await lookups();
+  const where = interviewWhere(actor, f);
+  for await (const rows of inBatches(size, (after) =>
     getDb().interview.findMany({
-      where: interviewWhere(actor, f),
+      where,
       select: {
+        id: true,
         ...interviewSelect,
         questions: {
           where: f.source ? { source: f.source } : {},
@@ -483,24 +524,43 @@ async function loadAnswers(actor: Admin, f: ExportFilter): Promise<AnswerRow[]> 
           },
         },
       },
-      orderBy: byTime,
+      ...pageArgs(size, after),
     }),
-    lookups(),
-  ]);
-  return rows.flatMap((r) => {
-    const interview = toInterviewRow(r, l);
-    return r.questions.map((q) => ({
-      interview,
-      seq: q.seq,
-      type: q.questionType.name,
-      source: q.source,
-      question: q.content,
-      rawText: q.answer?.rawText ?? '',
-      maskedText: q.answer?.maskedText ?? '',
-      feedback: q.answer?.feedback ?? null,
-      autoSubmitted: q.answer?.autoSubmitted ?? false,
-    }));
-  });
+  )) {
+    yield rows.flatMap((r) => answerRows(r, l));
+  }
+}
+
+function answerRows(
+  r: Prisma.InterviewGetPayload<{
+    select: typeof interviewSelect & {
+      questions: {
+        select: {
+          seq: true;
+          content: true;
+          source: true;
+          questionType: { select: { name: true } };
+          answer: {
+            select: { rawText: true; maskedText: true; feedback: true; autoSubmitted: true };
+          };
+        };
+      };
+    };
+  }>,
+  l: Lookups,
+): AnswerRow[] {
+  const interview = toInterviewRow(r, l);
+  return r.questions.map((q) => ({
+    interview,
+    seq: q.seq,
+    type: q.questionType.name,
+    source: q.source,
+    question: q.content,
+    rawText: q.answer?.rawText ?? '',
+    maskedText: q.answer?.maskedText ?? '',
+    feedback: q.answer?.feedback ?? null,
+    autoSubmitted: q.answer?.autoSubmitted ?? false,
+  }));
 }
 
 /**
@@ -568,36 +628,81 @@ function assertColumns(dataset: ExportDataset, keys: string[]) {
 const pickColumns = <Row>(all: ColumnDef<Row>[], keys: string[]) =>
   [...new Set(keys)].map((k) => all.find((c) => c.key === k)!);
 
-function writeSheet<Row>(
-  book: ExcelJS.Workbook,
+/**
+ * 各維度分數展開成的欄名：符合條件的面試用到的所有維度，依維度順序；跨評分版本用名稱對齊。
+ * 分批寫入時標題列要先寫，所以先查一次，不能等看完資料。
+ */
+async function dimensionNames(actor: Admin, f: ExportFilter): Promise<string[]> {
+  const rows = await getDb().interviewScore.findMany({
+    where: { interview: interviewWhere(actor, f) },
+    distinct: ['dimensionId'],
+    select: { dimension: { select: { name: true, sortOrder: true } } },
+  });
+  const dims = rows
+    .map((r) => r.dimension)
+    .toSorted((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+  return [...new Set(dims.map((d) => d.name))];
+}
+
+/** 把一個工作表寫成 path 的 Excel 檔，一批一批寫，寫完的列不留在記憶體；回傳列數。 */
+async function writeSheet<Row>(
+  path: string,
   name: string,
   columns: ColumnDef<Row>[],
-  rows: Row[],
-) {
-  // 展開欄（各維度分數）的標題要看過資料才知道。
-  const spreadHeaders = new Map<string, string[]>();
-  for (const col of columns) {
-    if (!col.spread) continue;
-    const names = new Set<string>();
-    for (const r of rows) for (const [n] of col.spread(r)) names.add(n);
-    spreadHeaders.set(col.key, [...names]);
-  }
+  batches: AsyncIterable<Row[]>,
+  spreadNames: readonly string[],
+): Promise<number> {
   const headers = columns.flatMap((c) =>
     c.spread
-      ? spreadHeaders.get(c.key)!.map((n) => ({ header: n, width: c.width }))
+      ? spreadNames.map((n) => ({ header: n, width: c.width }))
       : [{ header: c.label, width: c.width }],
   );
-  const sheet = addTableSheet(book, name, headers);
-  for (const r of rows) {
-    sheet.addRow(
-      columns.flatMap((c) => {
-        if (!c.spread) return [c.value(r)];
-        const cells = new Map(c.spread(r));
-        return spreadHeaders.get(c.key)!.map((n) => cells.get(n) ?? null);
-      }),
+  if (headers.length === 0) {
+    throw new AppError(
+      'validation_error',
+      '符合條件的面試都還沒有分數，只勾「各維度分數」會匯出一份空白的檔案。請多勾其他欄位，或改選已完成評分的面試。',
     );
   }
+  const book = new ExcelJS.stream.xlsx.WorkbookWriter({
+    filename: path,
+    useStyles: true,
+    useSharedStrings: false,
+  });
+  const sheet = addTableSheet(book, name, headers);
+  let count = 0;
+  try {
+    for await (const rows of batches) {
+      for (const r of rows) {
+        sheet
+          .addRow(
+            columns.flatMap((c) => {
+              if (!c.spread) return [c.value(r)];
+              const cells = new Map(c.spread(r));
+              return spreadNames.map((n) => cells.get(n) ?? null);
+            }),
+          )
+          .commit();
+      }
+      count += rows.length;
+    }
+  } finally {
+    // 中途出錯也要把檔案關掉，暫存資料夾才刪得乾淨。
+    sheet.commit();
+    await book.commit();
+  }
+  return count;
 }
+
+async function* once<Row>(rows: Promise<Row[]>): AsyncGenerator<Row[]> {
+  yield await rows;
+}
+
+/**
+ * 同時進行的匯出數上限：每一份都要查資料庫、寫暫存檔，管理員連按或多人同時匯出時，
+ * 不讓它們一起吃掉伺服器的記憶體與資料庫連線。
+ */
+const MAX_CONCURRENT_EXPORTS = 2;
+let runningExports = 0;
 
 /** 寫進操作日誌的條件：搜尋文字可能是學號或信箱，只記有沒有填。 */
 function auditFilter(f: ExportFilter) {
@@ -613,7 +718,11 @@ export async function exportData(
   actor: Admin,
   query: ExportQuery,
   ctx: { ip: string },
-  { now = new Date(), limits = EXPORT_LIMITS }: { now?: Date; limits?: typeof EXPORT_LIMITS } = {},
+  {
+    now = new Date(),
+    limits = EXPORT_LIMITS,
+    batchSize = BATCH,
+  }: { now?: Date; limits?: typeof EXPORT_LIMITS; batchSize?: number } = {},
 ): Promise<{ filename: string; buffer: Buffer; rows: number }> {
   const { dataset, columns: keys, ...filter } = query;
   assertScope(actor, filter);
@@ -627,44 +736,54 @@ export async function exportData(
     );
   }
 
-  const book = new ExcelJS.Workbook();
-  const name = EXPORT_DATASET_LABEL[dataset];
-  let rows: number;
-  switch (dataset) {
-    case 'interviews': {
-      const data = await loadInterviews(actor, filter);
-      writeSheet(book, name, pickColumns(EXPORT_COLUMNS.interviews, keys), data);
-      rows = data.length;
-      break;
-    }
-    case 'answers': {
-      const data = await loadAnswers(actor, filter);
-      writeSheet(book, name, pickColumns(EXPORT_COLUMNS.answers, keys), data);
-      rows = data.length;
-      break;
-    }
-    case 'students': {
-      const data = await loadStudents(actor, filter);
-      writeSheet(book, name, pickColumns(EXPORT_COLUMNS.students, keys), data);
-      rows = data.length;
-      break;
-    }
+  if (runningExports >= MAX_CONCURRENT_EXPORTS) {
+    throw new AppError('rate_limited', '目前已經有其他匯出在進行，請等一下再試。');
   }
+  runningExports += 1;
+  const dir = await mkdtemp(join(tmpdir(), 'mockmate-export-'));
+  try {
+    const path = join(dir, 'export.xlsx');
+    const name = EXPORT_DATASET_LABEL[dataset];
+    const needsDimensions = (cols: { spread?: unknown }[]) => cols.some((c) => c.spread);
+    let rows: number;
+    switch (dataset) {
+      case 'interviews': {
+        const cols = pickColumns(EXPORT_COLUMNS.interviews, keys);
+        const dims = needsDimensions(cols) ? await dimensionNames(actor, filter) : [];
+        rows = await writeSheet(path, name, cols, loadInterviews(actor, filter, batchSize), dims);
+        break;
+      }
+      case 'answers': {
+        const cols = pickColumns(EXPORT_COLUMNS.answers, keys);
+        const dims = needsDimensions(cols) ? await dimensionNames(actor, filter) : [];
+        rows = await writeSheet(path, name, cols, loadAnswers(actor, filter, batchSize), dims);
+        break;
+      }
+      case 'students': {
+        const cols = pickColumns(EXPORT_COLUMNS.students, keys);
+        rows = await writeSheet(path, name, cols, once(loadStudents(actor, filter)), []);
+        break;
+      }
+    }
 
-  await getDb().$transaction((tx) =>
-    writeAudit(tx, {
-      actorId: actor.userId,
-      action: 'data.export',
-      targetType: 'export',
-      departmentId: actor.role === 'dept_admin' ? actor.departmentId : filter.departmentId,
-      after: { dataset, filter: auditFilter(filter), columns: keys, rows },
-      ip: ctx.ip,
-    }),
-  );
+    await getDb().$transaction((tx) =>
+      writeAudit(tx, {
+        actorId: actor.userId,
+        action: 'data.export',
+        targetType: 'export',
+        departmentId: actor.role === 'dept_admin' ? actor.departmentId : filter.departmentId,
+        after: { dataset, filter: auditFilter(filter), columns: keys, rows },
+        ip: ctx.ip,
+      }),
+    );
 
-  return {
-    filename: exportFilename(now, dataset),
-    buffer: Buffer.from(await book.xlsx.writeBuffer()),
-    rows,
-  };
+    return {
+      filename: exportFilename(now, dataset),
+      buffer: await readFile(path),
+      rows,
+    };
+  } finally {
+    runningExports -= 1;
+    await rm(dir, { recursive: true, force: true });
+  }
 }

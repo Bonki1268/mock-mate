@@ -18,10 +18,15 @@ export const dynamic = 'force-dynamic';
 
 type Search = Record<string, string | string[] | undefined>;
 
-/** 網址帶來的條件（例如儀表板的「自訂匯出」）逐項檢查，不正確的那一項略過，其他照用。 */
-function initialFilter(raw: Record<string, string | undefined>): ExportFilter {
+/**
+ * 網址帶來的條件（例如儀表板的「自訂匯出」）逐項檢查，不正確的那一項略過，其他照用。
+ * 系所管理員本來就只匯得出本系，畫面上也沒有系所選單：網址帶的系所（例如同事傳來的他系連結）直接略過，
+ * 不然筆數會一直是「找不到這個系所」，又沒有地方可以改。
+ */
+function initialFilter(raw: Record<string, string | undefined>, isSuper: boolean): ExportFilter {
   const kept = Object.fromEntries(
     EXPORT_FILTER_KEYS.flatMap((k) => {
+      if (k === 'departmentId' && !isSuper) return [];
       const v = raw[k];
       return v && ExportFilter.safeParse({ [k]: v }).success ? [[k, v]] : [];
     }),
@@ -54,7 +59,7 @@ export default async function ExportsPage({ searchParams }: { searchParams: Prom
       </div>
       <ExportBuilder
         initialDataset={dataset}
-        initialFilter={initialFilter(raw)}
+        initialFilter={initialFilter(raw, isSuper)}
         columns={
           Object.fromEntries(EXPORT_DATASETS.map((d) => [d, exportColumnMeta(d)])) as Record<
             ExportDataset,

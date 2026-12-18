@@ -262,6 +262,10 @@ test.describe.serial('資料匯出', () => {
       );
       expect(res.status()).toBe(404);
     }
+
+    // 同事傳來帶他系條件的連結：頁面略過系所，照常顯示本系的筆數
+    await page.goto(`/admin/exports?dataset=answers&departmentId=${data.deptBId}`);
+    await expect(countText(page)).toHaveText('符合 8 題');
     await signOut(page);
   });
 });

@@ -57,10 +57,10 @@ export function addTableSheet(
   name: string,
   columns: { header: string; width: number }[],
 ): ExcelJS.Worksheet {
-  const sheet = book.addWorksheet(name);
+  // 固定標題列要在建立時給：分批寫入的工作表（data-export）事後不能改 views。
+  const sheet = book.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 1 }] });
   sheet.columns = columns;
   sheet.getRow(1).font = { bold: true };
-  sheet.views = [{ state: 'frozen', ySplit: 1 }];
   return sheet;
 }
 
