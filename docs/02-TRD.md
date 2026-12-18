@@ -138,7 +138,7 @@ interface LLMProvider {
 ### 出題流程（INT-01、INT-10、SEC-08）
 
 1. 在同一個資料庫交易中檢查並佔用學生次數與全站月預算（INT-11）：鎖定該學生的列，建立狀態為 generating 的面試；該學生已有 generating 或 in_progress 的面試時直接回傳那一場，不另開新場（INT-12）。次數為該學生 `counts_toward_limit` 為 true 的面試總數，全期累計，不設週期。出題交給背景工作執行，頁面輪詢面試狀態；generating 從出題工作開始處理起超過出題逾時總和仍未結束的面試，視同出題失敗處理（尚未開始處理的另有 15 分鐘的排隊上限）。預算以「本月已用費用 + 進行中面試的預估費用」計算。
-2. 以職位版本與全域規則組成提示詞：規則放 system，職位資料放 user。
+2. 以職位版本與全域規則組成提示詞：規則放 system，職位資料放 user。題型比例用第 1 步建立面試時記下的 `type_ratio_used`（版本自訂的比例，或沿用時類別的預設比例，一律由 `effectiveTypeRatio` 決定）。
 3. 呼叫模型，要求固定的 JSON 格式。
 4. 驗證 schema、題數、題型比例與禁問清單（關鍵字與同義詞比對；設定開啟時再呼叫一次分類模型）。
 5. 不合格時重生一次；逾時、失敗或再次不合格，改從備用題庫依職位類別與題型抽題，優先抽同難度的題目，並標記該場使用備用題目。
@@ -368,7 +368,7 @@ API 採 REST 與 JSON，路徑以 `/api` 開頭；錯誤格式固定為 `{ error
 | 備用題庫 | `GET、POST /admin/fallback-questions`、`PATCH /admin/fallback-questions/:id` | 同職位庫 | ADM-03 |
 | 報表 | `GET /admin/dashboard`、`GET /admin/export`（頁面 `/admin`） | 管理員（本系） | RPT-01 至 RPT-05 |
 | 操作日誌 | `GET /admin/audit-logs` | 管理員（本系） | OPS-02 |
-| 管理員與選單 | `/admin/admins`、`/admin/departments`、`/admin/cohorts`、`/admin/categories`、`/admin/question-types` | sAdmin | ACC-03、04，JOB-01、08，ADM-07 |
+| 管理員與選單 | `/admin/admins`、`/admin/departments`、`/admin/cohorts`、`/admin/categories`、`PUT /admin/categories/:id/ratio`（類別預設題型比例；沿用的上架職位備用題會不足時回 409，帶 `confirmShortage` 才儲存）、`/admin/question-types` | sAdmin | ACC-03、04，JOB-01、08，ADM-07 |
 | 規則與評分 | `/admin/global-rules`、`/admin/scoring` | sAdmin | JOB-02、SCO-01 |
 | 系統設定 | `GET、PATCH /admin/settings`、`GET /admin/settings/versions`、`POST /admin/settings/restore`、`POST /admin/settings/test-email`、`POST /admin/settings/test-ai` | sAdmin | 第 8 節、ADM-01、02、06 |
 | 安全規則 | `/admin/injection-rules`、`POST /admin/injection-rules/test`、`GET、POST /admin/injection-tests`、`PATCH、DELETE /admin/injection-tests/:id`、`POST /admin/injection-tests/run`、`/admin/pii-rules`、`POST /admin/pii-rules/test` | sAdmin | ADM-04、ADM-05、SEC-11 |

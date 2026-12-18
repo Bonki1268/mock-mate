@@ -104,6 +104,7 @@ erDiagram
 | --- | --- | --- |
 | name | text | 類別名稱 |
 | is\_active | boolean | 是否啟用 |
+| default\_type\_ratio | jsonb，可空 | 預設題型比例，形狀同 `position_versions.type_ratio`；沿用類別的職位版本用它出題 |
 
 ### question\_types
 
@@ -134,7 +135,7 @@ erDiagram
 | name | text | 職位名稱 |
 | description | text | 職缺描述 |
 | question\_count | int | 題數 |
-| type\_ratio | jsonb | 題型比例，鍵為 `question_types.id`，合計 100；寫入時檢查每個鍵都是啟用中的題型 |
+| type\_ratio | jsonb，可空 | 題型比例，鍵為 `question_types.id`，合計 100；寫入時檢查每個鍵都是啟用中的題型。空值代表沿用類別的 `default_type_ratio`，此時類別必須已設定預設比例 |
 | difficulty | enum | easy、medium、hard |
 | scoring\_focus | jsonb | 評分重點（字串陣列） |
 | department\_ids | jsonb | 該版本當時的適用系所 |
@@ -179,6 +180,7 @@ erDiagram
 | archived\_department\_id | uuid，可空 | 匿名化時寫入當時的系所，供統計使用 |
 | archived\_cohort\_id | uuid，可空 | 匿名化時寫入當時的屆別，供統計依屆別篩選 |
 | position\_version\_id | uuid | 當時的職位版本（JOB-05） |
+| type\_ratio\_used | jsonb | 開始時實際用的題型比例（版本自訂的或類別的預設比例）；出題用它，之後改類別比例不影響這一場 |
 | global\_rule\_version\_id | uuid | 當時的全域規則版本 |
 | scoring\_scheme\_id | uuid | 當時的評分版本（SCO-01） |
 | status | enum | generating、in\_progress、scoring、scored、score\_failed、abandoned、system\_failed（不計次數，INT-09） |
