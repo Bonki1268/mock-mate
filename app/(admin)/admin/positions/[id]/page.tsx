@@ -102,6 +102,9 @@ export default async function PositionPage({
       percent: String(percent),
     })),
     difficulty: c.difficulty,
+    mustAsk: c.mustAsk,
+    featuredMode: c.featuredPerInterview === null ? 'category' : 'custom',
+    featuredCount: String(c.featuredPerInterview ?? 0),
     scoringFocus: c.scoringFocus,
   };
   return (

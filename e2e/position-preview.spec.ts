@@ -77,7 +77,7 @@ test('職位表單的試題預覽：顯示 AI 題目與來源，AI 失敗時改�
   await preview.click();
   const list = page.getByRole('list', { name: '預覽的題目' });
   await expect(list.getByRole('listitem')).toHaveCount(4);
-  await expect(list.getByText('AI 產生')).toHaveCount(4);
+  await expect(list.getByText('AI 出題')).toHaveCount(4);
   await expect(page.getByText('這些題目由 AI 產生')).toBeVisible();
   await expect(page.getByText('有尚未儲存的修改')).toBeHidden();
 
@@ -87,7 +87,7 @@ test('職位表單的試題預覽：顯示 AI 題目與來源，AI 失敗時改�
   await expect(page.getByText('這次改用備用題庫的題目')).toBeVisible();
   await expect(list.getByRole('listitem')).toHaveCount(4);
   await expect(list.getByText('備用題', { exact: true })).toHaveCount(4);
-  await expect(list.getByText('AI 產生')).toHaveCount(0);
+  await expect(list.getByText('AI 出題')).toHaveCount(0);
 
   // 超過月預算：預覽照常呼叫 AI，但顯示警告
   await withDb((c) =>
@@ -100,7 +100,7 @@ test('職位表單的試題預覽：顯示 AI 題目與來源，AI 失敗時改�
     await page.getByLabel('職位名稱').fill(`預覽職位-${stamp}`);
     await preview.click();
     await expect(page.getByText('已超過本月預算，這次的費用仍會照常計算。')).toBeVisible();
-    await expect(list.getByText('AI 產生')).toHaveCount(4);
+    await expect(list.getByText('AI 出題')).toHaveCount(4);
   } finally {
     await withDb((c) => c.query("DELETE FROM settings WHERE key = 'monthly_budget'"));
   }

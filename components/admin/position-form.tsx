@@ -27,10 +27,12 @@ import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/toast';
 import { api, ApiError } from '@/lib/api';
 import { PositionContentInput } from '@/shared/positions/content';
+import { fixedQuestionProblem } from '@/shared/positions/fixed-questions';
 import { describeRatio } from '@/shared/positions/format';
 import {
   DIFFICULTIES,
   DIFFICULTY_LABEL,
+  FALLBACK_CONTENT_MAX,
   POSITION_LIMITS as L,
   type DifficultyValue,
 } from '@/shared/positions/limits';
@@ -46,10 +48,18 @@ export type FormValues = {
   ratioMode: 'category' | 'custom';
   typeRatio: RatioRow[];
   difficulty: DifficultyValue;
+  /** 必問題，依順序排在每場最前面。 */
+  mustAsk: { questionTypeId: string; content: string }[];
+  /** category：沿用類別每場抽幾題精選題；custom：用 featuredCount。 */
+  featuredMode: 'category' | 'custom';
+  featuredCount: string;
   scoringFocus: string[];
 };
 type Option = { id: string; name: string; isActive: boolean };
-type CategoryOption = Option & { defaultTypeRatio: Record<string, number> | null };
+type CategoryOption = Option & {
+  defaultTypeRatio: Record<string, number> | null;
+  featuredPerInterview: number;
+};
 
 export type PositionFormProps = {
   /** 新增職位時沒有 position。 */
@@ -85,6 +95,13 @@ const toInput = (v: FormValues, category: CategoryOption | undefined) => ({
   questionCount: v.questionCount.trim() === '' ? Number.NaN : Number(v.questionCount),
   typeRatio: inheritsCategory(v, category) ? null : rowsToInput(v.typeRatio),
   difficulty: v.difficulty,
+  mustAsk: v.mustAsk,
+  featuredPerInterview:
+    v.featuredMode === 'category'
+      ? null
+      : v.featuredCount.trim() === ''
+        ? Number.NaN
+        : Number(v.featuredCount),
   scoringFocus: v.scoringFocus,
 });
 
@@ -137,6 +154,30 @@ export function PositionForm({
   );
 
   const typeName = (id: string) => types.find((t) => t.id === id)?.name ?? '（未知題型）';
+
+  // 必問與精選放不放得進題數；與存檔檢查用同一個判斷。
+  const featuredCount =
+    values.featuredMode === 'category'
+      ? (currentCategory?.featuredPerInterview ?? 0)
+      : Number(values.featuredCount);
+  const questionCount = Number(values.questionCount);
+  const fixedProblem =
+    live.counts && Number.isInteger(featuredCount)
+      ? fixedQuestionProblem({
+          questionCount,
+          counts: live.counts,
+          mustAsk: values.mustAsk,
+          featuredCount,
+          typeName,
+        })
+      : null;
+  const mustAskPerType = (id: string) =>
+    values.mustAsk.filter((m) => m.questionTypeId === id).length;
+  const setMustAsk = (index: number, patch: Partial<FormValues['mustAsk'][number]>) =>
+    set(
+      'mustAsk',
+      values.mustAsk.map((m, i) => (i === index ? { ...m, ...patch } : m)),
+    );
   const have = fallbackCounts[values.categoryId] ?? {};
   const shortages = live.counts
     ? [...live.counts]
@@ -176,7 +217,7 @@ export function PositionForm({
 
   const submit = () => {
     setSubmitted(true);
-    if (!parsed.success) return;
+    if (!parsed.success || fixedProblem) return;
     save.mutate();
   };
   const serverError = save.error ?? changeStatus.error;
@@ -431,6 +472,145 @@ export function PositionForm({
                 />
               )}
             </fieldset>
+
+            <fieldset className="flex flex-col gap-3">
+              <legend className="font-medium">精選題</legend>
+              <p className="text-caption text-ink-soft">
+                每場從這個類別的精選題庫隨機抽幾題，算進題數。
+              </p>
+              <div role="radiogroup" aria-label="精選題題數的來源" className="flex flex-col">
+                <RadioOption
+                  name="featuredMode"
+                  label="沿用類別設定"
+                  hint={
+                    currentCategory
+                      ? `目前每場抽 ${currentCategory.featuredPerInterview} 題。`
+                      : '先選擇職位類別。'
+                  }
+                  checked={values.featuredMode === 'category'}
+                  onChange={() => set('featuredMode', 'category')}
+                />
+                <RadioOption
+                  name="featuredMode"
+                  label="自訂"
+                  hint="這個職位用自己的題數，類別的設定改了也不受影響。"
+                  checked={values.featuredMode === 'custom'}
+                  onChange={() => set('featuredMode', 'custom')}
+                />
+              </div>
+              {values.featuredMode === 'custom' && (
+                <Field
+                  label="每場抽幾題精選題"
+                  help={`0 至 ${L.questionCountMax} 題，0 代表不抽。`}
+                  error={shown('featuredPerInterview')}
+                  suffix="題"
+                  className="max-w-60"
+                >
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={L.questionCountMax}
+                    value={values.featuredCount}
+                    onChange={(e) => set('featuredCount', e.target.value)}
+                  />
+                </Field>
+              )}
+            </fieldset>
+          </Card>
+
+          <Card className="flex flex-col gap-4">
+            <CardTitle>必問題</CardTitle>
+            <fieldset className="flex flex-col gap-3">
+              <legend className="sr-only">必問題</legend>
+              <p className="text-caption text-ink-soft">
+                每場一定會問、排在最前面的題目，算進所選題型的題數。存檔時會比對全域規則的禁問關鍵字。
+              </p>
+              {values.mustAsk.map((m, index) => (
+                <div
+                  key={index}
+                  className="flex flex-col gap-2 rounded-card border border-line p-3"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="shrink-0 font-medium">第 {index + 1} 題</span>
+                    <Select
+                      aria-label={`必問題 ${index + 1} 的題型`}
+                      className="min-w-0 flex-1"
+                      value={m.questionTypeId}
+                      onChange={(e) => setMustAsk(index, { questionTypeId: e.target.value })}
+                    >
+                      {types
+                        .filter((t) => t.isActive || t.id === m.questionTypeId)
+                        .map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                    </Select>
+                    <Button
+                      type="button"
+                      variant="text"
+                      className="min-w-11 px-2"
+                      aria-label={`移除必問題 ${index + 1}`}
+                      onClick={() =>
+                        set(
+                          'mustAsk',
+                          values.mustAsk.filter((_, i) => i !== index),
+                        )
+                      }
+                    >
+                      <X className="size-4" aria-hidden />
+                    </Button>
+                  </div>
+                  <Textarea
+                    aria-label={`必問題 ${index + 1} 的內容`}
+                    value={m.content}
+                    maxLength={FALLBACK_CONTENT_MAX}
+                    onChange={(e) => setMustAsk(index, { content: e.target.value })}
+                  />
+                </div>
+              ))}
+              <div>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={values.mustAsk.length >= L.questionCountMax || types.length === 0}
+                  onClick={() =>
+                    set('mustAsk', [
+                      ...values.mustAsk,
+                      {
+                        questionTypeId:
+                          [...(live.counts?.keys() ?? [])].find(
+                            (id) => (live.counts?.get(id) ?? 0) > 0,
+                          ) ??
+                          types.find((t) => t.isActive)?.id ??
+                          '',
+                        content: '',
+                      },
+                    ])
+                  }
+                >
+                  <Plus className="size-4" aria-hidden />
+                  新增必問題
+                </Button>
+              </div>
+              {live.counts && Number.isInteger(featuredCount) && !fixedProblem && (
+                <p className="tabular" aria-live="polite">
+                  必問 {values.mustAsk.length} 題＋精選 {featuredCount} 題＋AI 出{' '}
+                  {questionCount - values.mustAsk.length - featuredCount} 題＝{questionCount} 題
+                </p>
+              )}
+              {fixedProblem && (
+                <p role="alert" className="text-caption text-danger">
+                  {fixedProblem}
+                </p>
+              )}
+              {shown('mustAsk') && (
+                <p role="alert" className="text-caption text-danger">
+                  {shown('mustAsk')}
+                </p>
+              )}
+            </fieldset>
           </Card>
 
           <Card className="flex flex-col gap-4">
@@ -527,6 +707,7 @@ export function PositionForm({
                     <tr className="text-left text-ink-soft">
                       <th className="py-1 font-medium">題型</th>
                       <th className="py-1 font-medium">每場題數</th>
+                      <th className="py-1 font-medium">必問</th>
                       <th className="py-1 font-medium">備用題</th>
                     </tr>
                   </thead>
@@ -537,6 +718,7 @@ export function PositionForm({
                         <tr key={id}>
                           <td className="py-1">{typeName(id)}</td>
                           <td className="tabular py-1">{need}</td>
+                          <td className="tabular py-1">{mustAskPerType(id)}</td>
                           <td className="tabular py-1">
                             {owned}
                             {owned < need ? (
@@ -570,7 +752,7 @@ export function PositionForm({
               </>
             )}
           </Card>
-          <PositionPreview input={parsed.success ? parsed.data : null} />
+          <PositionPreview input={parsed.success && !fixedProblem ? parsed.data : null} />
         </aside>
       </div>
 

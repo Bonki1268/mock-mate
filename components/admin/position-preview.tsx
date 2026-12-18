@@ -5,7 +5,7 @@ import { Sparkles } from 'lucide-react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardTitle } from '@/components/ui/card';
-import { StatusBadge } from '@/components/ui/status-badge';
+import { QuestionSourceBadge } from '@/components/admin/question-source-badge';
 import { api } from '@/lib/api';
 import type { PositionContentInput } from '@/shared/positions/content';
 import type { PreviewResult } from '@/server/services/position-preview';
@@ -23,6 +23,9 @@ export function PositionPreview({ input }: { input: PositionContentInput | null 
     mutationFn: () => api<PreviewResult>('/api/admin/positions/preview', { body: input }),
   });
   const result = preview.data;
+  const hasFixed =
+    result?.kind === 'ok' &&
+    result.questions.some((q) => q.source === 'must_ask' || q.source === 'featured');
 
   return (
     <Card className="flex flex-col gap-3">
@@ -64,9 +67,13 @@ export function PositionPreview({ input }: { input: PositionContentInput | null 
           {result.source === 'fallback' ? (
             <Alert variant="warning">
               這次改用備用題庫的題目：{REASON[result.fallbackReason ?? 'error']}。
+              {hasFixed && '必問題與精選題照常保留。'}
             </Alert>
           ) : (
-            <Alert variant="success">這些題目由 AI 產生，題數、題型比例與禁問檢查都通過了。</Alert>
+            <Alert variant="success">
+              這些題目由 AI 產生，題數、題型比例與禁問檢查都通過了。
+              {hasFixed && '必問題與精選題直接放進題目，不經過 AI。'}
+            </Alert>
           )}
           <ol aria-label="預覽的題目" className="flex flex-col gap-3">
             {result.questions.map((q, i) => (
@@ -74,14 +81,7 @@ export function PositionPreview({ input }: { input: PositionContentInput | null 
                 <div className="mb-1 flex flex-wrap items-center gap-2 text-caption">
                   <span className="tabular font-medium">第 {i + 1} 題</span>
                   <span className="text-ink-soft">{q.typeName}</span>
-                  {result.source === 'fallback' ? (
-                    <StatusBadge status="fallback" />
-                  ) : (
-                    <span className="inline-flex items-center gap-1 rounded-control bg-primary-soft px-2 py-0.5 font-medium text-primary">
-                      <Sparkles className="size-3.5" aria-hidden />
-                      AI 產生
-                    </span>
-                  )}
+                  <QuestionSourceBadge source={q.source} />
                 </div>
                 <p>{q.content}</p>
               </li>

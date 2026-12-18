@@ -21,6 +21,9 @@ export default async function NewPositionPage() {
     ratioMode: 'category',
     typeRatio: [],
     difficulty: 'medium',
+    mustAsk: [],
+    featuredMode: 'category',
+    featuredCount: '0',
     scoringFocus: [''],
   };
   return (

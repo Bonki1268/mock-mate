@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ChevronLeft } from 'lucide-react';
 import { AdminInterviewStatus } from '@/components/admin/interview-status';
+import { QuestionSourceBadge } from '@/components/admin/question-source-badge';
 import { RescoreButton } from '@/components/admin/rescore-button';
 import { ReviewPanel } from '@/components/admin/review-panel';
 import { Card, CardTitle } from '@/components/ui/card';
@@ -68,7 +69,7 @@ export default async function InterviewDetailPage({ params }: { params: Promise<
           <dt className="text-ink-soft">出題</dt>
           <dd>
             {i.generationModel ?? '—'}
-            {i.usedFallback && '（改用備用題）'}
+            {i.usedFallback && '（AI 失敗，改用備用題）'}
           </dd>
           <dt className="text-ink-soft">評分模型</dt>
           <dd>{i.scoringModel ?? '—'}</dd>
@@ -123,9 +124,7 @@ export default async function InterviewDetailPage({ params }: { params: Promise<
               <li key={q.seq} className="flex flex-col gap-2">
                 <h3 className="font-medium">
                   第 {q.seq} 題：{q.content}
-                  <span className="ml-2 text-caption text-ink-soft">
-                    {q.source === 'fallback' ? '備用題' : 'AI 出題'}
-                  </span>
+                  <QuestionSourceBadge source={q.source} className="ml-2 align-middle" />
                 </h3>
                 <div>
                   <p className="text-caption text-ink-soft">

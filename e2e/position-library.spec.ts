@@ -70,7 +70,9 @@ test('超級管理員從建立題型、類別與備用題，到職位上架、�
 
   // 右側即時顯示各題型題數與備用題是否足夠
   const panel = page.getByRole('complementary', { name: '題數與備用題' });
-  await expect(panel.getByRole('row', { name: new RegExp(`${tech}\\s+2\\s+2`) })).toBeVisible();
+  await expect(
+    panel.getByRole('row', { name: new RegExp(`${tech}\\s+2\\s+0\\s+2`) }),
+  ).toBeVisible();
   await expect(panel.getByText(/備用題還不夠：.*缺 1 題/)).toBeVisible();
   await expect(page.getByText('合計 100%')).toBeVisible();
 
