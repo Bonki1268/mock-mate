@@ -4,7 +4,6 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
-import { ChevronLeft } from 'lucide-react';
 import {
   liveAllocation,
   ratioRows,
@@ -38,10 +37,12 @@ type Props = {
   positions: InheritingPosition[];
   /** 這個類別各題型啟用中的備用題數量。 */
   fallbackCounts: Record<string, number>;
+  /** 取消或儲存後收起編輯區。 */
+  onClose: () => void;
 };
 
-/** 職位類別的預設題型比例：沿用的職位跟著變，所以同時列出它們的題數與備用題夠不夠。 */
-export function CategoryRatioForm({ category, types, positions, fallbackCounts }: Props) {
+/** 類別頁上編輯預設題型比例：沿用的職位跟著變，所以同時列出它們的題數與備用題夠不夠。 */
+export function CategoryRatioForm({ category, types, positions, fallbackCounts, onClose }: Props) {
   const router = useRouter();
   const toast = useToast();
   const initial = useMemo(
@@ -73,6 +74,7 @@ export function CategoryRatioForm({ category, types, positions, fallbackCounts }
           ? `已儲存。沿用的 ${positions.length} 個職位下一場面試就用新的比例。`
           : '已儲存預設題型比例。',
       );
+      onClose();
       router.refresh();
     },
     onError: (e) => {
@@ -83,22 +85,6 @@ export function CategoryRatioForm({ category, types, positions, fallbackCounts }
   return (
     <div className="flex flex-col gap-6">
       {warning}
-      <div>
-        <Link
-          href="/admin/categories"
-          className="inline-flex min-h-10 items-center gap-1 text-primary"
-        >
-          <ChevronLeft className="size-4" aria-hidden />
-          回到職位類別
-        </Link>
-        <h1 className="mt-2 break-all text-title font-semibold">
-          「{category.name}」的預設題型比例
-        </h1>
-        <p className="mt-1 text-ink-soft">
-          這個類別的職位可以沿用這個比例，不用每個職位各填一次。新增職位時預設沿用。
-        </p>
-      </div>
-
       <form
         noValidate
         className="flex flex-col gap-6"
@@ -109,7 +95,10 @@ export function CategoryRatioForm({ category, types, positions, fallbackCounts }
         }}
       >
         <Card className="flex flex-col gap-4">
-          <CardTitle>預設題型比例</CardTitle>
+          <CardTitle>修改預設題型比例</CardTitle>
+          <p className="text-caption text-ink-soft">
+            這個類別的職位可以沿用這個比例，不用每個職位各填一次。新增職位時預設沿用。
+          </p>
           {!category.defaultTypeRatio && (
             <Alert variant="info">還沒設定。設定之後，這個類別的職位就能選「沿用類別預設」。</Alert>
           )}
@@ -166,9 +155,12 @@ export function CategoryRatioForm({ category, types, positions, fallbackCounts }
         </Card>
 
         {save.error && !shortage && <Alert variant="error">{save.error.message}</Alert>}
-        <div>
+        <div className="flex flex-wrap gap-3">
           <Button type="submit" loading={save.isPending && !shortage} disabled={!dirty}>
             儲存
+          </Button>
+          <Button type="button" variant="secondary" onClick={onClose}>
+            取消
           </Button>
         </div>
       </form>

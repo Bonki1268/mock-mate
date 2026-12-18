@@ -80,6 +80,10 @@ export type PositionFormProps = {
   fallbackCounts: Record<string, Record<string, number>>;
   /** 編輯頁的分頁列，放在標題與表單之間。 */
   tabs?: React.ReactNode;
+  /** 「回到…」連結；上架後也回到這裡。職位屬於某個類別時就是那個類別頁。 */
+  back: { href: string; label: string };
+  /** 從類別頁新增：類別已經帶好，只顯示名稱、不能改。 */
+  lockedCategory?: boolean;
 };
 
 /** 實際沿用類別比例：選了沿用，而且類別有預設比例。 */
@@ -115,6 +119,8 @@ export function PositionForm({
   fixedDepartment,
   fallbackCounts,
   tabs,
+  back,
+  lockedCategory = false,
 }: PositionFormProps) {
   const router = useRouter();
   const toast = useToast();
@@ -210,7 +216,7 @@ export function PositionForm({
     onSuccess: (_d, next) => {
       setStatus(null);
       toast.success(next === 'active' ? '已上架。學生現在可以選到這個職位。' : '已停用。');
-      if (next === 'active') router.push('/admin/positions');
+      if (next === 'active') router.push(back.href);
       else router.refresh();
     },
   });
@@ -226,12 +232,9 @@ export function PositionForm({
     <div className="flex flex-col gap-6">
       {warning}
       <div>
-        <Link
-          href="/admin/positions"
-          className="inline-flex min-h-10 items-center gap-1 text-primary"
-        >
+        <Link href={back.href} className="inline-flex min-h-10 items-center gap-1 text-primary">
           <ChevronLeft className="size-4" aria-hidden />
-          回到職位清單
+          {back.label}
         </Link>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <h1 className="break-all text-title font-semibold">
@@ -305,25 +308,38 @@ export function PositionForm({
                 onChange={(e) => set('name', e.target.value)}
               />
             </Field>
-            <Field
-              label="職位類別"
-              help="備用題依類別準備；改變類別後，備用題是否足夠會重新檢查。"
-              error={shown('categoryId')}
-            >
-              <Select value={values.categoryId} onChange={(e) => set('categoryId', e.target.value)}>
-                <option value="" disabled>
-                  請選擇類別
-                </option>
-                {categories
-                  .filter((c) => c.isActive || c.id === values.categoryId)
-                  .map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                      {c.isActive ? '' : '（已停用）'}
-                    </option>
-                  ))}
-              </Select>
-            </Field>
+            {lockedCategory && currentCategory ? (
+              <div>
+                <p className="font-medium">職位類別</p>
+                <p className="mt-1 break-words">{currentCategory.name}</p>
+                <p className="text-caption text-ink-soft">
+                  從類別頁新增，類別已經帶好。題型比例與精選題可以沿用這個類別的整類設定。
+                </p>
+              </div>
+            ) : (
+              <Field
+                label="職位類別"
+                help="備用題依類別準備；改變類別後，備用題是否足夠會重新檢查。"
+                error={shown('categoryId')}
+              >
+                <Select
+                  value={values.categoryId}
+                  onChange={(e) => set('categoryId', e.target.value)}
+                >
+                  <option value="" disabled>
+                    請選擇類別
+                  </option>
+                  {categories
+                    .filter((c) => c.isActive || c.id === values.categoryId)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                        {c.isActive ? '' : '（已停用）'}
+                      </option>
+                    ))}
+                </Select>
+              </Field>
+            )}
             {currentCategory && !currentCategory.isActive && (
               <Alert variant="warning">這個類別已經停用，請改選其他類別才能儲存。</Alert>
             )}

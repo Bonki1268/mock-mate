@@ -106,7 +106,7 @@ export async function updateQuestionType(
       if (categories.length > 0) {
         throw new AppError(
           'conflict',
-          `題型「${before.name}」還在${categories.map((c) => `「${c.name}」`).join('、')}的預設題型比例裡，不能停用。請先到職位類別修改預設比例。`,
+          `題型「${before.name}」還在${categories.map((c) => `「${c.name}」`).join('、')}的預設題型比例裡，不能停用。請先到職位庫，在這些類別的整類設定修改預設比例。`,
           { kind: 'in_category_ratio', categories: categories.map((c) => c.name) },
         );
       }
@@ -167,14 +167,22 @@ export async function reorderQuestionTypes(actor: SuperAdmin, ids: string[], ctx
 
 // ---------- 職位類別（JOB-01） ----------
 
-export async function listCategories() {
+/**
+ * 類別清單與各類別的職位數。scope 是職位的範圍條件：系所管理員只數得到自己能維護的職位，
+ * 不會從數字看出其他系所有多少職位。
+ */
+export async function listCategories(scope: Prisma.PositionWhereInput = {}) {
   const db = getDb();
   const [categories, active] = await Promise.all([
     db.positionCategory.findMany({
       orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
-      include: { _count: { select: { positions: true } } },
+      include: { _count: { select: { positions: { where: scope } } } },
     }),
-    db.position.groupBy({ by: ['categoryId'], where: { status: 'active' }, _count: true }),
+    db.position.groupBy({
+      by: ['categoryId'],
+      where: { AND: [scope, { status: 'active' }] },
+      _count: true,
+    }),
   ]);
   const activeBy = new Map(active.map((a) => [a.categoryId, a._count]));
   return categories.map((c) => ({
@@ -182,6 +190,7 @@ export async function listCategories() {
     name: c.name,
     isActive: c.isActive,
     defaultTypeRatio: parseTypeRatio(c.defaultTypeRatio),
+    featuredPerInterview: c.featuredPerInterview,
     positionCount: c._count.positions,
     activePositionCount: activeBy.get(c.id) ?? 0,
   }));
@@ -266,13 +275,13 @@ async function inheritingPositions(tx: Tx, categoryId: string): Promise<Inheriti
     .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
 }
 
-/** 類別比例頁要的資料：類別、題型清單、沿用中的職位與這個類別各題型的備用題數量。 */
-export async function getCategoryRatio(id: string) {
+/** 類別頁的整類設定：類別、題型清單、沿用中的職位、各題型的備用題數量與啟用中的精選題數量。 */
+export async function getCategorySettings(id: string) {
   requireUuid(id, NO_CATEGORY);
   const db = getDb();
   const category = await db.positionCategory.findUnique({ where: { id } });
   if (!category) throw new AppError('not_found', NO_CATEGORY);
-  const [types, positions, counts] = await Promise.all([
+  const [types, positions, counts, featuredActive] = await Promise.all([
     listQuestionTypes(),
     inheritingPositions(db, id),
     db.fallbackQuestion.groupBy({
@@ -280,6 +289,7 @@ export async function getCategoryRatio(id: string) {
       where: { categoryId: id, isActive: true },
       _count: true,
     }),
+    db.featuredQuestion.count({ where: { categoryId: id, isActive: true } }),
   ]);
   return {
     category: {
@@ -287,6 +297,8 @@ export async function getCategoryRatio(id: string) {
       name: category.name,
       isActive: category.isActive,
       defaultTypeRatio: parseTypeRatio(category.defaultTypeRatio),
+      featuredPerInterview: category.featuredPerInterview,
+      featuredActive,
     },
     types: types.map((t) => ({ id: t.id, name: t.name, isActive: t.isActive })),
     positions,

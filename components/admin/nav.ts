@@ -15,7 +15,6 @@ import {
   ShieldAlert,
   Settings,
   ShieldCheck,
-  Tags,
   UserCog,
   Users,
   type LucideIcon,
@@ -74,7 +73,6 @@ export const ADMIN_NAV: readonly NavItem[] = [
     roles: BOTH,
     needsLibraryAccess: true,
   },
-  { href: '/admin/categories', label: '職位類別', group: '題庫', icon: Tags, roles: SUPER },
   {
     href: '/admin/question-types',
     label: '題型清單',

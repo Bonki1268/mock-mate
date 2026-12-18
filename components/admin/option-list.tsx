@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
@@ -24,8 +23,6 @@ export type OptionItem = {
   count: number;
   /** 學號代碼；只有設了 codeField 的清單才會用到。 */
   code?: string | null;
-  /** 只有設了 detailField 的清單才會用到：欄位顯示的文字與設定頁的連結。 */
-  detail?: { text: string; href: string };
 };
 
 type Props = {
@@ -44,11 +41,9 @@ type Props = {
   newNameHelp: string;
   /** 有的話，每列多一個學號代碼欄與「設定代碼」；留空代表清除。 */
   codeField?: { label: string; help: string };
-  /** 有的話，每列多一欄（例如預設題型比例）與一個前往設定頁的連結。 */
-  detailField?: { label: string; action: string };
 };
 
-/** 系所、畢業屆別與職位類別共用的維護清單：新增、重新命名、停用與啟用（只停用、不刪除）。 */
+/** 系所與畢業屆別共用的維護清單：新增、重新命名、停用與啟用（只停用、不刪除）。 */
 export function OptionList({
   endpoint,
   title,
@@ -61,7 +56,6 @@ export function OptionList({
   emptyMessage,
   newNameHelp,
   codeField,
-  detailField,
 }: Props) {
   const router = useRouter();
   const toast = useToast();
@@ -127,7 +121,6 @@ export function OptionList({
             <tr>
               <Th>{noun}</Th>
               {codeField && <Th>{codeField.label}</Th>}
-              {detailField && <Th>{detailField.label}</Th>}
               <Th>狀態</Th>
               <Th>{countLabel}</Th>
               <Th className="text-right">操作</Th>
@@ -138,20 +131,12 @@ export function OptionList({
               <tr key={item.id}>
                 <Td className="font-medium">{item.name}</Td>
                 {codeField && <Td className="tabular">{item.code ?? '未設定'}</Td>}
-                {detailField && <Td>{item.detail?.text}</Td>}
                 <Td>
                   <StatusBadge status={item.isActive ? 'enabled' : 'disabled'} />
                 </Td>
                 <Td className="tabular">{item.count}</Td>
                 <Td className="text-right">
                   <div className="flex justify-end gap-2">
-                    {detailField && item.detail && (
-                      <Button variant="text" asChild>
-                        <Link href={item.detail.href} className="whitespace-nowrap">
-                          {detailField.action}
-                        </Link>
-                      </Button>
-                    )}
                     <Button
                       variant="text"
                       onClick={() => {

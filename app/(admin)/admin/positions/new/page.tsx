@@ -6,13 +6,22 @@ import { positionFormOptions } from '@/server/services/positions';
 export const metadata: Metadata = { title: '新增職位' };
 export const dynamic = 'force-dynamic';
 
-export default async function NewPositionPage() {
+/** 從類別頁進來時帶 categoryId：類別鎖定，「回到…」也回到那個類別頁。 */
+export default async function NewPositionPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ categoryId?: string | string[] }>;
+}) {
   const actor = await requireLibraryPage();
   const options = await positionFormOptions(actor);
+  const requested = (await searchParams).categoryId;
+  const category = options.categories.find(
+    (c) => c.isActive && c.id === (Array.isArray(requested) ? requested[0] : requested),
+  );
   const own = actor.role === 'dept_admin' ? options.departments[0] : undefined;
   const initial: FormValues = {
     name: '',
-    categoryId: '',
+    categoryId: category?.id ?? '',
     allDepartments: actor.role === 'super_admin',
     departmentIds: own ? [own.id] : [],
     description: '',
@@ -34,6 +43,15 @@ export default async function NewPositionPage() {
       departments={options.departments}
       fixedDepartment={own ? { id: own.id, name: own.name } : undefined}
       fallbackCounts={options.fallbackCounts}
+      lockedCategory={category !== undefined}
+      back={
+        category
+          ? {
+              href: `/admin/positions/categories/${category.id}`,
+              label: `回到「${category.name}」`,
+            }
+          : { href: '/admin/positions', label: '回到職位庫' }
+      }
     />
   );
 }

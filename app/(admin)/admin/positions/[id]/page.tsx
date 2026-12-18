@@ -37,6 +37,11 @@ export default async function PositionPage({
   ]);
   const own = actor.role === 'dept_admin' ? options.departments[0] : undefined;
   const base = `/admin/positions/${id}`;
+  const category = options.categories.find((c) => c.id === position.categoryId);
+  const back = {
+    href: `/admin/positions/categories/${position.categoryId}`,
+    label: `回到「${category?.name ?? '職位類別'}」`,
+  };
 
   const tabs = (
     <TabLinks
@@ -67,12 +72,9 @@ export default async function PositionPage({
     return (
       <div className="flex flex-col gap-6">
         <div>
-          <Link
-            href="/admin/positions"
-            className="inline-flex min-h-10 items-center gap-1 text-primary"
-          >
+          <Link href={back.href} className="inline-flex min-h-10 items-center gap-1 text-primary">
             <ChevronLeft className="size-4" aria-hidden />
-            回到職位清單
+            {back.label}
           </Link>
           <h1 className="mt-2 break-all text-title font-semibold">{position.content.name}</h1>
         </div>
@@ -123,6 +125,7 @@ export default async function PositionPage({
       fixedDepartment={own ? { id: own.id, name: own.name } : undefined}
       fallbackCounts={options.fallbackCounts}
       tabs={tabs}
+      back={back}
     />
   );
 }
