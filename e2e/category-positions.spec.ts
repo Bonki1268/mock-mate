@@ -102,4 +102,13 @@ test('超級管理員從職位庫進類別改整類設定，在類別頁新增�
   // 舊的類別網址轉到類別頁
   await page.goto(`/admin/categories/${categoryId}`);
   await expect(page).toHaveURL(new RegExp(`/admin/positions/categories/${categoryId}$`));
+  await page.goto(`/admin/positions?categoryId=${categoryId}&page=2`);
+  await expect(page).toHaveURL(new RegExp(`/admin/positions/categories/${categoryId}\\?page=2$`));
+
+  // 帶類別又帶其他條件的舊網址：類別條件看得到，再搜尋一次也還在
+  await page.goto(`/admin/positions?categoryId=${categoryId}&status=disabled`);
+  await expect(page.getByText(`只顯示「${category}」類別的職位。`)).toBeVisible();
+  await page.getByRole('button', { name: '找職位' }).click();
+  await expect(page).toHaveURL(new RegExp(`categoryId=${categoryId}`));
+  await expect(page.getByRole('row', { name: new RegExp(position) })).toBeVisible();
 });

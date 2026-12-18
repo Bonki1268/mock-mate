@@ -31,7 +31,8 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
   const query = PositionListQuery.safeParse(raw).data ?? PositionListQuery.parse({});
   // 舊的「依類別篩選」網址：類別的職位現在在類別頁。
   if (query.categoryId && !query.q && !query.status && !query.departmentId) {
-    redirect(`/admin/positions/categories/${query.categoryId}`);
+    const page = query.page > 1 ? `?page=${query.page}` : '';
+    redirect(`/admin/positions/categories/${query.categoryId}${page}`);
   }
   const isSuper = actor.role === 'super_admin';
   const searching = Boolean(query.q || query.categoryId || query.status || query.departmentId);
@@ -43,6 +44,13 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
       ? getDb().department.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } })
       : Promise.resolve([]),
   ]);
+  // 帶著類別又帶其他條件的舊網址不轉址：把類別條件顯示出來，並留在表單裡。
+  const filterCategory = query.categoryId
+    ? {
+        id: query.categoryId,
+        name: categories.find((c) => c.id === query.categoryId)?.name ?? '找不到的類別',
+      }
+    : null;
   const typeName = (id: string) => types.find((t) => t.id === id)?.name ?? '（已刪除的題型）';
   const link = (page: number) => {
     const p = new URLSearchParams();
@@ -62,7 +70,20 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
         </p>
       </div>
 
+      {filterCategory && (
+        <p className="text-ink-soft">
+          只顯示「
+          <Link
+            href={`/admin/positions/categories/${filterCategory.id}`}
+            className="font-medium text-primary"
+          >
+            {filterCategory.name}
+          </Link>
+          」類別的職位。
+        </p>
+      )}
       <form method="GET" className="flex flex-wrap items-end gap-3" role="search">
+        {filterCategory && <input type="hidden" name="categoryId" value={filterCategory.id} />}
         <label className="flex min-w-0 flex-1 basis-52 flex-col gap-1.5">
           <span className="font-medium">搜尋職位名稱</span>
           <Input name="q" defaultValue={query.q} placeholder="輸入名稱的一部分，跨類別找" />
