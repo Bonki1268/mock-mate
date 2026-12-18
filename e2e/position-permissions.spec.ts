@@ -1,5 +1,5 @@
 import { ADMIN, DEPARTMENT } from './global-setup';
-import { expect, test, seedDeptAdmin, signIn, signOut } from './helpers';
+import { expect, settle, test, seedDeptAdmin, signIn, signOut } from './helpers';
 
 test('系所管理員在 sAdmin 開放前看不到職位庫，開放後可以為本系新增職位', async ({ page }) => {
   const password = 'dept admin pass 1';
@@ -14,7 +14,7 @@ test('系所管理員在 sAdmin 開放前看不到職位庫，開放後可以為
   await page.getByLabel('新增題型').fill(type);
   await page.getByRole('button', { name: '新增', exact: true }).click();
   await expect(page.getByRole('cell', { name: type }).first()).toBeVisible();
-  await page.goto('/admin/categories');
+  await page.goto('/admin/positions');
   await page.getByLabel('新增職位類別').fill(category);
   await page.getByRole('button', { name: '新增', exact: true }).click();
   await expect(page.getByRole('cell', { name: category }).first()).toBeVisible();
@@ -70,12 +70,29 @@ test('系所管理員在 sAdmin 開放前看不到職位庫，開放後可以為
       .getByText(DEPARTMENT),
   ).toBeVisible();
 
-  await page.goto('/admin/positions/new');
+  // 職位庫：看得到類別，但不能新增或停用類別
+  await page.goto('/admin/positions');
+  await expect(page.getByLabel('新增職位類別')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: `停用「${category}」` })).toHaveCount(0);
+  await page.getByRole('link', { name: category, exact: true }).first().click();
+  await expect(page.getByRole('heading', { name: category, level: 1 })).toBeVisible();
+
+  // 類別頁的整類設定是唯讀的
+  const settings = page.getByRole('definition').filter({ hasText: '未設定' });
+  await expect(settings).toBeVisible();
+  await expect(page.getByText('只有超級管理員能修改。')).toBeVisible();
+  for (const action of ['重新命名', '設定比例', '設定每場抽幾題精選題']) {
+    await expect(page.getByRole('button', { name: action })).toHaveCount(0);
+  }
+
+  // 從類別頁新增：類別已經帶好，適用系所固定是本系
+  await page.getByRole('link', { name: '新增職位' }).click();
+  await settle(page, /\/admin\/positions\/new\?categoryId=/);
   await expect(page.getByText('系所管理員建立的職位固定只適用本系。')).toBeVisible();
   await expect(page.getByLabel('全部系所')).toHaveCount(0);
+  await expect(page.getByText('從類別頁新增，類別已經帶好。', { exact: false })).toBeVisible();
   const name = `本系職位-${stamp}`;
   await page.getByLabel('職位名稱').fill(name);
-  await page.getByLabel('職位類別').selectOption({ label: category });
   await page.getByLabel('職缺描述').fill('本系專用的職位。');
   await page.getByLabel('題數', { exact: true }).fill('3');
   await page.getByRole('button', { name: '新增題型' }).click();
@@ -85,7 +102,7 @@ test('系所管理員在 sAdmin 開放前看不到職位庫，開放後可以為
   await page.getByRole('button', { name: '儲存', exact: true }).click();
   await expect(page.getByText('已新增職位。新職位預設為停用。')).toBeVisible();
 
-  await page.goto('/admin/positions');
+  await page.getByRole('link', { name: `回到「${category}」` }).click();
   const row = page.getByRole('row', { name: new RegExp(name) });
   await expect(row.getByText(DEPARTMENT)).toBeVisible();
   await expect(row.getByText('停用')).toBeVisible();

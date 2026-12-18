@@ -41,20 +41,21 @@ async function seedLibrary(stamp: number) {
   return names;
 }
 
-async function openRatioPage(page: Page, category: string) {
-  await page.goto('/admin/categories');
-  await page
-    .getByRole('row', { name: new RegExp(`^${category}`) })
-    .getByRole('link', { name: '設定比例' })
-    .click();
-  await expect(page.getByRole('heading', { name: `「${category}」的預設題型比例` })).toBeVisible();
+/** 從職位庫點進類別頁，打開整類設定的比例編輯區。 */
+async function openRatioEditor(page: Page, category: string) {
+  await page.goto('/admin/positions');
+  await page.getByRole('link', { name: category, exact: true }).first().click();
+  await expect(page.getByRole('heading', { name: category, level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: /^(設定|修改)比例$/ }).click();
+  await expect(page.getByRole('heading', { name: '修改預設題型比例' })).toBeVisible();
 }
 
-async function saveRatio(page: Page, tech: number, behavior: number) {
+async function fillRatio(page: Page, tech: number, behavior: number) {
   await page.getByLabel('題型 1 的比例（%）').fill(String(tech));
   await page.getByLabel('題型 2 的比例（%）').fill(String(behavior));
-  await page.getByRole('button', { name: '儲存', exact: true }).click();
 }
+
+const save = (page: Page) => page.getByRole('button', { name: '儲存', exact: true }).click();
 
 async function previewCounts(page: Page, names: { tech: string; behavior: string }) {
   await page.getByRole('button', { name: '預覽題目' }).click();
@@ -72,30 +73,31 @@ test('類別設好預設比例，新職位沿用；改類別比例後，沿用�
   await signIn(page, ADMIN.email, ADMIN.password);
 
   // 類別第一次設定比例：從空白開始加兩個題型
-  await page.goto('/admin/categories');
+  await page.goto('/admin/positions');
   await expect(
     page.getByRole('row', { name: new RegExp(`^${names.category}`) }).getByText('未設定'),
   ).toBeVisible();
-  await openRatioPage(page, names.category);
+  await openRatioEditor(page, names.category);
   // 一列一列加：前面的測試留下的題型也會出現在選單裡，新的一列預設不一定是這次的題型
   await page.getByRole('button', { name: '新增題型' }).click();
   await page.getByLabel('題型 1', { exact: true }).selectOption({ label: names.tech });
   await page.getByRole('button', { name: '新增題型' }).click();
   await page.getByLabel('題型 2', { exact: true }).selectOption({ label: names.behavior });
-  await saveRatio(page, 50, 50);
+  await fillRatio(page, 50, 50);
+  await save(page);
   await expect(page.getByText('已儲存預設題型比例。')).toBeVisible();
-  await page.goto('/admin/categories');
+  await page.goto('/admin/positions');
   await expect(
     page
       .getByRole('row', { name: new RegExp(`^${names.category}`) })
       .getByText(`${names.tech} 50%、${names.behavior} 50%`),
   ).toBeVisible();
 
-  // 新增職位：選了類別就預設沿用，不用填比例
-  await page.goto('/admin/positions/new');
-  await settle(page, /\/admin\/positions\/new$/);
+  // 新增職位：從類別頁新增，類別帶好就預設沿用，不用填比例
+  await page.getByRole('link', { name: names.category, exact: true }).first().click();
+  await page.getByRole('link', { name: '新增職位' }).click();
+  await settle(page, /\/admin\/positions\/new\?categoryId=/);
   await page.getByLabel('職位名稱').fill(`沿用職位-${stamp}`);
-  await page.getByLabel('職位類別').selectOption({ label: names.category });
   await expect(page.getByRole('radio', { name: '沿用類別預設' })).toBeChecked();
   await expect(page.getByText(`目前：${names.tech} 50%、${names.behavior} 50%`)).toBeVisible();
   await expect(page.getByLabel('題型 1 的比例（%）')).toHaveCount(0);
@@ -109,13 +111,14 @@ test('類別設好預設比例，新職位沿用；改類別比例後，沿用�
 
   expect(await previewCounts(page, names)).toEqual({ tech: 2, behavior: 2 });
 
-  // 改類別比例：頁面列出沿用的職位與新比例下的題數
-  await openRatioPage(page, names.category);
-  await saveRatio(page, 75, 25);
-  await expect(page.getByText('已儲存。沿用的 1 個職位下一場面試就用新的比例。')).toBeVisible();
+  // 改類別比例：編輯時列出沿用的職位與新比例下的題數
+  await openRatioEditor(page, names.category);
+  await fillRatio(page, 75, 25);
   await expect(
     page.getByText(`每場 4 題：${names.tech} 3 題、${names.behavior} 1 題`),
   ).toBeVisible();
+  await save(page);
+  await expect(page.getByText('已儲存。沿用的 1 個職位下一場面試就用新的比例。')).toBeVisible();
 
   await page.goto(positionUrl);
   await expect(page.getByText(`目前：${names.tech} 75%、${names.behavior} 25%`)).toBeVisible();

@@ -106,7 +106,7 @@ test('職位設 1 題必問、類別每場抽 1 題精選：學生第一題是�
 
   await page.getByRole('button', { name: '上架' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '上架' }).click();
-  await expect(page).toHaveURL(/\/admin\/positions$/);
+  await expect(page).toHaveURL(/\/admin\/positions\/categories\/[0-9a-f-]{36}$/);
 
   // 學生開始面試：第一題就是必問題，總題數不變
   const email = await seedStudent(PASSWORD);

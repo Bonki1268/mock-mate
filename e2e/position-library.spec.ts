@@ -33,7 +33,7 @@ test('超級管理員從建立題型、類別與備用題，到職位上架、�
   await signIn(page, ADMIN.email, ADMIN.password);
   await addOption(page, '/admin/question-types', '新增題型', tech);
   await addOption(page, '/admin/question-types', '新增題型', behavior);
-  await addOption(page, '/admin/categories', '新增職位類別', category);
+  await addOption(page, '/admin/positions', '新增職位類別', category);
 
   // 備用題：技術 2 題、行為 1 題
   await page.goto('/admin/fallback');
@@ -51,13 +51,14 @@ test('超級管理員從建立題型、類別與備用題，到職位上架、�
   });
   await addFallback(page, { category, type: behavior, content: `${stamp} 行為題一` });
 
-  // 新增職位：4 題，技術與行為各一半，各需要 2 題
+  // 新增職位：從職位庫進類別頁新增，類別已經帶好；4 題，技術與行為各一半，各需要 2 題
   await page.goto('/admin/positions');
-  await page.getByRole('link', { name: '新增職位' }).first().click();
-  await settle(page, /\/admin\/positions\/new$/);
+  await page.getByRole('link', { name: category, exact: true }).first().click();
+  await expect(page.getByRole('heading', { name: category, level: 1 })).toBeVisible();
+  await page.getByRole('link', { name: '新增職位' }).click();
+  await settle(page, /\/admin\/positions\/new\?categoryId=/);
   await expect(page.getByRole('heading', { name: '新增職位' })).toBeVisible();
   await page.getByLabel('職位名稱').fill(position);
-  await page.getByLabel('職位類別').selectOption({ label: category });
   await page.getByLabel('職缺描述').fill('負責後端服務的設計、開發與維護。');
   await page.getByLabel('題數', { exact: true }).fill('4');
   await page.getByRole('button', { name: '新增題型' }).click();
@@ -90,12 +91,15 @@ test('超級管理員從建立題型、類別與備用題，到職位上架、�
   await publish.getByRole('link', { name: '前往備用題庫' }).click();
   await expect(page).toHaveURL(/\/admin\/fallback\?categoryId=/);
   await addFallback(page, { category, type: behavior, content: `${stamp} 行為題二` });
-  await page.goto('/admin/positions');
+  // 跨類別用名稱找職位
+  await page.goto(`/admin/positions?q=${encodeURIComponent(position)}`);
   await page.getByRole('link', { name: `編輯${position}` }).click();
   await settle(page, /\/admin\/positions\/[0-9a-f-]{36}$/);
   await page.getByRole('button', { name: '上架' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '上架', exact: true }).click();
-  await expect(page).toHaveURL(/\/admin\/positions$/);
+  // 上架後回到職位所屬的類別頁
+  await expect(page).toHaveURL(/\/admin\/positions\/categories\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole('heading', { name: category, level: 1 })).toBeVisible();
   const row = page.getByRole('row', { name: new RegExp(position) });
   await expect(row.getByText('上架', { exact: true })).toBeVisible();
   await expect(row.getByText('第 1 版')).toBeVisible();
@@ -153,7 +157,7 @@ test('超級管理員從建立題型、類別與備用題，到職位上架、�
   ).toBeVisible();
 
   // 停用職位
-  await page.goto('/admin/positions');
+  await page.goto(`/admin/positions?q=${encodeURIComponent(position)}`);
   await page.getByRole('link', { name: `編輯${position}` }).click();
   await settle(page, /\/admin\/positions\/[0-9a-f-]{36}$/);
   await page.getByRole('button', { name: '停用', exact: true }).click();
@@ -177,13 +181,13 @@ test('職位表單有未儲存的修改時，離開前會先詢問', async ({ pa
   await expect(page).toHaveURL(/\/admin\/positions\/new$/);
   await expect(page.getByLabel('職位名稱')).toHaveValue('還沒存的職位');
 
-  await page.getByRole('link', { name: '回到職位清單' }).click();
+  await page.getByRole('link', { name: '回到職位庫' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '離開並放棄修改' }).click();
   await expect(page).toHaveURL(/\/admin\/positions$/);
 
   // 沒有修改時直接離開
   await page.goto('/admin/positions/new');
-  await page.getByRole('link', { name: '回到職位清單' }).click();
+  await page.getByRole('link', { name: '回到職位庫' }).click();
   await expect(page).toHaveURL(/\/admin\/positions$/);
 });
 
@@ -192,7 +196,7 @@ test('同時有兩個人編輯同一個職位時，後存的人被要求重新�
   const category = `協作-${stamp}`;
   await signIn(page, ADMIN.email, ADMIN.password);
   await addOption(page, '/admin/question-types', '新增題型', `協作題型-${stamp}`);
-  await addOption(page, '/admin/categories', '新增職位類別', category);
+  await addOption(page, '/admin/positions', '新增職位類別', category);
   await page.goto('/admin/positions/new');
   await page.getByLabel('職位名稱').fill(`協作職位-${stamp}`);
   await page.getByLabel('職位類別').selectOption({ label: category });
