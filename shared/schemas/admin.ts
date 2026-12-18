@@ -83,6 +83,8 @@ export const InterviewListQuery = z.object({
   status: z.enum(INTERVIEW_STATUSES).optional(),
   positionId: z.uuid().optional(),
   q: z.string().trim().max(100).optional(),
+  /** 只看某一位學生（從學生詳情頁的「查看全部」連過來）。 */
+  studentId: z.uuid().optional(),
   departmentId: z.uuid().optional(),
   cohortId: z.uuid().optional(),
   page: z.coerce.number().int().min(1).default(1),

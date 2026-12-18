@@ -75,6 +75,15 @@ describe('面試紀錄搜尋', () => {
     expect(await ids(csActor, {})).not.toContain(theirs);
   });
 
+  it('指定學生：只列這位學生的面試；系所管理員指定他系學生是空清單', async () => {
+    const { rootActor, csActor, mine, theirs } = await setup();
+    const of = async (id: string) =>
+      (await getDb().interview.findUniqueOrThrow({ where: { id } })).studentId!;
+    expect(await ids(rootActor, { studentId: await of(mine) })).toEqual([mine]);
+    expect(await ids(csActor, { studentId: await of(mine) })).toEqual([mine]);
+    expect(await ids(csActor, { studentId: await of(theirs) })).toEqual([]);
+  });
+
   it('API 接受 q，並檢查網址參數', async () => {
     const { csAdmin, mine } = await setup();
     const cookie = (await requestAs(csAdmin.id)).headers.get('cookie')!;

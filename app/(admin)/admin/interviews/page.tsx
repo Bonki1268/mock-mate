@@ -11,6 +11,7 @@ import { formatDateTime } from '@/lib/format';
 import { requirePage } from '@/server/auth/page';
 import { listAdminInterviews, listInterviewPositions } from '@/server/services/admin-interviews';
 import { listCohorts, listDepartments } from '@/server/services/options';
+import { getStudent } from '@/server/services/students';
 import { cohortOptionLabel } from '@/shared/cohort';
 import { INTERVIEW_STATUS_LABEL } from '@/shared/interviews/status';
 import { InterviewListQuery } from '@/shared/schemas/admin';
@@ -29,15 +30,22 @@ export default async function InterviewsPage({ searchParams }: { searchParams: P
     InterviewListQuery.safeParse(Object.fromEntries(Object.entries(raw).filter(([, v]) => v)))
       .data ?? InterviewListQuery.parse({});
   const isSuper = actor.role === 'super_admin';
-  const [result, positions, departments, cohorts] = await Promise.all([
+  const [result, positions, departments, cohorts, student] = await Promise.all([
     listAdminInterviews(actor, query),
     listInterviewPositions(actor),
     isSuper ? listDepartments() : Promise.resolve([]),
     listCohorts(),
+    // 範圍外或不存在的學生拿不到信箱，清單本來也是空的。
+    query.studentId ? getStudent(actor, query.studentId).catch(() => null) : null,
   ]);
 
   const filtered = Boolean(
-    query.q || query.status || query.positionId || query.departmentId || query.cohortId,
+    query.q ||
+    query.studentId ||
+    query.status ||
+    query.positionId ||
+    query.departmentId ||
+    query.cohortId,
   );
   const pages = Math.max(1, Math.ceil(result.total / result.pageSize));
   const link = (page: number) => {
@@ -52,7 +60,29 @@ export default async function InterviewsPage({ searchParams }: { searchParams: P
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-title font-semibold">面試紀錄</h1>
+      {query.studentId && (
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-card bg-surface px-4 py-3 text-admin shadow-card">
+          <span>
+            只顯示{' '}
+            {student ? (
+              <Link
+                href={`/admin/students/${student.id}`}
+                className="break-all font-medium text-primary"
+              >
+                {student.email}
+              </Link>
+            ) : (
+              '這位學生'
+            )}{' '}
+            的面試。
+          </span>
+          <Link href="/admin/interviews" className="inline-flex min-h-10 items-center text-primary">
+            看所有學生
+          </Link>
+        </p>
+      )}
       <form method="GET" className="flex flex-wrap items-end gap-3" role="search">
+        {query.studentId && <input type="hidden" name="studentId" value={query.studentId} />}
         <label className="flex min-w-60 flex-1 flex-col gap-1.5">
           <span className="font-medium">搜尋學號或信箱</span>
           <Input name="q" defaultValue={query.q} placeholder="輸入學號或信箱的一部分" />
