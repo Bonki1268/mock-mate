@@ -30,6 +30,7 @@ const ROUTES: Record<string, Who> = {
   '/api/admin/fallback': 'admins',
   '/api/admin/fallback/[id]': 'admins',
   '/api/admin/fallback/[id]/impact': 'admins',
+  '/api/admin/fallback/[id]/featured': 'admins',
   '/api/admin/featured': 'admins',
   '/api/admin/featured/[id]': 'admins',
   '/api/admin/injection-rules': 'super_admin',

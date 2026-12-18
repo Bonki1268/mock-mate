@@ -23,6 +23,7 @@ type Tx = Prisma.TransactionClient;
 
 const NOT_FOUND = '找不到這題精選題，請重新整理頁面。';
 const NO_CATEGORY = '找不到這個職位類別，請重新整理頁面。';
+const NO_FALLBACK = '找不到這個備用題，請重新整理頁面。';
 
 const include = { category: true, questionType: true } satisfies Prisma.FeaturedQuestionInclude;
 type Row = Prisma.FeaturedQuestionGetPayload<{ include: typeof include }>;
@@ -139,6 +140,32 @@ export async function createFeatured(actor: LibraryActor, input: FeaturedCreate,
 }
 
 /** 精選題不影響職位能不能上架（抽不到就少抽、由 AI 補），所以停用與搬移不需要檢查職位。 */
+/**
+ * 把一題備用題複製成精選題（類別、題型、難度、內容照抄）。走 createFeatured，
+ * 所以權限、類別與題型要啟用、禁問比對都和手動新增一樣；同類別已有一字不差的精選題就不再加。
+ */
+export async function addFallbackToFeatured(actor: LibraryActor, fallbackId: string, ctx: Ctx) {
+  await assertLibraryAccess(actor);
+  requireUuid(fallbackId, NO_FALLBACK);
+  const db = getDb();
+  const source = await db.fallbackQuestion.findUnique({ where: { id: fallbackId } });
+  if (!source) throw new AppError('not_found', NO_FALLBACK);
+  const existing = await db.featuredQuestion.findFirst({
+    where: { categoryId: source.categoryId, content: source.content },
+  });
+  if (existing) throw new AppError('conflict', '這題已經在精選題庫裡了。');
+  return createFeatured(
+    actor,
+    {
+      categoryId: source.categoryId,
+      questionTypeId: source.questionTypeId,
+      difficulty: source.difficulty,
+      content: source.content,
+    },
+    ctx,
+  );
+}
+
 export async function updateFeatured(
   actor: LibraryActor,
   id: string,

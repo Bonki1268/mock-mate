@@ -65,13 +65,23 @@ export async function listFallback(actor: LibraryActor, query: FallbackListQuery
     db.department.findMany({ select: { id: true, name: true } }),
   ]);
   const dept = new Map(departments.map((d) => [d.id, d.name]));
+  // 同類別已有一字不差的精選題：畫面顯示「已在精選」，不再給「加入精選」。
+  const featured =
+    rows.length === 0
+      ? []
+      : await db.featuredQuestion.findMany({
+          where: { OR: rows.map((q) => ({ categoryId: q.categoryId, content: q.content })) },
+          select: { categoryId: true, content: true },
+        });
+  const inFeatured = new Set(featured.map((f) => `${f.categoryId}\n${f.content}`));
   return {
     total,
     page: query.page,
     pageSize: query.pageSize,
-    items: rows.map((q) =>
-      view(actor, q, q.ownerDepartmentId ? (dept.get(q.ownerDepartmentId) ?? null) : null),
-    ),
+    items: rows.map((q) => ({
+      ...view(actor, q, q.ownerDepartmentId ? (dept.get(q.ownerDepartmentId) ?? null) : null),
+      inFeatured: inFeatured.has(`${q.categoryId}\n${q.content}`),
+    })),
   };
 }
 

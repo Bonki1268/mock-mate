@@ -369,7 +369,7 @@ API 採 REST 與 JSON，路徑以 `/api` 開頭；錯誤格式固定為 `{ error
 | 待檢視清單 | `GET /admin/review-queue`、`PATCH /admin/review-queue/:id`（頁面 `/admin/review-queue`） | 管理員（本系） | SCO-08 |
 | 職位庫 | `GET、POST /admin/positions`、`PATCH /admin/positions/:id`、`GET /admin/positions/:id/versions`、`POST /admin/positions/:id/restore`、`POST /admin/positions/:id/preview`、`GET /admin/positions/:id/fallback-check` | sAdmin；系所管理員依 JOB-07 | JOB-03 至 JOB-07 |
 | 備用題庫 | `GET、POST /admin/fallback-questions`、`PATCH /admin/fallback-questions/:id` | 同職位庫 | ADM-03 |
-| 精選題庫 | `GET、POST /admin/featured`、`PATCH /admin/featured/:id`（頁面 `/admin/featured`）；`PUT /admin/categories/:id/featured`（類別每場抽幾題，僅 sAdmin） | 同職位庫 | JOB-09 |
+| 精選題庫 | `GET、POST /admin/featured`、`PATCH /admin/featured/:id`（頁面 `/admin/featured`）；`POST /admin/fallback/:id/featured`（把備用題照抄成精選題，同類別已有相同內容回 409）；`PUT /admin/categories/:id/featured`（類別每場抽幾題，僅 sAdmin） | 同職位庫 | JOB-09 |
 | 報表 | `GET /admin/dashboard`、`GET /admin/export`（頁面 `/admin`） | 管理員（本系） | RPT-01 至 RPT-05 |
 | 資料匯出 | `GET /admin/exports/count`、`GET /admin/exports`（頁面 `/admin/exports`） | 管理員（本系） | RPT-07 |
 | 操作日誌 | `GET /admin/audit-logs` | 管理員（本系） | OPS-02 |

@@ -129,6 +129,7 @@ export default async function FallbackPage({ searchParams }: { searchParams: Pro
           questionTypeName: q.questionTypeName,
           ownerDepartmentName: q.ownerDepartmentName,
           editable: q.editable,
+          inFeatured: q.inFeatured,
         }))}
         categories={categories.filter((c) => c.isActive).map((c) => ({ id: c.id, name: c.name }))}
         types={types.filter((t) => t.isActive).map((t) => ({ id: t.id, name: t.name }))}

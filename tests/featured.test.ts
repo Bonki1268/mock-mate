@@ -2,6 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { GET as listRoute, POST as createRoute } from '@/app/api/admin/featured/route';
 import { PATCH as patchRoute } from '@/app/api/admin/featured/[id]/route';
 import { PUT as categoryFeaturedRoute } from '@/app/api/admin/categories/[id]/featured/route';
+import { POST as addFromFallbackRoute } from '@/app/api/admin/fallback/[id]/featured/route';
+import { listFallback } from '@/server/services/fallback';
 import { getDb } from '@/server/db';
 import { ensureCurrentGlobalRules } from '@/server/services/global-rules';
 import { jsonRequest } from './helpers/app';
@@ -27,6 +29,8 @@ const patch = (cookie: string, id: string, body: object) =>
   patchRoute(jsonRequest('/x', body, { cookie, method: 'PATCH' }), params(id));
 const list = (cookie: string) =>
   listRoute(new Request('http://localhost/api/admin/featured', { headers: { cookie } }));
+const addFromFallback = (cookie: string, id: string) =>
+  addFromFallbackRoute(jsonRequest('/x', {}, { cookie }), params(id));
 const setPerInterview = (cookie: string, id: string, featuredPerInterview: number) =>
   categoryFeaturedRoute(
     jsonRequest('/x', { featuredPerInterview }, { cookie, method: 'PUT' }),
@@ -84,6 +88,70 @@ describe('精選題庫', () => {
     const res = await patch(root, created.id, { isActive: true });
     expect(res.status).toBe(400);
     expect((await json<ErrorBody>(res)).error.message).toContain('禁問主題「社團」');
+  });
+
+  it('備用題加入精選：類別、題型、難度、內容照抄；同一題不能加兩次；清單標出已在精選', async () => {
+    const { root, category, behavior } = await world();
+    const source = await getDb().fallbackQuestion.create({
+      data: {
+        categoryId: category.id,
+        questionTypeId: behavior.id,
+        difficulty: 'hard',
+        content: '說一次你在專題中帶領組員的經驗。',
+        createdBy: category.id,
+      },
+    });
+    const res = await addFromFallback(root, source.id);
+    expect(res.status).toBe(201);
+    const { id } = await json<{ id: string }>(res);
+    expect(await getDb().featuredQuestion.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      categoryId: category.id,
+      questionTypeId: behavior.id,
+      difficulty: 'hard',
+      content: '說一次你在專題中帶領組員的經驗。',
+      isActive: true,
+    });
+
+    const again = await addFromFallback(root, source.id);
+    expect(again.status).toBe(409);
+    expect((await json<ErrorBody>(again)).error.message).toContain('已經在精選題庫');
+
+    const rootUser = await getDb().user.findFirstOrThrow({ where: { role: 'super_admin' } });
+    const listed = await listFallback(
+      { role: 'super_admin', userId: rootUser.id } as never,
+      { categoryId: category.id, page: 1, pageSize: 20 } as never,
+    );
+    expect(listed.items.map((q) => q.inFeatured)).toEqual([true]);
+  });
+
+  it('備用題加入精選也比對禁問、也照精選題庫的權限', async () => {
+    const { root, category, behavior } = await world();
+    const make = (content: string) =>
+      getDb().fallbackQuestion.create({
+        data: {
+          categoryId: category.id,
+          questionTypeId: behavior.id,
+          difficulty: 'medium',
+          content,
+          createdBy: category.id,
+        },
+      });
+    const banned = await make('你今年幾歲？');
+    const bad = await addFromFallback(root, banned.id);
+    expect(bad.status).toBe(400);
+    expect((await json<ErrorBody>(bad)).error.message).toContain('禁問主題');
+
+    const ok = await make('說一次你學新技術的經驗。');
+    const closed = await deptAdmin('企管系', false);
+    expect((await addFromFallback(closed.cookie, ok.id)).status).toBe(404);
+    const open = await deptAdmin('資工系', true);
+    const added = await addFromFallback(open.cookie, ok.id);
+    expect(added.status).toBe(201);
+    const { id } = await json<{ id: string }>(added);
+    expect(
+      (await getDb().featuredQuestion.findUniqueOrThrow({ where: { id } })).ownerDepartmentId,
+    ).toBe(open.dept.id);
+    expect((await addFromFallback(root, crypto.randomUUID())).status).toBe(404);
   });
 
   it('權限比照備用題庫：沒開放的系所 404；開放的系所只能改自己建立的題目', async () => {

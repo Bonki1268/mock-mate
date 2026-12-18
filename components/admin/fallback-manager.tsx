@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
+import { Plus, Star } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -29,6 +29,8 @@ export type FallbackItem = {
   questionTypeName: string;
   ownerDepartmentName: string | null;
   editable: boolean;
+  /** 同類別已有一字不差的精選題。 */
+  inFeatured: boolean;
 };
 type Option = { id: string; name: string };
 type Impact = {
@@ -97,6 +99,13 @@ export function FallbackManager({ items, categories, types, isSuperAdmin, emptyM
     onError: (e) => toast.error(e.message),
   });
 
+  const feature = useMutation({
+    mutationFn: (item: FallbackItem) =>
+      api(`/api/admin/fallback/${item.id}/featured`, { method: 'POST' }),
+    onSuccess: () => done('已加入精選題庫。'),
+    onError: (e) => toast.error(e.message),
+  });
+
   const impact = disabling?.impact;
   const blocked = !isSuperAdmin && (impact?.affected.length ?? 0) + (impact?.hiddenCount ?? 0) > 0;
   const names = impact?.affected.map((a) => `「${a.name}」`).join('、') ?? '';
@@ -152,47 +161,64 @@ export function FallbackManager({ items, categories, types, isSuperAdmin, emptyM
                 </Td>
                 <Td>{q.ownerDepartmentName ?? '超級管理員'}</Td>
                 <Td className="text-right">
-                  {q.editable ? (
-                    <div className="flex justify-end gap-2">
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    {q.inFeatured ? (
+                      <span className="inline-flex items-center gap-1 text-caption text-ink-soft">
+                        <Star className="size-3.5" aria-hidden />
+                        已在精選
+                      </span>
+                    ) : (
                       <Button
                         variant="text"
-                        aria-label={`編輯備用題：${q.content.slice(0, 20)}`}
-                        onClick={() => {
-                          save.reset();
-                          setDraft({
-                            id: q.id,
-                            categoryId: q.categoryId,
-                            questionTypeId: q.questionTypeId,
-                            difficulty: q.difficulty,
-                            content: q.content,
-                          });
-                        }}
+                        aria-label={`加入精選：${q.content.slice(0, 20)}`}
+                        loading={feature.isPending && feature.variables?.id === q.id}
+                        onClick={() => feature.mutate(q)}
                       >
-                        編輯
+                        加入精選
                       </Button>
-                      {q.isActive ? (
+                    )}
+                    {q.editable ? (
+                      <>
                         <Button
-                          variant="danger"
-                          aria-label={`停用備用題：${q.content.slice(0, 20)}`}
-                          loading={loadImpact.isPending && loadImpact.variables?.id === q.id}
-                          onClick={() => loadImpact.mutate(q)}
+                          variant="text"
+                          aria-label={`編輯備用題：${q.content.slice(0, 20)}`}
+                          onClick={() => {
+                            save.reset();
+                            setDraft({
+                              id: q.id,
+                              categoryId: q.categoryId,
+                              questionTypeId: q.questionTypeId,
+                              difficulty: q.difficulty,
+                              content: q.content,
+                            });
+                          }}
                         >
-                          停用
+                          編輯
                         </Button>
-                      ) : (
-                        <Button
-                          variant="secondary"
-                          aria-label={`啟用備用題：${q.content.slice(0, 20)}`}
-                          loading={toggle.isPending && toggle.variables?.item.id === q.id}
-                          onClick={() => toggle.mutate({ item: q, isActive: true })}
-                        >
-                          啟用
-                        </Button>
-                      )}
-                    </div>
-                  ) : (
-                    <span className="text-caption text-ink-soft">只有建立的系所能修改</span>
-                  )}
+                        {q.isActive ? (
+                          <Button
+                            variant="danger"
+                            aria-label={`停用備用題：${q.content.slice(0, 20)}`}
+                            loading={loadImpact.isPending && loadImpact.variables?.id === q.id}
+                            onClick={() => loadImpact.mutate(q)}
+                          >
+                            停用
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="secondary"
+                            aria-label={`啟用備用題：${q.content.slice(0, 20)}`}
+                            loading={toggle.isPending && toggle.variables?.item.id === q.id}
+                            onClick={() => toggle.mutate({ item: q, isActive: true })}
+                          >
+                            啟用
+                          </Button>
+                        )}
+                      </>
+                    ) : (
+                      <span className="text-caption text-ink-soft">只有建立的系所能修改</span>
+                    )}
+                  </div>
                 </Td>
               </tr>
             ))}
