@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
@@ -130,7 +130,7 @@ export function PositionForm({
     () =>
       liveAllocation(
         Number(values.questionCount),
-        inheriting && categoryRatio ? ratioRows(categoryRatio) : values.typeRatio,
+        inheriting && categoryRatio ? ratioRows(categoryRatio, types) : values.typeRatio,
         types,
       ),
     [values.questionCount, values.typeRatio, inheriting, categoryRatio, types],
@@ -379,51 +379,35 @@ export function PositionForm({
                 各題型佔幾成。可以沿用類別的預設比例，類別的比例改了，這個職位下一場面試就跟著用新的比例。
               </p>
               <div role="radiogroup" aria-label="題型比例的來源" className="flex flex-col">
-                <label className="flex min-h-11 cursor-pointer items-start gap-3 py-1.5">
-                  <input
-                    type="radio"
-                    name="ratioMode"
-                    className="mt-1 size-5 shrink-0 accent-primary"
-                    checked={inheriting}
-                    disabled={!categoryRatio}
-                    onChange={() => set('ratioMode', 'category')}
-                  />
-                  <span className={categoryRatio ? undefined : 'text-ink-soft'}>
-                    沿用類別預設
-                    <span className="block text-caption text-ink-soft">
-                      {!currentCategory
-                        ? '先選擇職位類別。'
-                        : categoryRatio
-                          ? `目前：${describeRatio(categoryRatio, typeName)}`
-                          : `「${currentCategory.name}」類別還沒設定預設比例。`}
-                    </span>
-                  </span>
-                </label>
-                <label className="flex min-h-11 cursor-pointer items-start gap-3 py-1.5">
-                  <input
-                    type="radio"
-                    name="ratioMode"
-                    className="mt-1 size-5 shrink-0 accent-primary"
-                    checked={!inheriting}
-                    onChange={() =>
-                      setValues((v) => ({
-                        ...v,
-                        ratioMode: 'custom',
-                        // 從類別的比例開始改，比從空白開始填省事。
-                        typeRatio:
-                          v.typeRatio.length === 0 && categoryRatio
-                            ? ratioRows(categoryRatio)
-                            : v.typeRatio,
-                      }))
-                    }
-                  />
-                  <span>
-                    自訂
-                    <span className="block text-caption text-ink-soft">
-                      這個職位用自己的比例，類別的比例改了也不受影響。
-                    </span>
-                  </span>
-                </label>
+                <RadioOption
+                  label="沿用類別預設"
+                  hint={
+                    !currentCategory
+                      ? '先選擇職位類別。'
+                      : categoryRatio
+                        ? `目前：${describeRatio(categoryRatio, typeName)}`
+                        : `「${currentCategory.name}」類別還沒設定預設比例。`
+                  }
+                  checked={inheriting}
+                  disabled={!categoryRatio}
+                  onChange={() => set('ratioMode', 'category')}
+                />
+                <RadioOption
+                  label="自訂"
+                  hint="這個職位用自己的比例，類別的比例改了也不受影響。"
+                  checked={!inheriting}
+                  onChange={() =>
+                    setValues((v) => ({
+                      ...v,
+                      ratioMode: 'custom',
+                      // 從類別的比例開始改，比從空白開始填省事。
+                      typeRatio:
+                        v.typeRatio.length === 0 && categoryRatio
+                          ? ratioRows(categoryRatio, types)
+                          : v.typeRatio,
+                    }))
+                  }
+                />
               </div>
               {inheriting ? (
                 <ul className="flex flex-col gap-1" aria-label="沿用的題型比例">
@@ -629,6 +613,32 @@ export function PositionForm({
           </Alert>
         )}
       </ConfirmDialog>
+    </div>
+  );
+}
+
+/** 題型比例來源的選項；說明文字用 aria-describedby 接上，不算進選項的名稱。 */
+function RadioOption({
+  label,
+  hint,
+  ...props
+}: Omit<React.ComponentProps<'input'>, 'type'> & { label: string; hint: string }) {
+  const id = useId();
+  return (
+    <div>
+      <label className="flex min-h-11 cursor-pointer items-center gap-3">
+        <input
+          type="radio"
+          name="ratioMode"
+          aria-describedby={`${id}-hint`}
+          className="size-5 shrink-0 accent-primary"
+          {...props}
+        />
+        <span className={props.disabled ? 'text-ink-soft' : undefined}>{label}</span>
+      </label>
+      <p id={`${id}-hint`} className="-mt-2 pb-1 pl-8 text-caption text-ink-soft">
+        {hint}
+      </p>
     </div>
   );
 }

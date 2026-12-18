@@ -303,13 +303,17 @@ export async function setCategoryRatio(
     if (!before) throw new AppError('not_found', NO_CATEGORY);
     await assertTypesActive(tx, ratio);
 
-    const category = { name: before.name, defaultTypeRatio: ratio };
+    // 沿用中的職位改用新比例之後的樣子。
+    const inherited = effectiveTypeRatio(
+      { typeRatio: null },
+      { name: before.name, defaultTypeRatio: ratio },
+    );
     const short: RatioShortage[] = [];
     for (const p of await inheritingPositions(tx, id)) {
       if (p.status !== 'active') continue;
       const need = await questionNeed(tx, {
         questionCount: p.questionCount,
-        typeRatio: effectiveTypeRatio({ typeRatio: null }, category),
+        typeRatio: inherited,
       });
       const shortages = await fallbackShortage(tx, { categoryId: id, need });
       if (shortages.length > 0) short.push({ id: p.id, name: p.name, shortages });

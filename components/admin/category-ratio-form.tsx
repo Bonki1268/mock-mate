@@ -45,8 +45,8 @@ export function CategoryRatioForm({ category, types, positions, fallbackCounts }
   const router = useRouter();
   const toast = useToast();
   const initial = useMemo(
-    () => (category.defaultTypeRatio ? ratioRows(category.defaultTypeRatio) : []),
-    [category.defaultTypeRatio],
+    () => (category.defaultTypeRatio ? ratioRows(category.defaultTypeRatio, types) : []),
+    [category.defaultTypeRatio, types],
   );
   const [rows, setRows] = useState<RatioRow[]>(initial);
   const [sampleCount, setSampleCount] = useState(String(8));

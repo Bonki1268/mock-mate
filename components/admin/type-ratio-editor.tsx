@@ -19,8 +19,19 @@ export type LiveAllocation = {
   starved: string[];
 };
 
-export const ratioRows = (ratio: Record<string, number>): RatioRow[] =>
-  Object.entries(ratio).map(([typeId, percent]) => ({ typeId, percent: String(percent) }));
+/** 存的比例轉成編輯列，依題型清單的順序排（jsonb 不保留鍵的順序）。 */
+export const ratioRows = (
+  ratio: Record<string, number>,
+  types: readonly TypeOption[],
+): RatioRow[] => {
+  const rank = (id: string) => {
+    const i = types.findIndex((t) => t.id === id);
+    return i === -1 ? types.length : i;
+  };
+  return Object.entries(ratio)
+    .sort(([a], [b]) => rank(a) - rank(b))
+    .map(([typeId, percent]) => ({ typeId, percent: String(percent) }));
+};
 
 export const rowsToInput = (rows: readonly RatioRow[]) =>
   rows.map((r) => ({
