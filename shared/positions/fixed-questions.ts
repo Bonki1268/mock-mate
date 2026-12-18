@@ -38,12 +38,13 @@ export function forbiddenProblem(
   label: string,
   texts: readonly string[],
   topics: readonly ForbiddenTopic[],
+  nextStep = '請改寫後再儲存。',
 ): string | null {
   for (const [i, text] of texts.entries()) {
     const hit = matchesForbidden(text, topics);
     if (hit) {
       const which = texts.length > 1 ? `第 ${i + 1} 題${label}` : label;
-      return `${which}碰到禁問主題「${hit.topic}」（關鍵字「${hit.keyword}」），請改寫後再儲存。`;
+      return `${which}碰到禁問主題「${hit.topic}」（關鍵字「${hit.keyword}」）。${nextStep}`;
     }
   }
   return null;

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { getDb } from '@/server/db';
 import type { QuestionTypeId } from '@/shared/ids';
-import type { ForbiddenTopic } from '@/shared/ai/forbidden';
+import { matchesForbidden, type ForbiddenTopic } from '@/shared/ai/forbidden';
 import { QuestionOutput, describeIssues, validateQuestionSet } from '@/shared/ai/question-set';
 import { allocateQuestions } from '@/shared/positions/allocation';
 import { ratioEntries } from '@/shared/positions/content';
@@ -149,13 +149,26 @@ export async function generateQuestionSet(
         })
       : [],
   ]);
+  // 固定題只在存檔時比對過禁問；之後全域規則可能新增主題，出題時用這場的規則再濾一次，
+  // 命中的不出，名額改由 AI 補。
+  const banned = (text: string) => matchesForbidden(text, input.rules.bannedTopics) !== null;
+  const mustAsk = input.fixed.mustAsk.filter((m) => !banned(m.content));
+  const pool = featuredPool.filter((q) => !banned(q.content));
+  const droppedFixed =
+    input.fixed.mustAsk.length - mustAsk.length + (featuredPool.length - pool.length);
+  if (droppedFixed > 0) {
+    logger.warn(
+      { interviewId: input.interviewId, categoryId: input.categoryId, dropped: droppedFixed },
+      '必問題或精選題碰到目前的禁問主題，這場不出這些題目',
+    );
+  }
   const plan = planQuestionSet({
     counts,
-    mustAsk: input.fixed.mustAsk.map((m) => ({
+    mustAsk: mustAsk.map((m) => ({
       questionTypeId: m.questionTypeId as QuestionTypeId,
       content: m.content,
     })),
-    featuredPool: featuredPool.map((q) => ({
+    featuredPool: pool.map((q) => ({
       ...q,
       questionTypeId: q.questionTypeId as QuestionTypeId,
     })),

@@ -207,15 +207,23 @@ export async function assertDraftUsable(
       );
     }
   }
-  await assertFixedQuestionsUsable(tx, content, ratio, category);
+  await assertFixedQuestionsUsable(tx, content, ratio, category, mode);
   return { typeRatio: ratio, category };
 }
+
+// 還原與上架時使用者不在編輯表單裡，要告訴他去哪裡改。
+const FIXED_NEXT_STEP = {
+  save: '請改寫後再儲存。',
+  restore: '這個版本不能直接還原，請編輯目前的版本改寫必問題後再儲存。',
+  publish: '請先編輯職位，改寫必問題後再上架。',
+} as const;
 
 async function assertFixedQuestionsUsable(
   tx: Tx,
   content: StoredContent,
   ratio: TypeRatio,
   category: PositionCategory,
+  mode: 'save' | 'restore' | 'publish',
 ) {
   const featuredCount = effectiveFeaturedCount(content, category);
   if (content.mustAsk.length === 0 && featuredCount === 0) return;
@@ -235,6 +243,7 @@ async function assertFixedQuestionsUsable(
       '必問題',
       content.mustAsk.map((m) => m.content),
       await currentBannedTopics(tx),
+      FIXED_NEXT_STEP[mode],
     );
   if (problem) throw new AppError('validation_error', problem);
 }

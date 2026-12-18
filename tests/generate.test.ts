@@ -308,6 +308,31 @@ describe('必問題與精選題', () => {
     ]);
   });
 
+  it('固定題碰到這場的禁問主題就不出，名額改由 AI 補', async () => {
+    const { input } = await withFixed();
+    const fake = providerOf((user) => goodQuestions(user));
+    const outcome = await generateQuestionSet(routerDeps({ anthropic: fake }), {
+      ...input,
+      rules: {
+        ...input.rules,
+        bannedTopics: [
+          ...input.rules.bannedTopics,
+          { name: '自我介紹', keywords: ['自我介紹'] },
+          { name: '需求變更', keywords: ['需求變更'] },
+        ],
+      },
+    });
+    expect(fake.calls[0]!.system).toContain('總共出 4 題');
+    expect(outcome).toMatchObject({ kind: 'ok', source: 'generated' });
+    if (outcome.kind !== 'ok') return;
+    expect(outcome.questions.map((q) => q.source)).toEqual([
+      'generated',
+      'generated',
+      'generated',
+      'generated',
+    ]);
+  });
+
   it('題目全部是固定題時不呼叫 AI', async () => {
     const { input, behavior, situation } = await withFixed();
     const fake = providerOf((user) => goodQuestions(user));

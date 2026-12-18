@@ -162,7 +162,9 @@ export async function updateFeatured(
     if (moved || (next.isActive && !before.isActive)) {
       await assertUsable(tx, next.categoryId, next.questionTypeId);
     }
-    if (patch.content !== undefined) await assertNotForbidden(tx, patch.content);
+    if (patch.content !== undefined || (next.isActive && !before.isActive)) {
+      await assertNotForbidden(tx, patch.content ?? before.content);
+    }
     const after = await tx.featuredQuestion.update({ where: { id }, data: patch });
     await writeAudit(tx, {
       actorId: actor.userId,

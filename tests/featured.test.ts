@@ -3,6 +3,7 @@ import { GET as listRoute, POST as createRoute } from '@/app/api/admin/featured/
 import { PATCH as patchRoute } from '@/app/api/admin/featured/[id]/route';
 import { PUT as categoryFeaturedRoute } from '@/app/api/admin/categories/[id]/featured/route';
 import { getDb } from '@/server/db';
+import { ensureCurrentGlobalRules } from '@/server/services/global-rules';
 import { jsonRequest } from './helpers/app';
 import { resetDb } from './helpers/db';
 import {
@@ -62,6 +63,27 @@ describe('精選題庫', () => {
     const bad = await create(root, question({ content: '你今年幾歲？' }));
     expect(bad.status).toBe(400);
     expect((await json<ErrorBody>(bad)).error.message).toContain('禁問主題');
+  });
+
+  it('重新啟用時用目前的禁問規則再比對一次，命中就不能啟用', async () => {
+    const { root, question } = await world();
+    const created = await json<{ id: string }>(
+      await create(root, question({ content: '說一次你在社團的經驗。' })),
+    );
+    expect((await patch(root, created.id, { isActive: false })).status).toBe(200);
+    const rules = await getDb().$transaction((tx) => ensureCurrentGlobalRules(tx));
+    await getDb().globalRuleVersion.update({
+      where: { id: rules.id },
+      data: {
+        bannedTopics: [
+          ...(rules.bannedTopics as { name: string; keywords: string[] }[]),
+          { name: '社團', keywords: ['社團'] },
+        ],
+      },
+    });
+    const res = await patch(root, created.id, { isActive: true });
+    expect(res.status).toBe(400);
+    expect((await json<ErrorBody>(res)).error.message).toContain('禁問主題「社團」');
   });
 
   it('權限比照備用題庫：沒開放的系所 404；開放的系所只能改自己建立的題目', async () => {
