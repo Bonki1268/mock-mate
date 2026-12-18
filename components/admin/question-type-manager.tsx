@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Plus } from 'lucide-react';
@@ -24,8 +25,18 @@ export type QuestionTypeItem = {
   isActive: boolean;
 };
 
-/** 題型清單（JOB-08）：新增、改名與說明、調整順序、停用與啟用；順序決定題數換算時同分的先後。 */
-export function QuestionTypeManager({ items }: { items: QuestionTypeItem[] }) {
+/**
+ * 題型清單（JOB-08），放在備用題庫頁上方：新增、改名與說明、調整順序、停用與啟用；
+ * 順序決定題數換算時同分的先後。只有超級管理員能改，系所管理員只看得到清單。
+ * 題型名稱連到備用題庫只看這個題型的題目。
+ */
+export function QuestionTypeManager({
+  items,
+  canEdit,
+}: {
+  items: QuestionTypeItem[];
+  canEdit: boolean;
+}) {
   const router = useRouter();
   const toast = useToast();
   const [name, setName] = useState('');
@@ -74,43 +85,46 @@ export function QuestionTypeManager({ items }: { items: QuestionTypeItem[] }) {
     <Card className="flex flex-col gap-4">
       <CardTitle>題型</CardTitle>
       <p className="text-ink-soft">
-        職位的題型比例與備用題只能從這份清單選擇。順序也是題數換算時的先後：比例換算出現同分時，排在前面的題型先多分到一題。
+        職位的題型比例與備用題只能從這份清單選擇。順序也是題數換算時的先後：比例換算出現同分時，排在前面的題型先多分到一題。點題型名稱，下方只列這個題型的備用題。
+        {canEdit ? '' : '只有超級管理員能修改題型。'}
       </p>
-      <form
-        className="flex flex-col gap-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          create.mutate();
-        }}
-      >
-        <div className="flex flex-wrap items-start gap-3">
-          <Field
-            label="新增題型"
-            help="例如「技術」、「行為」、「情境」。建議 3 到 5 種，題型只能停用、不能刪除。"
-            className="min-w-56 flex-1"
-            error={create.error?.message}
-          >
-            <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} />
-          </Field>
-          <Field
-            label="題型說明（選填）"
-            help="告訴 AI 這種題型要問什麼，例如「考專業知識與實作經驗」。"
-            className="min-w-56 flex-[2]"
-          >
-            <Input
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              maxLength={500}
-            />
-          </Field>
-        </div>
-        <div>
-          <Button type="submit" loading={create.isPending} disabled={!name.trim()}>
-            <Plus className="size-4" aria-hidden />
-            新增
-          </Button>
-        </div>
-      </form>
+      {canEdit && (
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            create.mutate();
+          }}
+        >
+          <div className="flex flex-wrap items-start gap-3">
+            <Field
+              label="新增題型"
+              help="例如「技術」、「行為」、「情境」。建議 3 到 5 種，題型只能停用、不能刪除。"
+              className="min-w-56 flex-1"
+              error={create.error?.message}
+            >
+              <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} />
+            </Field>
+            <Field
+              label="題型說明（選填）"
+              help="告訴 AI 這種題型要問什麼，例如「考專業知識與實作經驗」。"
+              className="min-w-56 flex-[2]"
+            >
+              <Input
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                maxLength={500}
+              />
+            </Field>
+          </div>
+          <div>
+            <Button type="submit" loading={create.isPending} disabled={!name.trim()}>
+              <Plus className="size-4" aria-hidden />
+              新增
+            </Button>
+          </div>
+        </form>
+      )}
 
       {items.length === 0 ? (
         <EmptyState
@@ -124,7 +138,7 @@ export function QuestionTypeManager({ items }: { items: QuestionTypeItem[] }) {
               <Th>順序</Th>
               <Th>題型</Th>
               <Th>狀態</Th>
-              <Th className="text-right">操作</Th>
+              {canEdit && <Th className="text-right">操作</Th>}
             </tr>
           </thead>
           <tbody>
@@ -133,28 +147,37 @@ export function QuestionTypeManager({ items }: { items: QuestionTypeItem[] }) {
                 <Td className="tabular w-32">
                   <div className="flex items-center gap-1">
                     <span className="w-6">{index + 1}</span>
-                    <Button
-                      variant="text"
-                      className="min-w-11 px-2"
-                      aria-label={`${item.name}往上移`}
-                      disabled={index === 0 || reorder.isPending}
-                      onClick={() => move(index, -1)}
-                    >
-                      <ArrowUp className="size-4" aria-hidden />
-                    </Button>
-                    <Button
-                      variant="text"
-                      className="min-w-11 px-2"
-                      aria-label={`${item.name}往下移`}
-                      disabled={index === items.length - 1 || reorder.isPending}
-                      onClick={() => move(index, 1)}
-                    >
-                      <ArrowDown className="size-4" aria-hidden />
-                    </Button>
+                    {canEdit && (
+                      <>
+                        <Button
+                          variant="text"
+                          className="min-w-11 px-2"
+                          aria-label={`${item.name}往上移`}
+                          disabled={index === 0 || reorder.isPending}
+                          onClick={() => move(index, -1)}
+                        >
+                          <ArrowUp className="size-4" aria-hidden />
+                        </Button>
+                        <Button
+                          variant="text"
+                          className="min-w-11 px-2"
+                          aria-label={`${item.name}往下移`}
+                          disabled={index === items.length - 1 || reorder.isPending}
+                          onClick={() => move(index, 1)}
+                        >
+                          <ArrowDown className="size-4" aria-hidden />
+                        </Button>
+                      </>
+                    )}
                   </div>
                 </Td>
                 <Td>
-                  <p className="font-medium">{item.name}</p>
+                  <Link
+                    href={`/admin/fallback?questionTypeId=${item.id}`}
+                    className="font-medium text-primary"
+                  >
+                    {item.name}
+                  </Link>
                   {item.description && (
                     <p className="text-caption text-ink-soft">{item.description}</p>
                   )}
@@ -162,33 +185,36 @@ export function QuestionTypeManager({ items }: { items: QuestionTypeItem[] }) {
                 <Td>
                   <StatusBadge status={item.isActive ? 'enabled' : 'disabled'} />
                 </Td>
-                <Td className="text-right">
-                  <div className="flex justify-end gap-2">
-                    <Button
-                      variant="text"
-                      onClick={() => {
-                        setEditing(item);
-                        setEditName(item.name);
-                        setEditDescription(item.description ?? '');
-                      }}
-                    >
-                      編輯
-                    </Button>
-                    {item.isActive ? (
-                      <Button variant="danger" onClick={() => setDisabling(item)}>
-                        停用
-                      </Button>
-                    ) : (
+                {canEdit && (
+                  <Td className="text-right">
+                    <div className="flex justify-end gap-2">
                       <Button
-                        variant="secondary"
-                        loading={update.isPending && update.variables?.id === item.id}
-                        onClick={() => update.mutate({ id: item.id, patch: { isActive: true } })}
+                        variant="text"
+                        aria-label={`編輯題型：${item.name}`}
+                        onClick={() => {
+                          setEditing(item);
+                          setEditName(item.name);
+                          setEditDescription(item.description ?? '');
+                        }}
                       >
-                        啟用
+                        編輯
                       </Button>
-                    )}
-                  </div>
-                </Td>
+                      {item.isActive ? (
+                        <Button variant="danger" onClick={() => setDisabling(item)}>
+                          停用
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="secondary"
+                          loading={update.isPending && update.variables?.id === item.id}
+                          onClick={() => update.mutate({ id: item.id, patch: { isActive: true } })}
+                        >
+                          啟用
+                        </Button>
+                      )}
+                    </div>
+                  </Td>
+                )}
               </tr>
             ))}
           </tbody>

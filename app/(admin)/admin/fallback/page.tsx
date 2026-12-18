@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { FallbackManager } from '@/components/admin/fallback-manager';
+import { QuestionTypeManager } from '@/components/admin/question-type-manager';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
@@ -49,6 +50,16 @@ export default async function FallbackPage({ searchParams }: { searchParams: Pro
       <p className="max-w-[720px] text-ink-soft">
         AI 沒有回應時，系統改從這裡抽題。每個職位類別的各題型都要有足夠的備用題，職位才能上架。
       </p>
+
+      <QuestionTypeManager
+        items={types.map((t) => ({
+          id: t.id,
+          name: t.name,
+          description: t.description,
+          isActive: t.isActive,
+        }))}
+        canEdit={actor.role === 'super_admin'}
+      />
 
       {reports.length > 0 && (
         <Alert variant="warning">

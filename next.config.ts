@@ -14,6 +14,7 @@ const nextConfig: NextConfig = {
       destination: '/admin/positions/categories/:id',
       permanent: false,
     },
+    { source: '/admin/question-types', destination: '/admin/fallback', permanent: false },
   ],
 };
 

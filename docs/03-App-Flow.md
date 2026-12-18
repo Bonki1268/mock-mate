@@ -25,7 +25,7 @@
 | 後台 | 操作日誌 | `/admin/audit-logs` | 兩種管理員（系所管理員只看本系） |
 | 後台 | 管理員 | `/admin/admins` | sAdmin |
 | 後台 | 系所與屆別 | `/admin/options` | sAdmin |
-| 後台 | 題型清單 | `/admin/question-types` | sAdmin |
+| 後台 | 題型清單（併入備用題庫頁上方；舊網址轉到 `/admin/fallback`） | `/admin/fallback` | 編輯限 sAdmin |
 | 後台 | 全域規則 | `/admin/rules` | sAdmin |
 | 後台 | 評分設定 | `/admin/scoring` | sAdmin |
 | 後台 | 系統設定 | `/admin/settings` | sAdmin |
@@ -96,7 +96,7 @@ flowchart LR
 | --- | --- |
 | 總覽 | 儀表板 |
 | 學生 | 學生、面試紀錄、待檢視（顯示待處理數量） |
-| 題庫 | 職位庫（含職位類別）、備用題庫、精選題庫、題型清單（sAdmin）、全域規則（sAdmin） |
+| 題庫 | 職位庫（含職位類別）、備用題庫、精選題庫（含題型清單，編輯限 sAdmin）、全域規則（sAdmin） |
 | 評分 | 評分設定（sAdmin） |
 | 系統 | 管理員、系所與屆別、系統設定、注入規則、個資遮蔽、系統狀態（皆為 sAdmin） |
 | 紀錄 | 資料匯出、操作日誌 |

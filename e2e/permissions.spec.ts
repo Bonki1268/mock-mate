@@ -18,7 +18,6 @@ const PASSWORD = 'permission password 1';
 const SUPER_ONLY_PAGES = [
   '/admin/admins',
   '/admin/options',
-  '/admin/question-types',
   '/admin/rules',
   '/admin/scoring',
   '/admin/settings',

@@ -10,7 +10,9 @@ test('系所管理員在 sAdmin 開放前看不到職位庫，開放後可以為
 
   // sAdmin 先準備好類別、題型與備用題
   await signIn(page, ADMIN.email, ADMIN.password);
+  // 舊的題型清單網址轉到備用題庫，題型在那裡新增
   await page.goto('/admin/question-types');
+  await expect(page).toHaveURL(/\/admin\/fallback$/);
   await page.getByLabel('新增題型').fill(type);
   await page.getByRole('button', { name: '新增', exact: true }).click();
   await expect(page.getByRole('cell', { name: type }).first()).toBeVisible();
@@ -56,7 +58,13 @@ test('系所管理員在 sAdmin 開放前看不到職位庫，開放後可以為
   await expect(nav.getByRole('link', { name: '備用題庫' })).toBeVisible();
   await expect(nav.getByRole('link', { name: '全域規則' })).toHaveCount(0);
 
+  // 題型清單在備用題庫頁上方：系所管理員只能看，點題型名稱只列這個題型的備用題
   await page.goto('/admin/fallback');
+  await expect(page.getByText('只有超級管理員能修改題型。')).toBeVisible();
+  await expect(page.getByLabel('新增題型')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^編輯題型：/ })).toHaveCount(0);
+  await page.getByRole('link', { name: type, exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/fallback\?questionTypeId=/);
   await page.getByRole('button', { name: '新增備用題' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('職位類別').selectOption({ label: category });

@@ -31,8 +31,8 @@ test('超級管理員從建立題型、類別與備用題，到職位上架、�
   const position = `後端工程師-${stamp}`;
 
   await signIn(page, ADMIN.email, ADMIN.password);
-  await addOption(page, '/admin/question-types', '新增題型', tech);
-  await addOption(page, '/admin/question-types', '新增題型', behavior);
+  await addOption(page, '/admin/fallback', '新增題型', tech);
+  await addOption(page, '/admin/fallback', '新增題型', behavior);
   await addOption(page, '/admin/positions', '新增職位類別', category);
 
   // 備用題：技術 2 題、行為 1 題
@@ -132,9 +132,11 @@ test('超級管理員從建立題型、類別與備用題，到職位上架、�
   await expect(page.getByLabel('職位名稱')).toHaveValue(position);
 
   // 上架中的職位用到的題型不能停用，並列出職位
-  await page.goto('/admin/question-types');
+  // 題型在備用題庫頁上方；第一個符合的列是題型清單那一列
+  await page.goto('/admin/fallback');
   await page
     .getByRole('row', { name: new RegExp(tech) })
+    .first()
     .getByRole('button', { name: '停用' })
     .click();
   const guard = page.getByRole('dialog');
@@ -195,7 +197,7 @@ test('同時有兩個人編輯同一個職位時，後存的人被要求重新�
   const stamp = Date.now();
   const category = `協作-${stamp}`;
   await signIn(page, ADMIN.email, ADMIN.password);
-  await addOption(page, '/admin/question-types', '新增題型', `協作題型-${stamp}`);
+  await addOption(page, '/admin/fallback', '新增題型', `協作題型-${stamp}`);
   await addOption(page, '/admin/positions', '新增職位類別', category);
   await page.goto('/admin/positions/new');
   await page.getByLabel('職位名稱').fill(`協作職位-${stamp}`);

@@ -71,8 +71,8 @@ test('操作日誌：用動作開頭篩選，修改前後並排顯示', async ({
   await expect(row).toBeVisible();
   await expect(page.getByRole('cell', { name: 'backup.create' })).toHaveCount(0);
   await row.getByText('查看修改前後').click();
-  await expect(row.getByRole('cell', { name: '365' })).toBeVisible();
-  await expect(row.getByRole('cell', { name: '200' })).toBeVisible();
+  await expect(row.getByRole('cell', { name: '365', exact: true })).toBeVisible();
+  await expect(row.getByRole('cell', { name: '200', exact: true })).toBeVisible();
   await expect(row.getByText('有變更')).toBeVisible();
 
   await page.getByLabel('操作者信箱').fill('nobody-by-this-name');
