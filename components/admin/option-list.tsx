@@ -147,7 +147,9 @@ export function OptionList({
                   <div className="flex justify-end gap-2">
                     {detailField && item.detail && (
                       <Button variant="text" asChild>
-                        <Link href={item.detail.href}>{detailField.action}</Link>
+                        <Link href={item.detail.href} className="whitespace-nowrap">
+                          {detailField.action}
+                        </Link>
                       </Button>
                     )}
                     <Button

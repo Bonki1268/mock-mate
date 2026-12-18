@@ -414,9 +414,9 @@ export function PositionForm({
                   {live.counts
                     ? [...live.counts].map(([id, count]) => (
                         <li key={id} className="tabular flex gap-3">
-                          <span className="min-w-40 flex-1">{typeName(id)}</span>
-                          <span>{categoryRatio?.[id]}%</span>
-                          <span className="w-20 text-ink-soft">{count} 題</span>
+                          <span className="min-w-0 flex-1 break-words">{typeName(id)}</span>
+                          <span className="shrink-0">{categoryRatio?.[id]}%</span>
+                          <span className="w-16 shrink-0 text-ink-soft">{count} 題</span>
                         </li>
                       ))
                     : null}
