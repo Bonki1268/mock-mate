@@ -77,9 +77,10 @@ test('類別設好預設比例，新職位沿用；改類別比例後，沿用�
     page.getByRole('row', { name: new RegExp(`^${names.category}`) }).getByText('未設定'),
   ).toBeVisible();
   await openRatioPage(page, names.category);
-  await page.getByRole('button', { name: '新增題型' }).click();
+  // 一列一列加：前面的測試留下的題型也會出現在選單裡，新的一列預設不一定是這次的題型
   await page.getByRole('button', { name: '新增題型' }).click();
   await page.getByLabel('題型 1', { exact: true }).selectOption({ label: names.tech });
+  await page.getByRole('button', { name: '新增題型' }).click();
   await page.getByLabel('題型 2', { exact: true }).selectOption({ label: names.behavior });
   await saveRatio(page, 50, 50);
   await expect(page.getByText('已儲存預設題型比例。')).toBeVisible();
