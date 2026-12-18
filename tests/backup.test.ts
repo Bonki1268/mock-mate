@@ -460,8 +460,10 @@ describe('備份 API 只給超級管理員', () => {
 
 describe('排程', () => {
   it('每日備份排在台北時間凌晨 3 點', async () => {
-    const { startMailWorker, stopMailWorker } = await import('./helpers/app');
-    await startMailWorker();
+    const { startJobWorker, stopMailWorker } = await import('./helpers/app');
+    // 先清掉上次留下的排程，確認是這次啟動工作時排上的（CI 的資料庫一開始就沒有）。
+    await getDb().$executeRawUnsafe(`DELETE FROM pgboss.schedule WHERE name = 'backup'`);
+    await startJobWorker();
     try {
       const schedule = await (await getBoss()).getSchedule('backup');
       expect(schedule).toMatchObject({ cron: '0 3 * * *', timezone: 'Asia/Taipei' });
