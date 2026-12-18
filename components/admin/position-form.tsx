@@ -579,8 +579,10 @@ export function PositionForm({
               />
               {live.counts && Number.isInteger(featuredCount) && !fixedProblem && (
                 <p className="tabular" aria-live="polite">
-                  {categoryMustAsk.length > 0 && `類別必問 ${categoryMustAsk.length} 題＋`}
-                  必問 {values.mustAsk.length} 題＋精選 {featuredCount} 題＋AI 出 {aiCount} 題＝
+                  {categoryMustAsk.length > 0
+                    ? `類別必問 ${categoryMustAsk.length} 題＋職位必問`
+                    : '必問'}{' '}
+                  {values.mustAsk.length} 題＋精選 {featuredCount} 題＋AI 出 {aiCount} 題＝
                   {questionCount} 題
                 </p>
               )}
