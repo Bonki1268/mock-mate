@@ -25,6 +25,8 @@ const ROUTES: Record<string, Who> = {
   '/api/admin/departments': 'super_admin',
   '/api/admin/departments/[id]': 'super_admin',
   '/api/admin/export': 'admins',
+  '/api/admin/exports': 'admins',
+  '/api/admin/exports/count': 'admins',
   '/api/admin/fallback': 'admins',
   '/api/admin/fallback/[id]': 'admins',
   '/api/admin/fallback/[id]/impact': 'admins',
