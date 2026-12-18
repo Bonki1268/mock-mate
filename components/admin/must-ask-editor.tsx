@@ -100,7 +100,7 @@ export function MustAskEditor({
         <Button
           type="button"
           variant="secondary"
-          disabled={items.length >= L.questionCountMax || types.length === 0}
+          disabled={items.length >= L.questionCountMax || !types.some((t) => t.isActive)}
           onClick={() => onChange([...items, { questionTypeId: newTypeId, content: '' }])}
         >
           <Plus className="size-4" aria-hidden />
