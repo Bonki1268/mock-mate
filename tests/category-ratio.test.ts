@@ -163,6 +163,17 @@ describe('類別的預設題型比例', () => {
     expect((await json<ErrorBody>(res)).error.message).toContain('「沿用職位」');
   });
 
+  it('類別比例用到的題型，就算沒有上架職位也不能停用，訊息指出是哪個類別', async () => {
+    const { cookie, category, ratio, behavior } = await setup();
+    await setRatio(cookie, category.id, { typeRatio: ratio(50, 50) });
+    const res = await patchType(
+      jsonRequest('/x', { isActive: false }, { cookie, method: 'PATCH' }),
+      params(behavior.id),
+    );
+    expect(res.status).toBe(409);
+    expect((await json<ErrorBody>(res)).error.message).toContain(`「${category.name}」`);
+  });
+
   it('系所管理員不能改類別比例', async () => {
     const { category, ratio } = await setup();
     const dept = await seedDepartment('資工系');

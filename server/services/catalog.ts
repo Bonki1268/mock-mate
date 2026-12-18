@@ -99,6 +99,17 @@ export async function updateQuestionType(
     if (patch.isActive === false && before.isActive) {
       const using = await activePositionsUsingType(tx, id);
       if (using.length > 0) throw inUse(`題型「${before.name}」`, using);
+      // 沿用類別的新職位預設會用到類別比例；題型停用後這些職位存檔或上架才失敗，而且只有超級管理員能修。
+      const categories = await tx.$queryRaw<{ name: string }[]>`
+        SELECT name FROM position_categories
+        WHERE jsonb_exists(default_type_ratio, ${id}) ORDER BY name`;
+      if (categories.length > 0) {
+        throw new AppError(
+          'conflict',
+          `題型「${before.name}」還在${categories.map((c) => `「${c.name}」`).join('、')}的預設題型比例裡，不能停用。請先到職位類別修改預設比例。`,
+          { kind: 'in_category_ratio', categories: categories.map((c) => c.name) },
+        );
+      }
     }
     if (patch.name !== undefined) {
       const dup = await tx.questionType.findFirst({
