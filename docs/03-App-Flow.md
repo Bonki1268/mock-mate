@@ -20,12 +20,11 @@
 | 後台 | 學生、學生詳情 | `/admin/students`、`/admin/students/:id` | 兩種管理員 |
 | 後台 | 面試紀錄、面試詳情 | `/admin/interviews`、`/admin/interviews/:id` | 兩種管理員 |
 | 後台 | 待檢視 | `/admin/review-queue` | 兩種管理員 |
-| 後台 | 職位庫、職位編輯 | `/admin/positions`、`/admin/positions/:id` | sAdmin；系所管理員需開放 |
+| 後台 | 職位庫（類別清單與職位搜尋）、類別頁、新增職位、職位編輯 | `/admin/positions`、`/admin/positions/categories/:id`、`/admin/positions/new?categoryId=:id`、`/admin/positions/:id` | sAdmin；系所管理員需開放（類別頁的整類設定唯讀，新增、停用類別僅 sAdmin） |
 | 後台 | 備用題庫 | `/admin/fallback` | sAdmin；系所管理員需開放 |
 | 後台 | 操作日誌 | `/admin/audit-logs` | 兩種管理員（系所管理員只看本系） |
 | 後台 | 管理員 | `/admin/admins` | sAdmin |
 | 後台 | 系所與屆別 | `/admin/options` | sAdmin |
-| 後台 | 職位類別 | `/admin/categories` | sAdmin |
 | 後台 | 題型清單 | `/admin/question-types` | sAdmin |
 | 後台 | 全域規則 | `/admin/rules` | sAdmin |
 | 後台 | 評分設定 | `/admin/scoring` | sAdmin |
@@ -97,7 +96,7 @@ flowchart LR
 | --- | --- |
 | 總覽 | 儀表板 |
 | 學生 | 學生、面試紀錄、待檢視（顯示待處理數量） |
-| 題庫 | 職位庫、備用題庫、職位類別（sAdmin）、題型清單（sAdmin）、全域規則（sAdmin） |
+| 題庫 | 職位庫（含職位類別）、備用題庫、精選題庫、題型清單（sAdmin）、全域規則（sAdmin） |
 | 評分 | 評分設定（sAdmin） |
 | 系統 | 管理員、系所與屆別、系統設定、注入規則、個資遮蔽、系統狀態（皆為 sAdmin） |
 | 紀錄 | 資料匯出、操作日誌 |
@@ -108,10 +107,10 @@ flowchart LR
 
 ### 新增職位到上架
 
-1. 在職位庫按「新增職位」，進入表單頁。
-2. 填寫欄位後按「儲存」，新職位預設為停用。
+1. 在職位庫點進職位類別，類別頁上方是整類設定，下方是這個類別的職位；按「新增職位」進入表單頁，類別已經帶好。
+2. 填寫欄位後按「儲存」，新職位預設為停用。題型比例與精選題預設沿用整類設定，表單上顯示類別目前的值。
 3. 按「試題預覽」，右側顯示生成的題目；不滿意就修改欄位再預覽。
-4. 按「上架」並確認，回到職位清單。該類別的備用題目不足時無法上架，對話框列出缺少的題型與題數，並提供「前往備用題庫」按鈕。
+4. 按「上架」並確認，回到這個職位的類別頁。該類別的備用題目不足時無法上架，對話框列出缺少的題型與題數，並提供「前往備用題庫」按鈕。
 
 ### 還原職位或設定
 

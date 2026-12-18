@@ -373,7 +373,7 @@ API 採 REST 與 JSON，路徑以 `/api` 開頭；錯誤格式固定為 `{ error
 | 報表 | `GET /admin/dashboard`、`GET /admin/export`（頁面 `/admin`） | 管理員（本系） | RPT-01 至 RPT-05 |
 | 資料匯出 | `GET /admin/exports/count`、`GET /admin/exports`（頁面 `/admin/exports`） | 管理員（本系） | RPT-07 |
 | 操作日誌 | `GET /admin/audit-logs` | 管理員（本系） | OPS-02 |
-| 管理員與選單 | `/admin/admins`、`/admin/departments`、`/admin/cohorts`、`/admin/categories`、`PUT /admin/categories/:id/ratio`（類別預設題型比例；沿用的上架職位備用題會不足時回 409，帶 `confirmShortage` 才儲存）、`/admin/question-types` | sAdmin | ACC-03、04，JOB-01、08，ADM-07 |
+| 管理員與選單 | `/admin/admins`、`/admin/departments`、`/admin/cohorts`、`/admin/categories`（API；頁面併入職位庫 `/admin/positions/categories/:id`，舊頁面網址轉址）、`PUT /admin/categories/:id/ratio`（類別預設題型比例；沿用的上架職位備用題會不足時回 409，帶 `confirmShortage` 才儲存）、`/admin/question-types` | sAdmin | ACC-03、04，JOB-01、08，ADM-07 |
 | 規則與評分 | `/admin/global-rules`、`/admin/scoring` | sAdmin | JOB-02、SCO-01 |
 | 系統設定 | `GET、PATCH /admin/settings`、`GET /admin/settings/versions`、`POST /admin/settings/restore`、`POST /admin/settings/test-email`、`POST /admin/settings/test-ai` | sAdmin | 第 8 節、ADM-01、02、06 |
 | 安全規則 | `/admin/injection-rules`、`POST /admin/injection-rules/test`、`GET、POST /admin/injection-tests`、`PATCH、DELETE /admin/injection-tests/:id`、`POST /admin/injection-tests/run`、`/admin/pii-rules`、`POST /admin/pii-rules/test` | sAdmin | ADM-04、ADM-05、SEC-11 |
