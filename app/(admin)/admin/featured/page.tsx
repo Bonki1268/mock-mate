@@ -50,7 +50,7 @@ export default async function FeaturedPage({ searchParams }: { searchParams: Pro
         出的題目放在一起；職位自己的必問題請在職位表單設定。
       </p>
 
-      <FeaturedCategorySettings categories={perCategory} canEdit={actor.role === 'super_admin'} />
+      <FeaturedCategorySettings categories={perCategory} />
 
       <form method="GET" className="flex flex-wrap items-end gap-3" role="search">
         <label className="flex flex-col gap-1.5">

@@ -71,13 +71,22 @@ test('職位設 1 題必問、類別每場抽 1 題精選：學生第一題是�
   await expect(page.getByText('已新增精選題。')).toBeVisible();
   await expect(page.getByRole('cell', { name: featured })).toBeVisible();
 
-  await page.getByRole('button', { name: `設定「${names.category}」每場抽幾題` }).click();
+  // 每場抽幾題在類別頁改；精選題庫頁只顯示，類別名稱連到類別頁
+  await page
+    .getByRole('listitem')
+    .filter({ hasText: names.category })
+    .getByRole('link', { name: names.category })
+    .click();
+  await expect(page).toHaveURL(/\/admin\/positions\/categories\/[^/?]+$/);
+  await page.getByRole('button', { name: '設定每場抽幾題精選題' }).click();
   await page.getByRole('spinbutton', { name: '每場抽幾題' }).fill('1');
   await page.getByRole('dialog').getByRole('button', { name: '儲存' }).click();
   await expect(page.getByText('已儲存。沿用類別設定的職位下一場面試就用新的題數。')).toBeVisible();
+  await page.goto('/admin/featured');
   await expect(
     page.getByRole('listitem').filter({ hasText: names.category }).getByText('每場抽 1 題'),
   ).toBeVisible();
+  await expect(page.getByRole('button', { name: /每場抽幾題/ })).toHaveCount(0);
 
   // 職位：自訂比例（類別沒有預設比例）、沿用類別的精選題數、加 1 題必問
   await page.goto('/admin/positions/new');

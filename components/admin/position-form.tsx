@@ -127,6 +127,8 @@ export function PositionForm({
   const [values, setValues] = useState(initial);
   const [submitted, setSubmitted] = useState(false);
   const [status, setStatus] = useState<'publish' | 'disable' | null>(null);
+  // 從類別頁新增時類別鎖定；類別在填寫中被停用，存檔被擋下時解開，讓使用者改選。
+  const [locked, setLocked] = useState(lockedCategory);
   const dirty = JSON.stringify(values) !== JSON.stringify(initial);
   const warning = useUnsavedWarning(dirty);
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) =>
@@ -205,6 +207,12 @@ export function PositionForm({
       toast.success(position ? '已儲存，並產生新的版本。' : '已新增職位。新職位預設為停用。');
       if (position) router.refresh();
       else router.replace(`/admin/positions/${res.id}`);
+    },
+    onError: (e) => {
+      if (locked && e.message.includes('職位類別')) {
+        setLocked(false);
+        router.refresh();
+      }
     },
   });
   const changeStatus = useMutation({
@@ -308,7 +316,7 @@ export function PositionForm({
                 onChange={(e) => set('name', e.target.value)}
               />
             </Field>
-            {lockedCategory && currentCategory ? (
+            {locked && currentCategory ? (
               <div>
                 <p className="font-medium">職位類別</p>
                 <p className="mt-1 break-words">{currentCategory.name}</p>

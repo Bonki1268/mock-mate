@@ -112,3 +112,44 @@ test('超級管理員從職位庫進類別改整類設定，在類別頁新增�
   await expect(page).toHaveURL(new RegExp(`categoryId=${categoryId}`));
   await expect(page.getByRole('row', { name: new RegExp(position) })).toBeVisible();
 });
+
+test('從類別頁新增職位時類別在填寫中被停用：存檔被擋下後可以改選類別', async ({ page }) => {
+  const stamp = Date.now();
+  const [type] = (
+    await query(
+      'INSERT INTO question_types (id, name, sort_order, updated_at) VALUES (gen_random_uuid(), $1, 300, now()) RETURNING id',
+      [`整類題型-${stamp}`],
+    )
+  ).rows;
+  const make = async (name: string) =>
+    (
+      await query(
+        'INSERT INTO position_categories (id, name, default_type_ratio, updated_at) VALUES (gen_random_uuid(), $1, $2, now()) RETURNING id',
+        [name, JSON.stringify({ [type.id]: 100 })],
+      )
+    ).rows[0].id as string;
+  const gone = `${PREFIX}停用-${stamp}`;
+  const other = `${PREFIX}改選-${stamp}`;
+  const goneId = await make(gone);
+  const otherId = await make(other);
+
+  await signIn(page, ADMIN.email, ADMIN.password);
+  await page.goto(`/admin/positions/new?categoryId=${goneId}`);
+  await expect(page.getByLabel('職位類別')).toHaveCount(0);
+  await page.getByLabel('職位名稱').fill(`改選職位-${stamp}`);
+  await page.getByLabel('職缺描述').fill('負責後端服務的設計、開發與維護。');
+  await page.getByLabel('評分重點 1', { exact: true }).fill('問題分析');
+
+  await query('UPDATE position_categories SET is_active = false WHERE id = $1', [goneId]);
+  await page.getByRole('button', { name: '儲存', exact: true }).click();
+  await expect(page.getByText('你選的職位類別不存在或已經停用').first()).toBeVisible();
+
+  // 類別解開成下拉選單，填過的內容還在；改選後就能存
+  await expect(page.getByLabel('職位類別')).toBeVisible();
+  await expect(page.getByLabel('職位名稱')).toHaveValue(`改選職位-${stamp}`);
+  await page.getByLabel('職位類別').selectOption(otherId);
+  await page.getByRole('button', { name: '儲存', exact: true }).click();
+  await expect(page.getByText('已新增職位。新職位預設為停用。')).toBeVisible();
+  await settle(page, /\/admin\/positions\/[0-9a-f-]{36}$/);
+  await expect(page.getByLabel('職位類別')).toHaveValue(otherId);
+});
