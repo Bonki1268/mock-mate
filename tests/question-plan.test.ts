@@ -23,6 +23,7 @@ const pool = (typeId: QuestionTypeId, n: number, difficulty = 'medium' as const)
 const plan = (over: Partial<Parameters<typeof planQuestionSet>[0]>) =>
   planQuestionSet({
     counts: counts(3, 2),
+    categoryMustAsk: [],
     mustAsk: [],
     featuredPool: [],
     featuredCount: 0,

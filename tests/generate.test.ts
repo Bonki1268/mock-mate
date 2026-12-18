@@ -29,7 +29,7 @@ async function setup(fallbackPerType = 2) {
       difficulty: 'medium',
       scoringFocus: ['問題分析'],
     },
-    fixed: { mustAsk: [], featuredCount: 0 },
+    fixed: { categoryMustAsk: [], mustAsk: [], featuredCount: 0 },
     rules: { tone: '友善', bannedTopics: DEFAULT_BANNED_TOPICS },
     modelCheck: false,
   };
@@ -265,6 +265,7 @@ describe('必問題與精選題', () => {
     const input: GenerationInput = {
       ...ctx.input,
       fixed: {
+        categoryMustAsk: [],
         mustAsk: [{ questionTypeId: ctx.behavior.id, content: '必問：請自我介紹。' }],
         featuredCount: 1,
       },
@@ -333,6 +334,62 @@ describe('必問題與精選題', () => {
     ]);
   });
 
+  it('類別必問題排最前，接著職位必問題，其餘照題型順序', async () => {
+    const { input, behavior, situation } = await withFixed();
+    const fake = providerOf((user) => goodQuestions(user));
+    const outcome = await generateQuestionSet(routerDeps({ anthropic: fake }), {
+      ...input,
+      fixed: {
+        categoryMustAsk: [{ questionTypeId: situation.id, content: '類別必問：為什麼選這一行？' }],
+        mustAsk: [{ questionTypeId: behavior.id, content: '必問：請自我介紹。' }],
+        featuredCount: 0,
+      },
+    });
+    expect(fake.calls[0]!.system).toContain('總共出 2 題');
+    expect(fake.calls[0]!.user).toContain('類別必問：為什麼選這一行？');
+    expect(outcome).toMatchObject({ kind: 'ok' });
+    if (outcome.kind !== 'ok') return;
+    expect(outcome.questions.map((q) => [q.source, q.questionTypeId])).toEqual([
+      ['category_must_ask', situation.id],
+      ['must_ask', behavior.id],
+      ['generated', behavior.id],
+      ['generated', situation.id],
+    ]);
+    expect(outcome.questions[0]!.content).toBe('類別必問：為什麼選這一行？');
+  });
+
+  it('類別必問題碰到這場的禁問主題就略過，名額改由 AI 補，職位必問題照問', async () => {
+    const { input } = await withFixed();
+    const fake = providerOf((user) => goodQuestions(user));
+    const outcome = await generateQuestionSet(routerDeps({ anthropic: fake }), {
+      ...input,
+      fixed: {
+        ...input.fixed,
+        categoryMustAsk: [
+          {
+            questionTypeId: input.fixed.mustAsk[0]!.questionTypeId,
+            content: '類別必問：宗教信仰會影響工作嗎？',
+          },
+        ],
+        featuredCount: 0,
+      },
+      rules: {
+        ...input.rules,
+        bannedTopics: [...input.rules.bannedTopics, { name: '宗教', keywords: ['宗教'] }],
+      },
+    });
+    expect(fake.calls[0]!.system).toContain('總共出 3 題');
+    expect(outcome).toMatchObject({ kind: 'ok' });
+    if (outcome.kind !== 'ok') return;
+    expect(outcome.questions.map((q) => q.source)).toEqual([
+      'must_ask',
+      'generated',
+      'generated',
+      'generated',
+    ]);
+    expect(outcome.questions.some((q) => q.content.includes('宗教'))).toBe(false);
+  });
+
   it('題目全部是固定題時不呼叫 AI', async () => {
     const { input, behavior, situation } = await withFixed();
     const fake = providerOf((user) => goodQuestions(user));
@@ -340,6 +397,7 @@ describe('必問題與精選題', () => {
       ...input,
       position: { ...input.position, questionCount: 2 },
       fixed: {
+        categoryMustAsk: [],
         mustAsk: [{ questionTypeId: behavior.id, content: '必問：請自我介紹。' }],
         featuredCount: 1,
       },

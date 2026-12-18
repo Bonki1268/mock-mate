@@ -6,7 +6,12 @@ import { enqueueEmail, getBoss } from '@/server/jobs/queue';
 import { rulesContent } from '@/server/services/global-rules';
 import { transitionInterview } from '@/server/services/interview-state';
 import { getSetting } from '@/server/settings/service';
-import { contentFromRow, effectiveFeaturedCount, TypeRatioJson } from '@/shared/positions/content';
+import {
+  contentFromRow,
+  effectiveFeaturedCount,
+  parseMustAsk,
+  TypeRatioJson,
+} from '@/shared/positions/content';
 
 export type GenerationResult = 'in_progress' | 'system_failed' | 'skipped';
 
@@ -61,9 +66,10 @@ export async function generateForInterview(
     purpose: 'question',
     interviewId,
     categoryId: version.position.categoryId,
-    // 用開始時記下的比例：類別比例在開始之後才改，也不影響這一場。
+    // 用開始時記下的比例與類別必問題：類別在開始之後才改，也不影響這一場。
     position: { ...content, typeRatio: TypeRatioJson.parse(interview.typeRatioUsed) },
     fixed: {
+      categoryMustAsk: parseMustAsk(interview.categoryMustAskUsed),
       mustAsk: content.mustAsk,
       featuredCount: effectiveFeaturedCount(content, version.position.category),
     },

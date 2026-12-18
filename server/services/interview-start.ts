@@ -9,7 +9,7 @@ import { ensureCurrentScoringScheme } from '@/server/services/scoring-scheme';
 import { syncInterview } from '@/server/services/interview-sync';
 import { getSetting } from '@/server/settings/service';
 import { isUnfinished, UNFINISHED } from '@/shared/interviews/status';
-import { contentFromRow, effectiveTypeRatio } from '@/shared/positions/content';
+import { contentFromRow, effectiveTypeRatio, parseMustAsk } from '@/shared/positions/content';
 
 export type StartResult =
   | { kind: 'started'; id: string }
@@ -78,6 +78,8 @@ export async function startInterview(
           contentFromRow(position.currentVersion),
           position.category,
         ),
+        // 類別必問題在背景出題時才用到；先記下，開始之後改類別也不影響這一場。
+        categoryMustAskUsed: parseMustAsk(position.category.mustAsk),
         globalRuleVersionId: rules.id,
         scoringSchemeId: scheme.id,
         status: 'generating',

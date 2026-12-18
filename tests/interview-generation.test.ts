@@ -113,6 +113,37 @@ describe('出題工作', () => {
     expect(row.usedFallback).toBe(false);
   });
 
+  it('類別必問題在面試開始時記下：之後改類別，這一場仍問開始時的題目，排在職位必問題前面', async () => {
+    const student = await seedUser({ role: 'student' });
+    const position = await seedOpenPosition({ questionCount: 4 });
+    const db = getDb();
+    await db.positionVersion.update({
+      where: { id: position.versionId },
+      data: { mustAsk: [{ questionTypeId: position.typeId, content: '職位必問：請自我介紹。' }] },
+    });
+    await db.positionCategory.update({
+      where: { id: position.categoryId },
+      data: {
+        mustAsk: [{ questionTypeId: position.typeId, content: '類別必問：為什麼選這一行？' }],
+      },
+    });
+    const result = await startInterview(student.id, position.positionId);
+    if (result.kind !== 'started') throw new Error(result.kind);
+    await db.positionCategory.update({
+      where: { id: position.categoryId },
+      data: { mustAsk: [{ questionTypeId: position.typeId, content: '類別必問：改過的題目' }] },
+    });
+
+    await generateForInterview(result.id, routerDeps({ anthropic: good }));
+    const questions = (await interview(result.id)).questions.sort((a, b) => a.seq - b.seq);
+    expect(questions.map((q) => [q.source, q.content])).toEqual([
+      ['category_must_ask', '類別必問：為什麼選這一行？'],
+      ['must_ask', '職位必問：請自我介紹。'],
+      ['generated', expect.any(String)],
+      ['generated', expect.any(String)],
+    ]);
+  });
+
   it('AI 失敗時整場改用備用題並標記', async () => {
     const { id } = await startOne();
     await generateForInterview(id, routerDeps({ anthropic: broken() }));

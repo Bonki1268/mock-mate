@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { TypeRatioInput } from '@/shared/positions/content';
+import { MustAskInput, TypeRatioInput } from '@/shared/positions/content';
 import {
   DIFFICULTIES,
   FALLBACK_CONTENT_MAX,
@@ -163,3 +163,7 @@ export const CategoryFeaturedUpdate = z.object({
     .max(POSITION_LIMITS.questionCountMax, `最多 ${POSITION_LIMITS.questionCountMax} 題。`),
 });
 export type CategoryFeaturedUpdate = z.infer<typeof CategoryFeaturedUpdate>;
+
+/** 類別必問題：整份替換，順序就是出題順序。 */
+export const CategoryMustAskUpdate = z.object({ mustAsk: MustAskInput });
+export type CategoryMustAskUpdate = z.infer<typeof CategoryMustAskUpdate>;

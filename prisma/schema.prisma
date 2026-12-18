@@ -59,6 +59,8 @@ enum QuestionSource {
   featured
   /// 職位版本設定的必問題
   must_ask
+  /// 職位類別設定的必問題（這個類別的每個職位都問）
+  category_must_ask
 }
 
 enum ScoreSource {
@@ -196,6 +198,8 @@ model PositionCategory {
   defaultTypeRatio     Json?              @map("default_type_ratio")
   /// 每場面試從這個類別的精選題庫隨機抽幾題；職位版本可以自訂。
   featuredPerInterview Int                @default(0) @map("featured_per_interview")
+  /// 類別必問題：[{ questionTypeId, content }]，這個類別的每個職位每場都問，排在職位的必問題前面。
+  mustAsk              Json               @default("[]") @map("must_ask")
   createdAt            DateTime           @default(now()) @map("created_at") @db.Timestamptz
   updatedAt            DateTime           @updatedAt @map("updated_at") @db.Timestamptz
   positions            Position[]
@@ -344,6 +348,8 @@ model Interview {
   usedFallback         Boolean             @default(false) @map("used_fallback")
   /// 面試開始時實際用到的題型比例；類別比例之後再改，回看這場仍知道當時用什麼比例。
   typeRatioUsed        Json                @map("type_ratio_used")
+  /// 面試開始時類別的必問題；類別之後再改，這一場仍問開始時的題目。
+  categoryMustAskUsed  Json                @default("[]") @map("category_must_ask_used")
   promptText           String?             @map("prompt_text")
   modelName            String?             @map("model_name")
   scoringPromptText    String?             @map("scoring_prompt_text")

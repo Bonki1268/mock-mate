@@ -10,6 +10,7 @@ import { DEFAULT_BANNED_TOPICS, DEFAULT_TONE } from '@/shared/ai/default-rules';
 import type { QuestionSource } from '@/shared/interviews/question-plan';
 import {
   effectiveFeaturedCount,
+  parseMustAsk,
   storedFromInput,
   type PositionContentInput,
 } from '@/shared/positions/content';
@@ -51,6 +52,7 @@ export async function previewQuestions(
     categoryId: input.categoryId,
     position: { ...content, typeRatio },
     fixed: {
+      categoryMustAsk: parseMustAsk(category.mustAsk),
       mustAsk: content.mustAsk,
       featuredCount: effectiveFeaturedCount(content, category),
     },

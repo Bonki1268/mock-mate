@@ -9,6 +9,7 @@ import { activePositionsInCategory, activePositionsUsingType } from '@/server/se
 import type { Actor } from '@/server/auth/actor';
 import {
   effectiveTypeRatio,
+  parseMustAsk,
   parseTypeRatio,
   ratioFromInput,
   type TypeRatio,
@@ -299,6 +300,7 @@ export async function getCategorySettings(id: string) {
       defaultTypeRatio: parseTypeRatio(category.defaultTypeRatio),
       featuredPerInterview: category.featuredPerInterview,
       featuredActive,
+      mustAsk: parseMustAsk(category.mustAsk),
     },
     types: types.map((t) => ({ id: t.id, name: t.name, isActive: t.isActive })),
     positions,

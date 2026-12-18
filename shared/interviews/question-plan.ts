@@ -3,8 +3,9 @@ import type { DifficultyValue } from '@/shared/positions/limits';
 
 export type DrawnQuestion = { questionTypeId: QuestionTypeId; content: string };
 
-/** 每題的來源；面試詳細頁依這個標示 AI、備用、精選、必問。 */
-export type QuestionSource = 'generated' | 'fallback' | 'featured' | 'must_ask';
+/** 每題的來源；面試詳細頁依這個標示 AI、備用、精選、類別必問、職位必問。 */
+export type QuestionSource =
+  'generated' | 'fallback' | 'featured' | 'category_must_ask' | 'must_ask';
 export type PlannedQuestion = DrawnQuestion & { source: QuestionSource };
 
 /** 後台標示每題來源的文字；followup 是資料庫保留的值，目前不會產生。 */
@@ -12,14 +13,15 @@ export const QUESTION_SOURCE_LABEL: Record<QuestionSource | 'followup', string> 
   generated: 'AI 出題',
   fallback: '備用題',
   featured: '精選題',
-  must_ask: '必問題',
+  category_must_ask: '類別必問',
+  must_ask: '職位必問',
   followup: '追問',
 };
 
 export type FeaturedCandidate = DrawnQuestion & { difficulty: DifficultyValue };
 
 export type QuestionPlan = {
-  /** 必問題，依職位設定的順序。 */
+  /** 必問題：類別的在前、職位的在後，各自依設定的順序。 */
   mustAsk: PlannedQuestion[];
   /** 這一場抽到的精選題。 */
   featured: PlannedQuestion[];
@@ -40,12 +42,13 @@ export function shuffled<T>(items: readonly T[], random: () => number): T[] {
 
 /**
  * 一場面試的題目組成。必問題與精選題都算進該題型的題數，AI 只出剩下的。
- * - 必問題一定問。某題型的必問題比名額多（類別比例後來改了），多出來的從剩最多名額的題型扣；
+ * - 必問題一定問，類別的排在職位的前面；內容相同的只問一次。某題型的必問題比名額多（類別比例後來改了），多出來的從剩最多名額的題型扣；
  *   必問題比總題數還多時只取前面的，總題數不變。
  * - 精選題只從還有名額的題型抽，同難度優先，內容不和必問題重複；抽不滿就少抽，記在 featuredShort。
  */
 export function planQuestionSet(args: {
   counts: ReadonlyMap<QuestionTypeId, number>;
+  categoryMustAsk: readonly DrawnQuestion[];
   mustAsk: readonly DrawnQuestion[];
   featuredPool: readonly FeaturedCandidate[];
   featuredCount: number;
@@ -55,7 +58,15 @@ export function planQuestionSet(args: {
   const left = new Map(args.counts);
   const total = [...left.values()].reduce((s, n) => s + n, 0);
 
-  const mustAsk = args.mustAsk.slice(0, total);
+  const mustAsk: PlannedQuestion[] = [];
+  const candidates = [
+    ...args.categoryMustAsk.map((m) => ({ ...m, source: 'category_must_ask' as const })),
+    ...args.mustAsk.map((m) => ({ ...m, source: 'must_ask' as const })),
+  ];
+  for (const m of candidates) {
+    if (mustAsk.length === total) break;
+    if (!mustAsk.some((q) => q.content === m.content)) mustAsk.push(m);
+  }
   let overflow = 0;
   for (const m of mustAsk) {
     const n = left.get(m.questionTypeId) ?? 0;
@@ -84,7 +95,7 @@ export function planQuestionSet(args: {
   }
 
   return {
-    mustAsk: mustAsk.map((m) => ({ ...m, source: 'must_ask' })),
+    mustAsk,
     featured,
     aiNeed: left,
     featuredShort: Math.max(0, args.featuredCount - featured.length),

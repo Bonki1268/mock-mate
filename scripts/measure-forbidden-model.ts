@@ -26,7 +26,7 @@ const input: GenerationInput = {
     difficulty: 'medium',
     scoringFocus: [],
   },
-  fixed: { mustAsk: [], featuredCount: 0 },
+  fixed: { categoryMustAsk: [], mustAsk: [], featuredCount: 0 },
   rules: { tone: DEFAULT_TONE, bannedTopics: DEFAULT_BANNED_TOPICS },
   modelCheck: true,
 };

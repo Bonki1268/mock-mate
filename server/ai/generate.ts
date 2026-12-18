@@ -53,8 +53,12 @@ export type GenerationInput = {
     difficulty: DifficultyValue;
     scoringFocus: readonly string[];
   };
-  /** 固定題：職位的必問題與這場要抽幾題精選題（已換算沿用類別的設定）。 */
-  fixed: { mustAsk: readonly MustAsk[]; featuredCount: number };
+  /** 固定題：類別必問題、職位必問題與這場要抽幾題精選題（已換算沿用類別的設定）。 */
+  fixed: {
+    categoryMustAsk: readonly MustAsk[];
+    mustAsk: readonly MustAsk[];
+    featuredCount: number;
+  };
   rules: { tone: string; bannedTopics: readonly ForbiddenTopic[] };
   /** 設定「用 AI 再檢查禁問題目」。 */
   modelCheck: boolean;
@@ -152,22 +156,28 @@ export async function generateQuestionSet(
   // 固定題只在存檔時比對過禁問；之後全域規則可能新增主題，出題時用這場的規則再濾一次，
   // 命中的不出，名額改由 AI 補。
   const banned = (text: string) => matchesForbidden(text, input.rules.bannedTopics) !== null;
+  const categoryMustAsk = input.fixed.categoryMustAsk.filter((m) => !banned(m.content));
   const mustAsk = input.fixed.mustAsk.filter((m) => !banned(m.content));
   const pool = featuredPool.filter((q) => !banned(q.content));
   const droppedFixed =
-    input.fixed.mustAsk.length - mustAsk.length + (featuredPool.length - pool.length);
+    input.fixed.categoryMustAsk.length -
+    categoryMustAsk.length +
+    (input.fixed.mustAsk.length - mustAsk.length) +
+    (featuredPool.length - pool.length);
   if (droppedFixed > 0) {
     logger.warn(
       { interviewId: input.interviewId, categoryId: input.categoryId, dropped: droppedFixed },
       '必問題或精選題碰到目前的禁問主題，這場不出這些題目',
     );
   }
+  const drawn = (m: MustAsk) => ({
+    questionTypeId: m.questionTypeId as QuestionTypeId,
+    content: m.content,
+  });
   const plan = planQuestionSet({
     counts,
-    mustAsk: mustAsk.map((m) => ({
-      questionTypeId: m.questionTypeId as QuestionTypeId,
-      content: m.content,
-    })),
+    categoryMustAsk: categoryMustAsk.map(drawn),
+    mustAsk: mustAsk.map(drawn),
     featuredPool: pool.map((q) => ({
       ...q,
       questionTypeId: q.questionTypeId as QuestionTypeId,

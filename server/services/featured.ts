@@ -10,6 +10,7 @@ import { assertLibraryAccess, type LibraryActor } from '@/server/services/librar
 import { LIBRARY_LOCK, lockKey } from '@/server/services/locks';
 import { featuredEditScope } from '@/server/repos/scope';
 import { forbiddenProblem } from '@/shared/positions/fixed-questions';
+import { parseMustAsk } from '@/shared/positions/content';
 import type {
   CategoryFeaturedUpdate,
   FeaturedCreate,
@@ -209,7 +210,7 @@ export async function updateFeatured(
 
 /**
  * 類別每場抽幾題精選題。沿用類別設定的職位下一場就用新的題數，
- * 所以先確認那些職位的「必問＋精選」仍放得進題數，放不進就列出職位、不儲存。
+ * 所以先確認那些職位的「類別必問＋職位必問＋精選」仍放得進題數，放不進就列出職位、不儲存。
  */
 export async function setCategoryFeaturedCount(
   actor: SuperAdmin,
@@ -226,11 +227,12 @@ export async function setCategoryFeaturedCount(
       where: { categoryId: id, currentVersion: { featuredPerInterview: null } },
       select: { currentVersion: { select: { name: true, questionCount: true, mustAsk: true } } },
     });
+    const categoryMustAsk = parseMustAsk(before.mustAsk).length;
     const tooMany = inheriting
       .map((p) => p.currentVersion!)
       .filter(
         (v) =>
-          (Array.isArray(v.mustAsk) ? v.mustAsk.length : 0) + input.featuredPerInterview >
+          categoryMustAsk + parseMustAsk(v.mustAsk).length + input.featuredPerInterview >
           v.questionCount,
       )
       .map((v) => `「${v.name}」`)

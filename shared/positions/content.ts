@@ -136,6 +136,8 @@ export type StoredContent = {
 export const TypeRatioJson = z.record(z.string(), z.number());
 const StoredDepartments = z.object({ all: z.boolean(), ids: z.array(z.string()) });
 const StoredMustAsk = z.array(z.object({ questionTypeId: z.string(), content: z.string() }));
+/** jsonb 裡的必問題（職位版本、職位類別、面試開始時的快照都是這個形狀）。 */
+export const parseMustAsk = (value: unknown): MustAsk[] => StoredMustAsk.parse(value);
 
 export function storedFromInput(input: PositionContentInput): StoredContent {
   return {
@@ -171,7 +173,7 @@ export function contentFromRow(row: {
     questionCount: row.questionCount,
     typeRatio: parseTypeRatio(row.typeRatio),
     difficulty: row.difficulty,
-    mustAsk: StoredMustAsk.parse(row.mustAsk),
+    mustAsk: parseMustAsk(row.mustAsk),
     featuredPerInterview: row.featuredPerInterview,
     scoringFocus: z.array(z.string()).parse(row.scoringFocus),
     departments: StoredDepartments.parse(row.departmentIds),

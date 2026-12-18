@@ -5,7 +5,13 @@ export const EXPORT_DATASETS = ['interviews', 'answers', 'students'] as const;
 export type ExportDataset = (typeof EXPORT_DATASETS)[number];
 
 /** 可以當條件的題目來源；followup 是資料庫保留的值，目前不會產生，不列。 */
-export const EXPORT_SOURCES = ['generated', 'fallback', 'featured', 'must_ask'] as const;
+export const EXPORT_SOURCES = [
+  'generated',
+  'fallback',
+  'featured',
+  'category_must_ask',
+  'must_ask',
+] as const;
 
 const dateOrder = (q: { from?: string; to?: string }) => !q.from || !q.to || q.from <= q.to;
 const dateOrderError = { path: ['to'], message: '結束日期不能早於開始日期。' };

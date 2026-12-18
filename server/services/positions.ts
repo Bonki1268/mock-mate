@@ -18,8 +18,10 @@ import {
   contentFromRow,
   effectiveFeaturedCount,
   effectiveTypeRatio,
+  parseMustAsk,
   parseTypeRatio,
   storedFromInput,
+  type MustAsk,
   type PositionContentInput,
   type StoredContent,
   type TypeRatio,
@@ -225,20 +227,8 @@ async function assertFixedQuestionsUsable(
   category: PositionCategory,
   mode: 'save' | 'restore' | 'publish',
 ) {
-  const featuredCount = effectiveFeaturedCount(content, category);
-  if (content.mustAsk.length === 0 && featuredCount === 0) return;
-  const types = await tx.questionType.findMany({
-    where: { id: { in: content.mustAsk.map((m) => m.questionTypeId) } },
-    select: { id: true, name: true },
-  });
   const problem =
-    fixedQuestionProblem({
-      questionCount: content.questionCount,
-      counts: await questionNeed(tx, { questionCount: content.questionCount, typeRatio: ratio }),
-      mustAsk: content.mustAsk,
-      featuredCount,
-      typeName: (id) => types.find((t) => t.id === id)?.name ?? '（未知題型）',
-    }) ??
+    (await fixedFitProblem(tx, content, ratio, category, parseMustAsk(category.mustAsk))) ??
     forbiddenProblem(
       '必問題',
       content.mustAsk.map((m) => m.content),
@@ -246,6 +236,34 @@ async function assertFixedQuestionsUsable(
       FIXED_NEXT_STEP[mode],
     );
   if (problem) throw new AppError('validation_error', problem);
+}
+
+/**
+ * 類別必問題、職位必問題與精選題放不放得進這份內容的題數；放得進回傳 null。
+ * 改類別必問題時傳入改後的類別必問題，檢查沿用這個類別的每個職位。
+ */
+export async function fixedFitProblem(
+  tx: Tx,
+  content: StoredContent,
+  ratio: TypeRatio,
+  category: PositionCategory,
+  categoryMustAsk: readonly MustAsk[],
+): Promise<string | null> {
+  const featuredCount = effectiveFeaturedCount(content, category);
+  const mustAsk = [...categoryMustAsk, ...content.mustAsk];
+  if (mustAsk.length === 0 && featuredCount === 0) return null;
+  const types = await tx.questionType.findMany({
+    where: { id: { in: mustAsk.map((m) => m.questionTypeId) } },
+    select: { id: true, name: true },
+  });
+  return fixedQuestionProblem({
+    questionCount: content.questionCount,
+    counts: await questionNeed(tx, { questionCount: content.questionCount, typeRatio: ratio }),
+    categoryMustAsk,
+    mustAsk: content.mustAsk,
+    featuredCount,
+    typeName: (id) => types.find((t) => t.id === id)?.name ?? '（未知題型）',
+  });
 }
 
 function shortageError(shortages: Shortage[], categoryName: string, consequence: string) {
@@ -536,6 +554,7 @@ export async function positionFormOptions(actor: LibraryActor) {
       isActive: c.isActive,
       defaultTypeRatio: parseTypeRatio(c.defaultTypeRatio),
       featuredPerInterview: c.featuredPerInterview,
+      mustAsk: parseMustAsk(c.mustAsk),
     })),
     types: types.map((t) => ({ id: t.id, name: t.name, isActive: t.isActive })),
     departments: departments.map((d) => ({ id: d.id, name: d.name, isActive: d.isActive })),
