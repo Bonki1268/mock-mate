@@ -9,12 +9,12 @@ import { GET as listRoute, POST as startRoute } from '@/app/api/interviews/route
 import { getDb } from '@/server/db';
 import { updateSettings, type SettingsPatch } from '@/server/settings/service';
 import type { UserId } from '@/shared/ids';
-import { configureMail, jsonRequest, startMailWorker, stopMailWorker } from './helpers/app';
+import { configureMail, jsonRequest, startJobWorker, stopMailWorker } from './helpers/app';
 import { resetDb, seedDepartment, seedUser } from './helpers/db';
 import { seedOpenPosition } from './helpers/interview';
 import { cookieFor, json, params } from './helpers/library';
 
-beforeAll(startMailWorker);
+beforeAll(startJobWorker);
 afterAll(stopMailWorker);
 beforeEach(async () => {
   await resetDb();

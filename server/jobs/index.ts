@@ -36,10 +36,16 @@ const GENERATE_CONCURRENCY = 50;
 const SCORE_CONCURRENCY = 50;
 
 /** worker 程序（與整合測試）處理的所有佇列。 */
+/**
+ * 建立所有佇列，並處理 only 列出的佇列（沒給就全部處理）。
+ * 測試只要寄信時只處理寄信佇列：不然背景會搶著出題、評分，和測試自己直接呼叫的結果互相覆蓋。
+ */
 export async function registerJobs(
   boss: PgBoss,
-  opts: { pollingIntervalSeconds?: number } = {},
+  opts: { pollingIntervalSeconds?: number; only?: readonly string[] } = {},
 ): Promise<void> {
+  const { only, ...workOpts } = opts;
+  const handles = (queue: string) => !only || only.includes(queue);
   await boss.createQueue(SEND_EMAIL_QUEUE, SEND_EMAIL_QUEUE_OPTIONS);
   await boss.createQueue(GENERATE_INTERVIEW_QUEUE, GENERATE_INTERVIEW_QUEUE_OPTIONS);
   await boss.createQueue(SCORE_INTERVIEW_QUEUE, SCORE_INTERVIEW_QUEUE_OPTIONS);
@@ -48,31 +54,45 @@ export async function registerJobs(
   await boss.createQueue(RETENTION_QUEUE);
   await boss.createQueue(STORAGE_CHECK_QUEUE);
 
-  await boss.work<SendEmailJob>(SEND_EMAIL_QUEUE, opts, async (jobs) => {
-    for (const job of jobs) await handleSendEmail(job.data);
-  });
-  await boss.work<GenerateInterviewJob>(
-    GENERATE_INTERVIEW_QUEUE,
-    { ...opts, localConcurrency: GENERATE_CONCURRENCY },
-    async (jobs) => {
-      for (const job of jobs) await handleGenerateInterview(job.data);
-    },
-  );
-  await boss.work<ScoreInterviewJob>(
-    SCORE_INTERVIEW_QUEUE,
-    { ...opts, localConcurrency: SCORE_CONCURRENCY },
-    async (jobs) => {
-      for (const job of jobs) await handleScoreInterview(job.data, job.retryCount);
-    },
-  );
-  await boss.work(SWEEP_INTERVIEWS_QUEUE, opts, handleSweepInterviews);
-  await boss.schedule(SWEEP_INTERVIEWS_QUEUE, SWEEP_CRON);
-  await boss.work<BackupJob>(BACKUP_QUEUE, opts, async (jobs) => {
-    for (const job of jobs) await handleBackup(job.data);
-  });
-  await boss.schedule(BACKUP_QUEUE, BACKUP_CRON, {}, { tz: SCHEDULE_TIMEZONE });
-  await boss.work(RETENTION_QUEUE, opts, handleRetention);
-  await boss.schedule(RETENTION_QUEUE, RETENTION_CRON, {}, { tz: SCHEDULE_TIMEZONE });
-  await boss.work(STORAGE_CHECK_QUEUE, opts, handleStorageCheck);
-  await boss.schedule(STORAGE_CHECK_QUEUE, STORAGE_CHECK_CRON, {}, { tz: SCHEDULE_TIMEZONE });
+  if (handles(SEND_EMAIL_QUEUE)) {
+    await boss.work<SendEmailJob>(SEND_EMAIL_QUEUE, workOpts, async (jobs) => {
+      for (const job of jobs) await handleSendEmail(job.data);
+    });
+  }
+  if (handles(GENERATE_INTERVIEW_QUEUE)) {
+    await boss.work<GenerateInterviewJob>(
+      GENERATE_INTERVIEW_QUEUE,
+      { ...workOpts, localConcurrency: GENERATE_CONCURRENCY },
+      async (jobs) => {
+        for (const job of jobs) await handleGenerateInterview(job.data);
+      },
+    );
+  }
+  if (handles(SCORE_INTERVIEW_QUEUE)) {
+    await boss.work<ScoreInterviewJob>(
+      SCORE_INTERVIEW_QUEUE,
+      { ...workOpts, localConcurrency: SCORE_CONCURRENCY },
+      async (jobs) => {
+        for (const job of jobs) await handleScoreInterview(job.data, job.retryCount);
+      },
+    );
+  }
+  if (handles(SWEEP_INTERVIEWS_QUEUE)) {
+    await boss.work(SWEEP_INTERVIEWS_QUEUE, workOpts, handleSweepInterviews);
+    await boss.schedule(SWEEP_INTERVIEWS_QUEUE, SWEEP_CRON);
+  }
+  if (handles(BACKUP_QUEUE)) {
+    await boss.work<BackupJob>(BACKUP_QUEUE, workOpts, async (jobs) => {
+      for (const job of jobs) await handleBackup(job.data);
+    });
+    await boss.schedule(BACKUP_QUEUE, BACKUP_CRON, {}, { tz: SCHEDULE_TIMEZONE });
+  }
+  if (handles(RETENTION_QUEUE)) {
+    await boss.work(RETENTION_QUEUE, workOpts, handleRetention);
+    await boss.schedule(RETENTION_QUEUE, RETENTION_CRON, {}, { tz: SCHEDULE_TIMEZONE });
+  }
+  if (handles(STORAGE_CHECK_QUEUE)) {
+    await boss.work(STORAGE_CHECK_QUEUE, workOpts, handleStorageCheck);
+    await boss.schedule(STORAGE_CHECK_QUEUE, STORAGE_CHECK_CRON, {}, { tz: SCHEDULE_TIMEZONE });
+  }
 }

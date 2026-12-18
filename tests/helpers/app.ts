@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { PgBoss } from 'pg-boss';
 import { getEnv } from '@/server/env';
 import { registerJobs } from '@/server/jobs';
+import { SEND_EMAIL_QUEUE } from '@/server/jobs/send-email';
 import { stopQueue } from '@/server/jobs/queue';
 import { updateSettings, type SettingsPatch } from '@/server/settings/service';
 import type { UserId } from '@/shared/ids';
@@ -27,10 +28,20 @@ let worker: PgBoss | undefined;
 
 /** 在測試程序內跑一個真的佇列 worker，信件經由 pg-boss 與 Mailpit 走完整條路徑。 */
 export async function startMailWorker(): Promise<void> {
+  // 只寄信：出題、評分由各測試自己呼叫，背景再處理一次會和測試互相覆蓋結果。
+  await startWorker([SEND_EMAIL_QUEUE]);
+}
+
+/** 所有背景工作都處理：給要靠背景出題、評分走完整流程的測試（例如面試 API）。 */
+export async function startJobWorker(): Promise<void> {
+  await startWorker(undefined);
+}
+
+async function startWorker(only: readonly string[] | undefined): Promise<void> {
   worker = new PgBoss({ connectionString: getEnv().DATABASE_URL, supervise: false });
   worker.on('error', () => {});
   await worker.start();
-  await registerJobs(worker, { pollingIntervalSeconds: 0.5 });
+  await registerJobs(worker, { pollingIntervalSeconds: 0.5, only });
 }
 
 export async function stopMailWorker(): Promise<void> {
