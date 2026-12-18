@@ -688,6 +688,7 @@ export function excelSheetName(name: string, taken: ReadonlySet<string>): string
     name
       .replace(/[\\/?*[\]:]/g, ' ')
       .replace(/\s+/g, ' ')
+      .trim()
       .replace(/^'+|'+$/g, '')
       .trim() || '評分設定';
   const fit = (base: string, suffix: string) => {

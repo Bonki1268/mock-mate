@@ -72,14 +72,24 @@ export async function ensureDefaultScoringVersion(tx: Tx) {
 /**
  * 面試開始時用哪一套：職位自訂 → 類別 → 全站預設，回傳那套當時的目前版本（SCO-01）。
  * 面試記下這個版本，之後改評分設定不影響已經開始的面試。
- * 指定中的那套不能停用（setScoringSetStatus 會擋），所以這裡選到的一定是啟用中的。
+ * 指定中的那套不能停用（setScoringSetStatus 會擋），但職位或類別是在取鎖前讀的，
+ * 讀完到這裡之間可能有人改成沿用並停用了那套；所以在鎖內再確認啟用中，否則往下一層找。
  */
 export async function scoringVersionForInterview(
   tx: Tx,
   choice: { positionSetId: string | null; categorySetId: string | null },
 ) {
   await lockKey(tx, SCHEME_LOCK);
-  const setId = choice.positionSetId ?? choice.categorySetId ?? (await defaultSet(tx)).id;
+  const chosen = [choice.positionSetId, choice.categorySetId].filter((id) => id !== null);
+  const active = new Set(
+    (
+      await tx.scoringSet.findMany({
+        where: { id: { in: chosen }, isActive: true },
+        select: { id: true },
+      })
+    ).map((s) => s.id),
+  );
+  const setId = chosen.find((id) => active.has(id)) ?? (await defaultSet(tx)).id;
   return currentVersionOf(tx, setId);
 }
 

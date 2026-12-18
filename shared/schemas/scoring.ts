@@ -36,6 +36,11 @@ export const Dimensions = z
   .refine(
     (dims) => dims.reduce((sum, d) => sum + d.weight, 0) === SCORING_LIMITS.weightTotal,
     `權重合計必須是 ${SCORING_LIMITS.weightTotal}。`,
+  )
+  // 報表與匯出依維度名稱對齊同一套的各版本，同一版裡名稱重複會把兩個維度的分數混在一起。
+  .refine(
+    (dims) => new Set(dims.map((d) => d.name.trim())).size === dims.length,
+    '維度名稱不能重複。',
   );
 
 /** baseVersionId 是編輯前看到的這套的目前版本；這套還沒有任何版本時為 null。 */

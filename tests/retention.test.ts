@@ -4,7 +4,7 @@ import { hashPassword } from '@/server/auth/password';
 import { sessionCookie } from '@/server/auth/session';
 import { getDb } from '@/server/db';
 import { login as logIn } from '@/server/services/auth';
-import { getDashboard } from '@/server/services/stats';
+import { getDashboard, type StatsFilter } from '@/server/services/stats';
 import { runRetention } from '@/server/services/retention';
 import { updateReview } from '@/server/services/review-queue';
 import { updateSettings } from '@/server/settings/service';
@@ -220,9 +220,12 @@ describe('保存期限的匿名化（OPS-01）', () => {
   it('統計仍包含匿名化的面試：依系所與屆別篩選、平均分數都不變', async () => {
     const { user, dept, cohort } = await seedStudent();
     const id = await seedRichInterview(user.id, { startedAt: daysAgo(400) });
-    const { scoringSchemeId } = await getDb().interview.findUniqueOrThrow({ where: { id } });
+    const { scoringScheme } = await getDb().interview.findUniqueOrThrow({
+      where: { id },
+      select: { scoringScheme: { select: { setId: true } } },
+    });
     const root = { role: 'super_admin', userId: user.id as UserId } as const;
-    const filter = { schemeId: scoringSchemeId };
+    const filter = { setId: scoringScheme.setId } satisfies Partial<StatsFilter>;
 
     const before = await getDashboard(root, {
       ...filter,

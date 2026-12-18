@@ -198,6 +198,7 @@ describe('每套各自的版本', () => {
       小數權重: [dim('a', 50.5), dim('b', 49.5)],
       零權重: [dim('a', 100), dim('b', 0)],
       空名稱: [dim(' ', 100)],
+      名稱重複: [dim('表達能力', 50), dim('表達能力', 50)],
     };
     for (const [label, dimensions] of Object.entries(attempts)) {
       expect((await create(cookie, { name: label, dimensions })).status, label).toBe(400);
@@ -323,6 +324,12 @@ describe('面試開始時用哪一套', () => {
       data: { scoringSetId: sales.id },
     });
     expect((await start(custom.positionId)).scoringScheme.setId).toBe(sales.id);
+
+    // 取鎖前讀到的指定可能已被停用（改成沿用後再停用的併發情況）：往下一層找啟用中的
+    await getDb().scoringSet.update({ where: { id: sales.id }, data: { isActive: false } });
+    expect((await start(custom.positionId)).scoringScheme.setId).toBe(tech.id);
+    await getDb().scoringSet.update({ where: { id: tech.id }, data: { isActive: false } });
+    expect((await start(custom.positionId)).scoringScheme.setId).toBe(general);
   });
 
   it('之後改評分設定、改類別的指定，都不影響已經開始的面試', async () => {

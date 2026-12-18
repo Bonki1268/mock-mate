@@ -206,6 +206,8 @@ describe('自訂匯出', () => {
     expect(excelSheetName('通用', new Set(['面試']))).toBe('通用');
     expect(excelSheetName('a/b\\c?d*e[f]g:h', new Set())).toBe('a b c d e f g h');
     expect(excelSheetName("'引號'", new Set())).toBe('引號');
+    expect(excelSheetName("/'abc", new Set())).toBe('abc');
+    expect(excelSheetName("' '", new Set())).toBe('評分設定');
     expect(excelSheetName('字'.repeat(40), new Set())).toBe('字'.repeat(31));
     expect(excelSheetName('字'.repeat(40), new Set(['字'.repeat(31)]))).toBe(
       `${'字'.repeat(28)}（2）`,
