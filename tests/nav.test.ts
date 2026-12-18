@@ -39,11 +39,14 @@ describe('後台選單', () => {
     expect(labels('super_admin')).toEqual(expect.arrayContaining(['職位庫', '備用題庫']));
   });
 
-  it('系所管理員只有在 sAdmin 開放時才看得到職位庫與備用題庫', () => {
+  it('系所管理員只有在 sAdmin 開放時才看得到職位庫、備用題庫與精選題庫', () => {
     expect(labels('dept_admin', false)).not.toContain('職位庫');
     expect(labels('dept_admin', false)).not.toContain('備用題庫');
+    expect(labels('dept_admin', false)).not.toContain('精選題庫');
     expect(labels('dept_admin')).not.toContain('職位庫');
-    expect(labels('dept_admin', true)).toEqual(expect.arrayContaining(['職位庫', '備用題庫']));
+    expect(labels('dept_admin', true)).toEqual(
+      expect.arrayContaining(['職位庫', '備用題庫', '精選題庫']),
+    );
   });
 
   it('每個選單項目都連到已經存在的頁面', () => {

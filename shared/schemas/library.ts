@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { TypeRatioInput } from '@/shared/positions/content';
-import { DIFFICULTIES, FALLBACK_CONTENT_MAX, RULE_LIMITS } from '@/shared/positions/limits';
+import {
+  DIFFICULTIES,
+  FALLBACK_CONTENT_MAX,
+  POSITION_LIMITS,
+  RULE_LIMITS,
+} from '@/shared/positions/limits';
 
 const NAME_MAX = 60;
 const Name = z.string().trim().min(1, '請填寫名稱。').max(NAME_MAX, `名稱最多 ${NAME_MAX} 個字。`);
@@ -129,3 +134,32 @@ export const FallbackListQuery = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
 export type FallbackListQuery = z.infer<typeof FallbackListQuery>;
+
+// ---------- 精選題庫 ----------
+
+/** 精選題與備用題同形；列表的篩選條件也相同。 */
+export const FeaturedCreate = FallbackCreate;
+export type FeaturedCreate = FallbackCreate;
+export const FeaturedUpdate = z
+  .object({
+    categoryId: z.uuid('請選擇職位類別。'),
+    questionTypeId: z.uuid('請選擇題型。'),
+    difficulty: DifficultyField,
+    content: FallbackContent,
+    isActive: z.boolean(),
+  })
+  .partial()
+  .refine(Changed, NOTHING);
+export type FeaturedUpdate = z.infer<typeof FeaturedUpdate>;
+export const FeaturedListQuery = FallbackListQuery;
+export type FeaturedListQuery = FallbackListQuery;
+
+/** 類別每場從精選題庫抽幾題。 */
+export const CategoryFeaturedUpdate = z.object({
+  featuredPerInterview: z
+    .number('請填寫題數。')
+    .int('題數要是整數。')
+    .min(0, '題數不能是負的。')
+    .max(POSITION_LIMITS.questionCountMax, `最多 ${POSITION_LIMITS.questionCountMax} 題。`),
+});
+export type CategoryFeaturedUpdate = z.infer<typeof CategoryFeaturedUpdate>;

@@ -1,6 +1,7 @@
 import {
   BookOpen,
   Building2,
+  Star,
   LayoutDashboard,
   ListChecks,
   Briefcase,
@@ -61,6 +62,14 @@ export const ADMIN_NAV: readonly NavItem[] = [
     label: '備用題庫',
     group: '題庫',
     icon: BookOpen,
+    roles: BOTH,
+    needsLibraryAccess: true,
+  },
+  {
+    href: '/admin/featured',
+    label: '精選題庫',
+    group: '題庫',
+    icon: Star,
     roles: BOTH,
     needsLibraryAccess: true,
   },

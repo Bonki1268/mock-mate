@@ -55,6 +55,11 @@ export function fallbackEditScope(actor: Actor): Prisma.FallbackQuestionWhereInp
   return actor.role === 'dept_admin' ? { ownerDepartmentId: actor.departmentId } : {};
 }
 
+/** 精選題的修改範圍與備用題相同：系所管理員只能改本系建立的題目。 */
+export function featuredEditScope(actor: Actor): Prisma.FeaturedQuestionWhereInput {
+  return actor.role === 'dept_admin' ? { ownerDepartmentId: actor.departmentId } : {};
+}
+
 /**
  * 面試紀錄的範圍條件：系所管理員只看得到本系學生的面試；學生帳號已刪除的面試（student_id 為空）
  * 看封存時記下的系所。他系的面試查不到，呼叫端自然回 404。

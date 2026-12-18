@@ -75,7 +75,8 @@ export async function listFallback(actor: LibraryActor, query: FallbackListQuery
   };
 }
 
-async function assertUsable(tx: Tx, categoryId: string, typeId: string) {
+/** 新放進題庫的題目：類別與題型都要是啟用中（備用題與精選題共用）。 */
+export async function assertUsable(tx: Tx, categoryId: string, typeId: string) {
   const category = await tx.positionCategory.findUnique({ where: { id: categoryId } });
   const type = await tx.questionType.findUnique({ where: { id: typeId } });
   if (!category?.isActive) {

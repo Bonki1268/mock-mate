@@ -4,18 +4,19 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
-import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Field } from '@/components/ui/field';
-import { Select } from '@/components/ui/select';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { Table, Td, Th } from '@/components/ui/table';
-import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api';
-import { DIFFICULTIES, DIFFICULTY_LABEL, FALLBACK_CONTENT_MAX } from '@/shared/positions/limits';
+import { DIFFICULTY_LABEL, type DIFFICULTIES } from '@/shared/positions/limits';
+import {
+  draftBody,
+  QuestionDraftDialog,
+  type QuestionDraft,
+} from '@/components/admin/question-draft-dialog';
 
 export type FallbackItem = {
   id: string;
@@ -44,13 +45,7 @@ type Props = {
   emptyMessage: string;
 };
 
-type Draft = {
-  id: string | null;
-  categoryId: string;
-  questionTypeId: string;
-  difficulty: string;
-  content: string;
-};
+type Draft = QuestionDraft;
 const BLANK: Draft = {
   id: null,
   categoryId: '',
@@ -73,12 +68,7 @@ export function FallbackManager({ items, categories, types, isSuperAdmin, emptyM
 
   const save = useMutation({
     mutationFn: (d: Draft) => {
-      const body = {
-        categoryId: d.categoryId,
-        questionTypeId: d.questionTypeId,
-        difficulty: d.difficulty,
-        content: d.content,
-      };
+      const body = draftBody(d);
       return d.id
         ? api(`/api/admin/fallback/${d.id}`, { method: 'PATCH', body })
         : api('/api/admin/fallback', { body });
@@ -210,70 +200,19 @@ export function FallbackManager({ items, categories, types, isSuperAdmin, emptyM
         </Table>
       )}
 
-      <ConfirmDialog
-        open={draft !== null}
+      <QuestionDraftDialog
+        draft={draft}
+        onChange={setDraft}
+        categories={categories}
+        types={types}
         title={draft?.id ? '編輯備用題' : '新增備用題'}
         description="備用題用在 AI 沒有回應時，系統會依題型抽題，優先抽與職位相同難度的題目。"
         confirmLabel="儲存備用題"
         loading={save.isPending}
+        error={save.error}
         onCancel={() => setDraft(null)}
-        onConfirm={() => draft && save.mutate(draft)}
-      >
-        {draft && (
-          <div className="mt-4 flex flex-col gap-3">
-            <Field label="職位類別">
-              <Select
-                value={draft.categoryId}
-                onChange={(e) => setDraft({ ...draft, categoryId: e.target.value })}
-              >
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-                {!categories.some((c) => c.id === draft.categoryId) && (
-                  <option value={draft.categoryId}>（已停用的類別）</option>
-                )}
-              </Select>
-            </Field>
-            <Field label="題型">
-              <Select
-                value={draft.questionTypeId}
-                onChange={(e) => setDraft({ ...draft, questionTypeId: e.target.value })}
-              >
-                {types.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-                {!types.some((t) => t.id === draft.questionTypeId) && (
-                  <option value={draft.questionTypeId}>（已停用的題型）</option>
-                )}
-              </Select>
-            </Field>
-            <Field label="難度">
-              <Select
-                value={draft.difficulty}
-                onChange={(e) => setDraft({ ...draft, difficulty: e.target.value })}
-              >
-                {DIFFICULTIES.map((d) => (
-                  <option key={d} value={d}>
-                    {DIFFICULTY_LABEL[d]}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="題目內容" help={`最多 ${FALLBACK_CONTENT_MAX} 個字。`}>
-              <Textarea
-                value={draft.content}
-                maxLength={FALLBACK_CONTENT_MAX}
-                onChange={(e) => setDraft({ ...draft, content: e.target.value })}
-              />
-            </Field>
-            {save.error && <Alert variant="error">{save.error.message}</Alert>}
-          </div>
-        )}
-      </ConfirmDialog>
+        onConfirm={(d) => save.mutate(d)}
+      />
 
       <ConfirmDialog
         open={disabling !== null}
