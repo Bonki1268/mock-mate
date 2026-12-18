@@ -63,6 +63,7 @@ export default async function CategoryPage({
             : null,
           featuredPerInterview: category.featuredPerInterview,
           featuredActive: category.featuredActive,
+          mustAsk: category.mustAsk.map((m) => ({ ...m, typeName: typeName(m.questionTypeId) })),
         }}
         // 沿用中的職位清單包含其他系所的職位，只給能修改的超級管理員。
         editor={actor.role === 'super_admin' ? settings : undefined}

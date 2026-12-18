@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
 import { ChevronLeft, Plus, X } from 'lucide-react';
+import { MustAskEditor, MustAskList } from '@/components/admin/must-ask-editor';
 import { PositionPreview } from '@/components/admin/position-preview';
 import {
   liveAllocation,
@@ -32,7 +33,6 @@ import { describeRatio } from '@/shared/positions/format';
 import {
   DIFFICULTIES,
   DIFFICULTY_LABEL,
-  FALLBACK_CONTENT_MAX,
   POSITION_LIMITS as L,
   type DifficultyValue,
 } from '@/shared/positions/limits';
@@ -59,6 +59,8 @@ type Option = { id: string; name: string; isActive: boolean };
 type CategoryOption = Option & {
   defaultTypeRatio: Record<string, number> | null;
   featuredPerInterview: number;
+  /** 類別必問題：這個類別的每個職位每場都問，排在職位的必問題前面。 */
+  mustAsk: { questionTypeId: string; content: string }[];
 };
 
 export type PositionFormProps = {
@@ -169,23 +171,21 @@ export function PositionForm({
       ? (currentCategory?.featuredPerInterview ?? 0)
       : Number(values.featuredCount);
   const questionCount = Number(values.questionCount);
+  const categoryMustAsk = currentCategory?.mustAsk ?? [];
   const fixedProblem =
     live.counts && Number.isInteger(featuredCount)
       ? fixedQuestionProblem({
           questionCount,
           counts: live.counts,
+          categoryMustAsk,
           mustAsk: values.mustAsk,
           featuredCount,
           typeName,
         })
       : null;
   const mustAskPerType = (id: string) =>
-    values.mustAsk.filter((m) => m.questionTypeId === id).length;
-  const setMustAsk = (index: number, patch: Partial<FormValues['mustAsk'][number]>) =>
-    set(
-      'mustAsk',
-      values.mustAsk.map((m, i) => (i === index ? { ...m, ...patch } : m)),
-    );
+    [...categoryMustAsk, ...values.mustAsk].filter((m) => m.questionTypeId === id).length;
+  const aiCount = questionCount - categoryMustAsk.length - values.mustAsk.length - featuredCount;
   const have = fallbackCounts[values.categoryId] ?? {};
   const shortages = live.counts
     ? [...live.counts]
@@ -547,81 +547,41 @@ export function PositionForm({
             <CardTitle>必問題</CardTitle>
             <fieldset className="flex flex-col gap-3">
               <legend className="sr-only">必問題</legend>
-              <p className="text-caption text-ink-soft">
-                每場一定會問、排在最前面的題目，算進所選題型的題數。存檔時會比對全域規則的禁問關鍵字。
-              </p>
-              {values.mustAsk.map((m, index) => (
-                <div
-                  key={index}
-                  className="flex flex-col gap-2 rounded-card border border-line p-3"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="shrink-0 font-medium">第 {index + 1} 題</span>
-                    <Select
-                      aria-label={`必問題 ${index + 1} 的題型`}
-                      className="min-w-0 flex-1"
-                      value={m.questionTypeId}
-                      onChange={(e) => setMustAsk(index, { questionTypeId: e.target.value })}
-                    >
-                      {types
-                        .filter((t) => t.isActive || t.id === m.questionTypeId)
-                        .map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name}
-                          </option>
-                        ))}
-                    </Select>
-                    <Button
-                      type="button"
-                      variant="text"
-                      className="min-w-11 px-2"
-                      aria-label={`移除必問題 ${index + 1}`}
-                      onClick={() =>
-                        set(
-                          'mustAsk',
-                          values.mustAsk.filter((_, i) => i !== index),
-                        )
-                      }
-                    >
-                      <X className="size-4" aria-hidden />
-                    </Button>
-                  </div>
-                  <Textarea
-                    aria-label={`必問題 ${index + 1} 的內容`}
-                    value={m.content}
-                    maxLength={FALLBACK_CONTENT_MAX}
-                    onChange={(e) => setMustAsk(index, { content: e.target.value })}
+              {categoryMustAsk.length > 0 && (
+                <div className="flex flex-col gap-2 rounded-card bg-canvas p-3">
+                  <p className="font-medium">類別必問題（每場都會問）</p>
+                  <MustAskList
+                    items={categoryMustAsk.map((m) => ({
+                      content: m.content,
+                      typeName: typeName(m.questionTypeId),
+                    }))}
+                    label="類別必問題"
                   />
+                  <p className="text-caption text-ink-soft">
+                    「{currentCategory?.name}
+                    」類別設定的題目，排在最前面，職位不能拿掉；只有超級管理員能在類別頁修改。
+                  </p>
                 </div>
-              ))}
-              <div>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={values.mustAsk.length >= L.questionCountMax || types.length === 0}
-                  onClick={() =>
-                    set('mustAsk', [
-                      ...values.mustAsk,
-                      {
-                        questionTypeId:
-                          [...(live.counts?.keys() ?? [])].find(
-                            (id) => (live.counts?.get(id) ?? 0) > 0,
-                          ) ??
-                          types.find((t) => t.isActive)?.id ??
-                          '',
-                        content: '',
-                      },
-                    ])
-                  }
-                >
-                  <Plus className="size-4" aria-hidden />
-                  新增必問題
-                </Button>
-              </div>
+              )}
+              <p className="text-caption text-ink-soft">
+                這個職位每場一定會問的題目，排在類別必問題後面，算進所選題型的題數。存檔時會比對全域規則的禁問關鍵字。
+              </p>
+              <MustAskEditor
+                items={values.mustAsk}
+                onChange={(items) => set('mustAsk', items)}
+                types={types}
+                label="必問題"
+                newTypeId={
+                  [...(live.counts?.keys() ?? [])].find((id) => (live.counts?.get(id) ?? 0) > 0) ??
+                  types.find((t) => t.isActive)?.id ??
+                  ''
+                }
+              />
               {live.counts && Number.isInteger(featuredCount) && !fixedProblem && (
                 <p className="tabular" aria-live="polite">
-                  必問 {values.mustAsk.length} 題＋精選 {featuredCount} 題＋AI 出{' '}
-                  {questionCount - values.mustAsk.length - featuredCount} 題＝{questionCount} 題
+                  {categoryMustAsk.length > 0 && `類別必問 ${categoryMustAsk.length} 題＋`}
+                  必問 {values.mustAsk.length} 題＋精選 {featuredCount} 題＋AI 出 {aiCount} 題＝
+                  {questionCount} 題
                 </p>
               )}
               {fixedProblem && (

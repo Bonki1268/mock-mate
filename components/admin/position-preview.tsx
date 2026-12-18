@@ -25,7 +25,7 @@ export function PositionPreview({ input }: { input: PositionContentInput | null 
   const result = preview.data;
   const hasFixed =
     result?.kind === 'ok' &&
-    result.questions.some((q) => q.source === 'must_ask' || q.source === 'featured');
+    result.questions.some((q) => q.source !== 'generated' && q.source !== 'fallback');
 
   return (
     <Card className="flex flex-col gap-3">

@@ -135,7 +135,7 @@ test('職位設 1 題必問、類別每場抽 1 題精選：學生第一題是�
   const questions = page.getByRole('list').filter({ hasText: '第 1 題' });
   await expect(questions.getByRole('listitem')).toHaveCount(4);
   await expect(questions.getByRole('listitem').first()).toContainText(mustAsk);
-  await expect(questions.getByRole('listitem').first()).toContainText('必問題');
+  await expect(questions.getByRole('listitem').first()).toContainText('職位必問');
   await expect(questions.getByText('精選題', { exact: true })).toHaveCount(1);
   await expect(questions.getByText('AI 出題', { exact: true })).toHaveCount(2);
   await expect(questions.getByText(featured)).toBeVisible();

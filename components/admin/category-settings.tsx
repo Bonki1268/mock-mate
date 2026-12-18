@@ -3,7 +3,9 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
+import { CategoryMustAskForm } from '@/components/admin/category-must-ask-form';
 import { CategoryRatioForm } from '@/components/admin/category-ratio-form';
+import { MustAskList, type MustAskRow } from '@/components/admin/must-ask-editor';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardTitle } from '@/components/ui/card';
@@ -24,6 +26,8 @@ type Props = {
     ratio: string | null;
     featuredPerInterview: number;
     featuredActive: number;
+    /** 依出題順序；typeName 已換成題型名稱。 */
+    mustAsk: (MustAskRow & { typeName: string })[];
   };
   /** 只有超級管理員拿得到：有的話就能修改，沒有就是唯讀。 */
   editor?: RatioEditorProps;
@@ -31,11 +35,12 @@ type Props = {
 
 type Editing = { kind: 'name' | 'featured'; value: string } | null;
 
-/** 類別頁上方的整類設定：名稱、預設題型比例、每場抽幾題精選題。系所管理員只能看。 */
+/** 類別頁上方的整類設定：名稱、預設題型比例、每場抽幾題精選題、類別必問題。系所管理員只能看。 */
 export function CategorySettings({ category, editor }: Props) {
   const router = useRouter();
   const toast = useToast();
   const [ratioOpen, setRatioOpen] = useState(false);
+  const [mustAskOpen, setMustAskOpen] = useState(false);
   const [editing, setEditing] = useState<Editing>(null);
 
   const save = useMutation({
@@ -113,6 +118,29 @@ export function CategorySettings({ category, editor }: Props) {
         </Button>
       ),
     },
+    {
+      label: '必問題',
+      value:
+        category.mustAsk.length > 0 ? (
+          <>
+            <MustAskList items={category.mustAsk} label="類別必問題" />
+            <span className="block text-caption text-ink-soft">
+              這個類別的每個職位每場都會問，排在職位自己的必問題前面。
+            </span>
+          </>
+        ) : (
+          <span className="text-ink-soft">沒有</span>
+        ),
+      action: !mustAskOpen && (
+        <Button
+          variant="secondary"
+          aria-label="編輯類別必問題"
+          onClick={() => setMustAskOpen(true)}
+        >
+          {category.mustAsk.length > 0 ? '編輯' : '新增'}
+        </Button>
+      ),
+    },
   ];
 
   return (
@@ -136,6 +164,18 @@ export function CategorySettings({ category, editor }: Props) {
           ))}
         </dl>
       </Card>
+
+      {editor && mustAskOpen && (
+        <CategoryMustAskForm
+          categoryId={category.id}
+          mustAsk={category.mustAsk.map(({ questionTypeId, content }) => ({
+            questionTypeId,
+            content,
+          }))}
+          types={editor.types}
+          onClose={() => setMustAskOpen(false)}
+        />
+      )}
 
       {editor && ratioOpen && (
         <CategoryRatioForm

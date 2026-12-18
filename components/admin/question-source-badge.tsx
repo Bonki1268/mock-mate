@@ -1,4 +1,4 @@
-import { LifeBuoy, MessageCircle, Pin, Sparkles, Star } from 'lucide-react';
+import { Layers, LifeBuoy, MessageCircle, Pin, Sparkles, Star } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { QUESTION_SOURCE_LABEL } from '@/shared/interviews/question-plan';
 
@@ -9,11 +9,12 @@ const LOOK: Record<Source, { Icon: typeof Star; tone: string }> = {
   generated: { Icon: Sparkles, tone: 'bg-primary-soft text-primary' },
   fallback: { Icon: LifeBuoy, tone: 'bg-primary-soft text-primary' },
   featured: { Icon: Star, tone: 'bg-success/10 text-success' },
+  category_must_ask: { Icon: Layers, tone: 'bg-ink/10 text-ink' },
   must_ask: { Icon: Pin, tone: 'bg-ink/10 text-ink' },
   followup: { Icon: MessageCircle, tone: 'bg-ink/10 text-ink-soft' },
 };
 
-/** 每題的來源：AI 出題、備用題、精選題、必問題。 */
+/** 每題的來源：AI 出題、備用題、精選題、類別必問、職位必問。 */
 export function QuestionSourceBadge({ source, className }: { source: Source; className?: string }) {
   const { Icon, tone } = LOOK[source];
   return (
