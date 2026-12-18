@@ -1,6 +1,6 @@
 # Backend Schema：資料怎麼存
 
-資料庫使用 PostgreSQL，共 29 張資料表，分成五組：帳號、職位庫、面試與評分、設定與安全、紀錄與維運。
+資料庫使用 PostgreSQL，共 30 張資料表，分成五組：帳號、職位庫、面試與評分、設定與安全、紀錄與維運。
 
 共通規則：
 
@@ -34,6 +34,9 @@ erDiagram
     question_types ||--o{ interview_questions : "題型"
     positions ||--o{ position_versions : "版本"
     position_versions ||--o{ interviews : "綁定"
+    scoring_sets ||--o{ scoring_schemes : "版本"
+    scoring_sets ||--o{ position_categories : "指定"
+    scoring_sets ||--o{ position_versions : "自訂"
     scoring_schemes ||--o{ scoring_dimensions : "包含"
     scoring_schemes ||--o{ interviews : "綁定"
     scoring_dimensions ||--o{ interview_scores : "維度"
@@ -106,6 +109,7 @@ erDiagram
 | is\_active | boolean | 是否啟用 |
 | default\_type\_ratio | jsonb，可空 | 預設題型比例，形狀同 `position_versions.type_ratio`；沿用類別的職位版本用它出題 |
 | featured\_per\_interview | int，預設 0 | 每場從這個類別的精選題庫隨機抽幾題（JOB-09） |
+| scoring\_set\_id | uuid，可空 | 這個類別用的評分設定；空值代表沿用全站預設（SCO-10）。外鍵 RESTRICT |
 
 ### question\_types
 
@@ -140,6 +144,7 @@ erDiagram
 | difficulty | enum | easy、medium、hard |
 | featured\_per\_interview | int，可空 | 每場抽幾題精選題；空值代表沿用類別的設定 |
 | must\_ask | jsonb，預設 `[]` | 必問題，每項為 `{ questionTypeId, content }`，依順序排在每場最前面（JOB-10） |
+| scoring\_set\_id | uuid，可空 | 職位自訂的評分設定；空值代表沿用類別（SCO-10）。外鍵 RESTRICT |
 | scoring\_focus | jsonb | 評分重點（字串陣列） |
 | department\_ids | jsonb | 該版本當時的適用系所 |
 | created\_by | uuid | 儲存者 |
@@ -177,7 +182,7 @@ erDiagram
 
 與 `fallback_questions` 同形：`category_id`、`question_type_id`、`difficulty`、`content`、`is_active`、`owner_department_id`、`created_by`。每場依類別或職位的「每場抽幾題」隨機抽出（JOB-09）。
 
-## 5. 面試與評分（6 張）
+## 5. 面試與評分（7 張）
 
 ### interviews
 
@@ -247,12 +252,26 @@ erDiagram
 | comment | text，可空 | 該維度評語 |
 | source | enum | ai；human 為第二階段人工複評預留 |
 
-### scoring\_schemes
+### scoring\_sets
+
+一套評分設定（SCO-10），版本放在 `scoring_schemes`。
 
 | 欄位 | 型別 | 說明 |
 | --- | --- | --- |
-| version\_no | int | 評分版本序號（RPT-05） |
-| is\_current | boolean | 是否為目前版本 |
+| name | text，唯一 | 名稱，例如「通用」「技術職」 |
+| is\_default | boolean | 是否為全站預設；部分唯一索引保證只有一套 |
+| is\_active | boolean | 是否啟用；全站預設與被指定中的不能停用（程式檢查） |
+| created\_by | uuid | 建立者 |
+
+### scoring\_schemes
+
+一套評分設定的一個版本。
+
+| 欄位 | 型別 | 說明 |
+| --- | --- | --- |
+| set\_id | uuid | 對應 scoring\_sets |
+| version\_no | int | 這套裡的版本序號；`(set_id, version_no)` 唯一 |
+| is\_current | boolean | 是否為這套的目前版本 |
 | created\_by | uuid | 儲存者 |
 
 ### scoring\_dimensions
@@ -398,7 +417,8 @@ AI 服務分頁的設定只有在 ADM-02 的四項測試都通過後才能寫入
 | interviews | student\_id + started\_at；review\_status；position\_version\_id；student\_id 在 status = generating 時唯一（部分唯一索引，防止重複開場） |
 | fallback\_questions | category\_id + question\_type\_id + is\_active |
 | global\_rule\_versions | is\_current 為 true 的列唯一（部分唯一索引，同一時間只有一個生效版本） |
-| scoring\_schemes | is\_current 為 true 的列唯一（部分唯一索引，同一時間只有一個生效版本） |
+| scoring\_schemes | 每套 is\_current 為 true 的列唯一（`(set_id)` 上的部分唯一索引，每套同一時間只有一個生效版本） |
+| scoring\_sets | is\_default 為 true 的列唯一（部分唯一索引，只有一套全站預設） |
 | ai\_call\_logs | created\_at + purpose |
 | ai\_routed\_calls | created\_at |
 | audit\_logs | department\_id + created\_at |
