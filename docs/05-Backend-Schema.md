@@ -1,6 +1,6 @@
 # Backend Schema：資料怎麼存
 
-資料庫使用 PostgreSQL，共 28 張資料表，分成五組：帳號、職位庫、面試與評分、設定與安全、紀錄與維運。
+資料庫使用 PostgreSQL，共 29 張資料表，分成五組：帳號、職位庫、面試與評分、設定與安全、紀錄與維運。
 
 共通規則：
 
@@ -96,7 +96,7 @@ erDiagram
 | is\_active | boolean | 停用後不出現在註冊選單（ADM-07） |
 | student\_id\_code | text，可空，唯一 | 學號裡代表這個屆別入學年度的代碼，例如 113；對應哪一屆由 sAdmin 決定，註冊時用來判斷畢業屆別（ACC-03） |
 
-## 4. 職位庫（7 張）
+## 4. 職位庫（8 張）
 
 ### position\_categories
 
@@ -105,6 +105,7 @@ erDiagram
 | name | text | 類別名稱 |
 | is\_active | boolean | 是否啟用 |
 | default\_type\_ratio | jsonb，可空 | 預設題型比例，形狀同 `position_versions.type_ratio`；沿用類別的職位版本用它出題 |
+| featured\_per\_interview | int，預設 0 | 每場從這個類別的精選題庫隨機抽幾題（JOB-09） |
 
 ### question\_types
 
@@ -137,6 +138,8 @@ erDiagram
 | question\_count | int | 題數 |
 | type\_ratio | jsonb，可空 | 題型比例，鍵為 `question_types.id`，合計 100；寫入時檢查每個鍵都是啟用中的題型。空值代表沿用類別的 `default_type_ratio`，此時類別必須已設定預設比例 |
 | difficulty | enum | easy、medium、hard |
+| featured\_per\_interview | int，可空 | 每場抽幾題精選題；空值代表沿用類別的設定 |
+| must\_ask | jsonb，預設 `[]` | 必問題，每項為 `{ questionTypeId, content }`，依順序排在每場最前面（JOB-10） |
 | scoring\_focus | jsonb | 評分重點（字串陣列） |
 | department\_ids | jsonb | 該版本當時的適用系所 |
 | created\_by | uuid | 儲存者 |
@@ -169,6 +172,10 @@ erDiagram
 | is\_active | boolean | 是否啟用 |
 | owner\_department\_id | uuid，可空 | 由系所管理員建立時填入 |
 | created\_by | uuid | 建立者 |
+
+### featured\_questions
+
+與 `fallback_questions` 同形：`category_id`、`question_type_id`、`difficulty`、`content`、`is_active`、`owner_department_id`、`created_by`。每場依類別或職位的「每場抽幾題」隨機抽出（JOB-09）。
 
 ## 5. 面試與評分（6 張）
 

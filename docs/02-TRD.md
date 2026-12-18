@@ -139,9 +139,10 @@ interface LLMProvider {
 
 1. 在同一個資料庫交易中檢查並佔用學生次數與全站月預算（INT-11）：鎖定該學生的列，建立狀態為 generating 的面試；該學生已有 generating 或 in_progress 的面試時直接回傳那一場，不另開新場（INT-12）。次數為該學生 `counts_toward_limit` 為 true 的面試總數，全期累計，不設週期。出題交給背景工作執行，頁面輪詢面試狀態；generating 從出題工作開始處理起超過出題逾時總和仍未結束的面試，視同出題失敗處理（尚未開始處理的另有 15 分鐘的排隊上限）。預算以「本月已用費用 + 進行中面試的預估費用」計算。
 2. 以職位版本與全域規則組成提示詞：規則放 system，職位資料放 user。題型比例用第 1 步建立面試時記下的 `type_ratio_used`（版本自訂的比例，或沿用時類別的預設比例，一律由 `effectiveTypeRatio` 決定）。
+   必問題與精選題先固定：純函式 `planQuestionSet`（`shared/interviews/question-plan.ts`）依各題型題數放入版本的必問題，再從類別精選題庫隨機抽「每場抽幾題」（版本自訂或沿用類別，由 `effectiveFeaturedCount` 決定）；兩者都算進該題型的題數，AI 只出剩下的。提示詞在 `<fixed>` 標籤列出固定題，要求不要重複或換句話問。全部都是固定題時不呼叫模型。
 3. 呼叫模型，要求固定的 JSON 格式。
 4. 驗證 schema、題數、題型比例與禁問清單（關鍵字與同義詞比對；設定開啟時再呼叫一次分類模型）。
-5. 不合格時重生一次；逾時、失敗或再次不合格，改從備用題庫依職位類別與題型抽題，優先抽同難度的題目，並標記該場使用備用題目。
+5. 不合格時重生一次；逾時、失敗或再次不合格，剩下的題目改從備用題庫依職位類別與題型抽題（固定題保留，不和固定題重複），優先抽同難度的題目，並標記該場使用備用題目。每題記下來源（`generated`、`fallback`、`featured`、`must_ask`），題目順序為必問題最前，其餘依題型順序。
 6. 備用題也湊不齊時，面試狀態設為 system_failed、退回佔用的次數，並通知 sAdmin（INT-09）。
 7. 寫入題目與 AI 呼叫紀錄後，才顯示第一題。
 
@@ -366,6 +367,7 @@ API 採 REST 與 JSON，路徑以 `/api` 開頭；錯誤格式固定為 `{ error
 | 待檢視清單 | `GET /admin/review-queue`、`PATCH /admin/review-queue/:id`（頁面 `/admin/review-queue`） | 管理員（本系） | SCO-08 |
 | 職位庫 | `GET、POST /admin/positions`、`PATCH /admin/positions/:id`、`GET /admin/positions/:id/versions`、`POST /admin/positions/:id/restore`、`POST /admin/positions/:id/preview`、`GET /admin/positions/:id/fallback-check` | sAdmin；系所管理員依 JOB-07 | JOB-03 至 JOB-07 |
 | 備用題庫 | `GET、POST /admin/fallback-questions`、`PATCH /admin/fallback-questions/:id` | 同職位庫 | ADM-03 |
+| 精選題庫 | `GET、POST /admin/featured`、`PATCH /admin/featured/:id`（頁面 `/admin/featured`）；`PUT /admin/categories/:id/featured`（類別每場抽幾題，僅 sAdmin） | 同職位庫 | JOB-09 |
 | 報表 | `GET /admin/dashboard`、`GET /admin/export`（頁面 `/admin`） | 管理員（本系） | RPT-01 至 RPT-05 |
 | 操作日誌 | `GET /admin/audit-logs` | 管理員（本系） | OPS-02 |
 | 管理員與選單 | `/admin/admins`、`/admin/departments`、`/admin/cohorts`、`/admin/categories`、`PUT /admin/categories/:id/ratio`（類別預設題型比例；沿用的上架職位備用題會不足時回 409，帶 `confirmShortage` 才儲存）、`/admin/question-types` | sAdmin | ACC-03、04，JOB-01、08，ADM-07 |
