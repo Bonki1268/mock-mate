@@ -23,6 +23,7 @@ const FLUSH_BEFORE_DEADLINE_MS = 1500;
 // 向伺服器確認逾時之前多等一下，避免本機時鐘的誤差讓請求比截止時間早到。
 const EXPIRY_GRACE_MS = 300;
 const WARN_BELOW_MS = 30_000;
+const RECONNECT_MS = 3000;
 
 type InProgress = Extract<InterviewView, { status: 'in_progress' }>;
 
@@ -30,7 +31,11 @@ export function InterviewRunner({ id }: { id: string }) {
   const view = useQuery({
     queryKey: ['interview', id],
     queryFn: () => api<InterviewView>(`/api/interviews/${id}`, { method: 'GET' }),
-    refetchInterval: (query) => (query.state.data?.status === 'generating' ? 1000 : false),
+    refetchInterval: ({ state }) => {
+      if (state.data?.status === 'generating') return 1000;
+      // 作答中讀取失敗就持續重試：時間到的那次讀取失敗時，畫面才不會停在 00:00。
+      return state.data?.status === 'in_progress' && state.error ? RECONNECT_MS : false;
+    },
   });
 
   const router = useRouter();
@@ -40,7 +45,8 @@ export function InterviewRunner({ id }: { id: string }) {
     if (reportReady) router.replace(`/interviews/${id}/report`);
   }, [reportReady, router, id]);
 
-  if (view.error) {
+  // 作答中斷線時留著題目，學生還沒暫存的文字才不會消失。
+  if (view.error && view.data?.status !== 'in_progress') {
     return (
       <Card className="flex flex-col gap-4">
         <Alert variant="error">{view.error.message}</Alert>
@@ -77,13 +83,16 @@ export function InterviewRunner({ id }: { id: string }) {
       );
     case 'in_progress':
       return (
-        <Question
-          key={data.current.seq}
-          id={id}
-          view={data}
-          receivedAt={view.dataUpdatedAt}
-          refresh={view.refetch}
-        />
+        <div className="flex flex-col gap-4">
+          {view.error && <Alert variant="error">{view.error.message}</Alert>}
+          <Question
+            key={data.current.seq}
+            id={id}
+            view={data}
+            receivedAt={view.dataUpdatedAt}
+            refresh={view.refetch}
+          />
+        </div>
       );
     default:
       return <p role="status">載入中…</p>;
