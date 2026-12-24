@@ -8,6 +8,10 @@ describe('登入後的導向', () => {
       'https://evil.example',
       '//evil.example',
       '/\\evil.example',
+      // 瀏覽器解析網址時會拿掉 tab 與換行，剩下 //evil.example。
+      '/\t/evil.example',
+      '/\n/evil.example',
+      '/\r/evil.example',
       '',
       undefined,
     ]) {
