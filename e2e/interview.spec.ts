@@ -109,6 +109,30 @@ test('中途離開後，首頁頂端出現未完成的面試，繼續作答回�
   await expect(page.getByText('中途放棄', { exact: true })).toBeVisible();
 });
 
+test('作答中重新讀取失敗時，題目與還沒暫存的回答都留著，連線恢復後提示消失', async ({ page }) => {
+  const position = `資料工程師-${Date.now()}`;
+  await seedPosition(position, 3);
+  const email = await seedStudent(PASSWORD);
+  await signIn(page, email, PASSWORD);
+  await startFrom(page, position);
+  await expect(page.getByText('第 1 題 / 共 3 題')).toBeVisible();
+  await page.getByLabel('你的回答').fill('寫到一半');
+
+  const view = /\/api\/interviews\/[^/]+$/;
+  await page.route(view, (route) => route.abort());
+  // 切回分頁時畫面會重新讀取面試。
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true })),
+  );
+  const offline = page.getByText('連不上系統，請檢查網路後再試一次。');
+  await expect(offline).toBeVisible();
+  await expect(page.getByLabel('你的回答')).toHaveValue('寫到一半');
+
+  await page.unroute(view);
+  await expect(offline).toHaveCount(0, { timeout: 10_000 });
+  await expect(page.getByLabel('你的回答')).toHaveValue('寫到一半');
+});
+
 test('出題失敗時顯示不扣次數，按鈕回首頁，剩餘次數不變', async ({ page }) => {
   const position = `FAKE_FAIL-${Date.now()}`;
   await seedPosition(position, 3);
