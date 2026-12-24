@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import type { AiChatPurpose } from '@/shared/schemas/ai';
+import type { Usage } from './budget';
 
 export type GenerateRequest<T> = {
   purpose: AiChatPurpose;
@@ -32,6 +33,8 @@ export class ProviderError extends Error {
   constructor(
     readonly reason: 'timeout' | 'error' | 'invalid',
     message: string,
+    /** 對方已經回覆、照樣計費的呼叫才有；路由用它記錄費用。 */
+    readonly usage?: Usage,
   ) {
     super(message);
   }

@@ -182,11 +182,13 @@ async function tryEachStep<T>(deps: RouterDeps, call: RouteOperation<T>): Promis
       } catch (error) {
         const failure = failureOf(error);
         last = failure;
+        const billed = error instanceof ProviderError ? error.usage : undefined;
         await writeLog({
           call,
           step,
           status: failure.reason,
           latencyMs: Date.now() - startedAt,
+          usage: billed && { ...billed, cost: callCost(price, billed) },
           errorMessage: failure.message,
         });
         if (failure.reason !== 'invalid') break;
