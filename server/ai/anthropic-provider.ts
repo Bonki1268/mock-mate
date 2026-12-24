@@ -39,14 +39,15 @@ export class AnthropicProvider implements LLMProvider {
   }
 
   async generate<T>(req: GenerateRequest<T>): Promise<GenerateResult<T>> {
+    const format = zodOutputFormat(req.schema);
     let response;
     try {
-      response = await this.client(req.timeoutMs).messages.parse({
+      response = await this.client(req.timeoutMs).messages.create({
         model: req.model,
         max_tokens: MAX_OUTPUT_TOKENS,
         system: req.system,
         messages: [{ role: 'user', content: req.user }],
-        output_config: { format: zodOutputFormat(req.schema) },
+        output_config: { format },
       });
     } catch (error) {
       throw new ProviderError(
@@ -54,17 +55,20 @@ export class AnthropicProvider implements LLMProvider {
         describeAnthropicError(error),
       );
     }
-    if (response.stop_reason === 'refusal') {
-      throw new ProviderError('error', 'AI 拒絕產生這份內容。');
-    }
-    if (response.parsed_output == null) {
-      throw new ProviderError('invalid', 'AI 的回覆不符合規定的格式。');
-    }
-    return {
-      data: response.parsed_output,
+    const usage = {
       inputTokens: response.usage.input_tokens,
       outputTokens: response.usage.output_tokens,
     };
+    if (response.stop_reason === 'refusal') {
+      throw new ProviderError('error', 'AI 拒絕產生這份內容。', usage);
+    }
+    // 不用 messages.parse：它解析失敗時直接丟例外，拿不到這次呼叫的用量。
+    const text = response.content.find((block) => block.type === 'text')?.text ?? '';
+    try {
+      return { data: format.parse(text), ...usage };
+    } catch {
+      throw new ProviderError('invalid', 'AI 的回覆不符合規定的格式。', usage);
+    }
   }
 
   /** 列出模型不計費，用來確認金鑰有效；模型名稱對不對由試出題檢查。 */

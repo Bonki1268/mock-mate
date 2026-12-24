@@ -90,6 +90,19 @@ describe('路由執行器', () => {
     expect((await logs()).map((l) => l.status)).toEqual(['invalid', 'ok']);
   });
 
+  it('服務商回報輸出不合格並附上用量時，那一次的 token 與費用也記錄', async () => {
+    const unusable = new FakeProvider(() => {
+      throw new ProviderError('invalid', '格式不對', { inputTokens: 100, outputTokens: 50 });
+    });
+    await runRoute(routerDeps({ anthropic: unusable }), call());
+    const rows = await logs();
+    expect(rows.map((l) => l.status)).toEqual(['invalid', 'invalid']);
+    for (const row of rows) {
+      expect(row).toMatchObject({ inputTokens: 100, outputTokens: 50 });
+      expect(Number(row.cost)).toBeCloseTo(0.0014, 6);
+    }
+  });
+
   it('不合格的輸出重生一次後仍不合格，才換下一步', async () => {
     const accept = async (d: { answer: string }): Promise<AcceptVerdict> =>
       d.answer === 'fine' ? { ok: true } : { ok: false, reason: `答案是 ${d.answer}` };
