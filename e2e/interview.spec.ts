@@ -223,3 +223,56 @@ test('空白確認框開著時時間到，照樣自動送出並換題', async ({
   await expect(page.getByRole('dialog')).toBeHidden();
   await expect(page.getByRole('button', { name: '下一題' })).toBeEnabled();
 });
+
+/** 從現在起記下回答框在畫面上出現過的每個不同內容。 */
+async function watchAnswer(page: Page) {
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    (window as unknown as { seen: string[] }).seen = seen;
+    const tick = () => {
+      const value = document.querySelector('textarea')?.value;
+      if (value !== undefined && seen.at(-1) !== value) seen.push(value);
+      requestAnimationFrame(tick);
+    };
+    tick();
+  });
+  return () => page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+}
+
+test('站內離開再「繼續作答」：馬上看到最後打的內容，不會先出現空白或舊的草稿', async ({ page }) => {
+  await begin(page, '離開職位');
+  // 暫存比較慢時，再進來的讀取也要等它存完
+  await page.route(/\/draft$/, async (route) => {
+    await new Promise((r) => setTimeout(r, 1200));
+    await route.continue();
+  });
+  const answer = page.getByLabel('你的回答');
+  const leaveAndReturn = async () => {
+    await page.getByRole('link', { name: '我的紀錄' }).click();
+    await expect(page.getByRole('link', { name: '繼續作答' })).toBeVisible();
+    const seen = await watchAnswer(page);
+    await page.getByRole('link', { name: '繼續作答' }).click();
+    await expect(answer).toBeVisible();
+    await page.waitForTimeout(500);
+    return seen();
+  };
+
+  await answer.fill('寫到一半');
+  expect(await leaveAndReturn()).toEqual(['寫到一半']);
+
+  await answer.fill('寫到一半，再補一句');
+  expect(await leaveAndReturn()).toEqual(['寫到一半，再補一句']);
+
+  await page.getByRole('button', { name: '下一題' }).click();
+  await expect(page.getByText('第 2 題 / 共 3 題')).toBeVisible();
+  await expect(answer).toHaveValue('');
+});
+
+test('已自動暫存的回答，站內離開再回來仍在', async ({ page }) => {
+  await begin(page, '暫存職位');
+  await page.getByLabel('你的回答').fill('等到自動暫存');
+  await expect(page.getByText('已自動暫存')).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('link', { name: '職位' }).click();
+  await page.getByRole('link', { name: '繼續作答' }).click();
+  await expect(page.getByLabel('你的回答')).toHaveValue('等到自動暫存');
+});
