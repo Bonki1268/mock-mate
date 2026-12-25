@@ -1,22 +1,19 @@
 'use client';
 
-import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
 import { LogOut } from 'lucide-react';
+import { useSwitchUser } from '@/components/auth/use-switch-user';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 
 export function LogoutButton({ className }: { className?: string }) {
-  const router = useRouter();
+  const switchUser = useSwitchUser();
   const toast = useToast();
   const logout = useMutation({
     mutationFn: () => api('/api/auth/logout'),
-    onSuccess: () => {
-      router.replace('/login');
-      router.refresh();
-    },
+    onSuccess: () => switchUser('/login'),
     onError: (e) => toast.error(e.message),
   });
   return (
