@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { CategoryList } from '@/components/admin/category-list';
 import { PositionList } from '@/components/admin/position-list';
+import { FilterForm } from '@/components/admin/filter-form';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
@@ -82,7 +83,7 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
           」類別的職位。
         </p>
       )}
-      <form method="GET" className="flex flex-wrap items-end gap-3" role="search">
+      <FilterForm applied={query} className="flex flex-wrap items-end gap-3">
         {filterCategory && <input type="hidden" name="categoryId" value={filterCategory.id} />}
         <label className="flex min-w-0 flex-1 basis-52 flex-col gap-1.5">
           <span className="font-medium">搜尋職位名稱</span>
@@ -117,7 +118,7 @@ export default async function PositionsPage({ searchParams }: { searchParams: Pr
             <Link href="/admin/positions">回到類別清單</Link>
           </Button>
         )}
-      </form>
+      </FilterForm>
 
       {result === null ? (
         <CategoryList
