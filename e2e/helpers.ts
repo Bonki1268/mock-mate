@@ -78,7 +78,7 @@ export async function signIn(page: Page, email: string, password: string) {
 
 /** 登出並等到回到登入頁；還沒登出完就開 /login，會因為仍在登入狀態被導回首頁。 */
 export async function signOut(page: Page) {
-  await page.getByRole('button', { name: '登出' }).click();
+  await page.getByRole('button', { name: '登出', exact: true }).click();
   await page.waitForURL(/\/login/);
 }
 
