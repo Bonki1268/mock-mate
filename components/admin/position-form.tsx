@@ -740,7 +740,12 @@ export function PositionForm({
             </Alert>
           )}
           <div>
-            <Button type="submit" loading={save.isPending} disabled={position ? !dirty : false}>
+            {/* 新增成功後到跳頁完成前維持處理中，連按才不會再新增一個。 */}
+            <Button
+              type="submit"
+              loading={save.isPending || (!position && save.isSuccess)}
+              disabled={position ? !dirty : false}
+            >
               儲存
             </Button>
           </div>

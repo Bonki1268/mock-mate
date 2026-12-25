@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 import { ADMIN } from './global-setup';
-import { expect, settle, test, signIn } from './helpers';
+import { doubleTap, expect, settle, test, signIn } from './helpers';
 
 async function addOption(page: Page, path: string, label: string, name: string) {
   await page.goto(path);
@@ -224,4 +224,38 @@ test('同時有兩個人編輯同一個職位時，後存的人被要求重新�
   await expect(page.getByRole('alert').filter({ hasText: '這個職位剛被其他人修改' })).toBeVisible();
   await page.getByRole('button', { name: '重新整理頁面' }).click();
   await expect(page.getByLabel('職位名稱')).toHaveValue(`協作職位-${stamp}-乙`);
+});
+
+test('新增職位：失敗後可以再按，成功後到跳頁完成前連按只會新增一個', async ({ page }) => {
+  const stamp = Date.now();
+  const [category, type, position] = [`連按類別-${stamp}`, `連按題型-${stamp}`, `連按-${stamp}`];
+  await signIn(page, ADMIN.email, ADMIN.password);
+  await addOption(page, '/admin/fallback', '新增題型', type);
+  await addOption(page, '/admin/positions', '新增職位類別', category);
+
+  await page.goto('/admin/positions/new');
+  await page.getByLabel('職位名稱').fill(position);
+  await page.getByLabel('職位類別').selectOption({ label: category });
+  await page.getByLabel('職缺描述').fill('負責後端服務的設計、開發與維護。');
+  await page.getByLabel('題數', { exact: true }).fill('3');
+  await page.getByRole('button', { name: '新增題型' }).click();
+  await page.getByLabel('題型 1', { exact: true }).selectOption({ label: type });
+  await page.getByLabel('題型 1 的比例（%）').fill('100');
+  await page.getByLabel('評分重點 1', { exact: true }).fill('問題分析');
+
+  const save = page.getByRole('button', { name: '儲存', exact: true });
+  await page.route('**/api/admin/positions', (route) => route.abort(), { times: 1 });
+  await save.click();
+  await expect(page.getByText('連不上系統，請檢查網路後再試一次。')).toBeVisible();
+
+  // 跳頁慢一點，讓第二下落在新增成功之後
+  await page.route(/\/admin\/positions\/[0-9a-f-]{36}\?/, async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.continue();
+  });
+  await doubleTap(page, save, 700);
+  await settle(page, /\/admin\/positions\/[0-9a-f-]{36}$/);
+
+  await page.goto(`/admin/positions?q=${encodeURIComponent(position)}`);
+  await expect(page.getByRole('link', { name: `編輯${position}` })).toHaveCount(1);
 });
