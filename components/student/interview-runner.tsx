@@ -24,6 +24,8 @@ const FLUSH_BEFORE_DEADLINE_MS = 1500;
 const EXPIRY_GRACE_MS = 300;
 const WARN_BELOW_MS = 30_000;
 const RECONNECT_MS = 3000;
+// 換題後新按鈕就在原來的位置，這段時間內的點擊當作上一題的連按，不接受。
+const DOUBLE_CLICK_MS = 1000;
 
 type InProgress = Extract<InterviewView, { status: 'in_progress' }>;
 
@@ -140,6 +142,7 @@ function Question({
   const [text, setText] = useState(draft);
   const [saveState, setSaveState] = useState<'idle' | 'saved' | 'failed'>('idle');
   const [confirming, setConfirming] = useState(false);
+  const [ready, setReady] = useState(false);
   const textRef = useRef(text);
   const savedRef = useRef(draft);
   const cursorRef = useRef<{ start: number; end: number } | null>(null);
@@ -152,6 +155,12 @@ function Question({
   useEffect(() => {
     textRef.current = text;
   }, [text]);
+
+  useEffect(() => {
+    if (ready) return;
+    const timer = setTimeout(() => setReady(true), DOUBLE_CLICK_MS);
+    return () => clearTimeout(timer);
+  }, [ready]);
 
   const saveDraft = useCallback(async () => {
     const value = textRef.current;
@@ -204,9 +213,11 @@ function Question({
       textRef.current = next;
       setText(next);
       setSaveState('idle');
+      // 有內容了，「這一題還沒有回答」的確認就不再成立。
+      if (!isLast) setConfirming(false);
       void saveDraft();
     },
-    [max, saveDraft],
+    [isLast, max, saveDraft],
   );
   const voice = useVoiceAnswer({
     interviewId: id,
@@ -236,7 +247,18 @@ function Question({
     },
   });
 
-  const busy = submit.isPending || expired;
+  // 送出成功到換題之間仍算處理中，不能再按一次或改字。
+  const sending = submit.isPending || submit.isSuccess;
+  const busy = sending || expired;
+  const next = () => {
+    if (text.trim() !== '') {
+      submit.mutate();
+      return;
+    }
+    // 對話框的確認按鈕也可能剛好在手指下，同樣不接受連按。
+    setReady(false);
+    setConfirming(true);
+  };
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -305,25 +327,26 @@ function Question({
 
       <div className="flex justify-end">
         {isLast ? (
-          <Button audience="student" disabled={busy} onClick={() => setConfirming(true)}>
+          <Button audience="student" disabled={busy || !ready} onClick={() => setConfirming(true)}>
             完成面試
           </Button>
         ) : (
-          <Button
-            audience="student"
-            loading={submit.isPending}
-            disabled={expired}
-            onClick={() => submit.mutate()}
-          >
+          <Button audience="student" loading={sending} disabled={expired || !ready} onClick={next}>
             下一題
           </Button>
         )}
       </div>
       <ConfirmDialog
-        open={confirming}
-        title="完成面試？"
-        description="送出後就不能再修改回答，系統會開始評分。"
-        confirmLabel="完成面試"
+        // 時間到就收起來，由系統自動送出並換題。
+        open={confirming && !expired}
+        title={isLast ? '完成面試？' : '這一題還沒有回答'}
+        description={
+          isLast
+            ? '送出後就不能再修改回答，系統會開始評分。'
+            : '到下一題後就不能再回來作答，確定要送出空白的回答嗎？'
+        }
+        confirmLabel={isLast ? '完成面試' : '送出空白回答'}
+        confirmDisabled={!isLast && !ready}
         loading={submit.isPending}
         onConfirm={() => submit.mutate()}
         onCancel={() => setConfirming(false)}

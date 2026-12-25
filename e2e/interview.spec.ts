@@ -1,6 +1,8 @@
 import {
   disableAllPositions,
+  doubleTap,
   expect,
+  expireCurrentQuestionIn,
   seedPosition,
   seedStudent,
   signIn,
@@ -149,4 +151,75 @@ test('出題失敗時顯示不扣次數，按鈕回首頁，剩餘次數不變',
 
   await page.getByRole('link', { name: '我的紀錄' }).click();
   await expect(page.getByText('系統故障不計次')).toBeVisible();
+});
+
+/** 建立職位與學生、開始面試，停在第 1 題。 */
+async function begin(page: Page, label: string, questionCount = 3) {
+  const position = `${label}-${Date.now()}`;
+  await seedPosition(position, questionCount);
+  const email = await seedStudent(PASSWORD);
+  await signIn(page, email, PASSWORD);
+  await startFrom(page, position);
+  await expect(page.getByText(`第 1 題 / 共 ${questionCount} 題`)).toBeVisible();
+  return email;
+}
+
+for (const gap of [80, 150, 300]) {
+  test(`連按兩下「下一題」（間隔 ${gap} 毫秒）只前進一題，下一題不會被空白送出`, async ({
+    page,
+  }) => {
+    await begin(page, '連按職位');
+    await page.getByLabel('你的回答').fill('第一題的回答');
+    await doubleTap(page, page.getByRole('button', { name: '下一題' }), gap);
+    await expect(page.getByText('第 2 題 / 共 3 題')).toBeVisible();
+    await page.waitForTimeout(1500);
+    await expect(page.getByText('第 2 題 / 共 3 題')).toBeVisible();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(page.getByRole('button', { name: '下一題' })).toBeEnabled();
+  });
+}
+
+test('送出成功後新題目還沒讀到時，再按「下一題」不會重送', async ({ page }) => {
+  await begin(page, '慢速職位');
+  await page.getByLabel('你的回答').fill('第一題的回答');
+  await page.route(/\/api\/interviews\/[^/]+$/, async (route) => {
+    await new Promise((r) => setTimeout(r, 1000));
+    await route.continue();
+  });
+  let sent = 0;
+  page.on('request', (r) => {
+    if (r.url().endsWith('/answers')) sent += 1;
+  });
+  await doubleTap(page, page.getByRole('button', { name: '下一題' }), 500);
+  await expect(page.getByText('第 2 題 / 共 3 題')).toBeVisible();
+  expect(sent).toBe(1);
+  await expect(page.getByText('這一題已經不是目前的題目')).toHaveCount(0);
+});
+
+test('空白回答按「下一題」要先確認，取消留在原題，連按不會直接送出', async ({ page }) => {
+  await begin(page, '空白職位');
+  const next = page.getByRole('button', { name: '下一題' });
+  const dialog = page.getByRole('dialog');
+  await page.getByLabel('你的回答').fill('   ');
+  await next.click();
+  await expect(dialog.getByRole('heading', { name: '這一題還沒有回答' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '送出空白回答' })).toBeDisabled();
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(page.getByText('第 1 題 / 共 3 題')).toBeVisible();
+
+  await next.click();
+  await dialog.getByRole('button', { name: '送出空白回答' }).click();
+  await expect(page.getByText('第 2 題 / 共 3 題')).toBeVisible();
+  await expect(dialog).toBeHidden();
+});
+
+test('空白確認框開著時時間到，照樣自動送出並換題', async ({ page }) => {
+  const email = await begin(page, '逾時職位');
+  await expireCurrentQuestionIn(email, 6);
+  await page.reload();
+  await page.getByRole('button', { name: '下一題' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.getByText('第 2 題 / 共 3 題')).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(page.getByRole('button', { name: '下一題' })).toBeEnabled();
 });
