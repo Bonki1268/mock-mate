@@ -8,6 +8,7 @@ import { VOICE_BITS_PER_SECOND } from '@/shared/voice';
 
 export const MIC_ERROR = '無法使用麥克風，請改用打字';
 export const TRANSCRIBE_ERROR = '語音轉文字失敗，請改用打字';
+const TIME_ERROR = '剩下的時間不夠錄音，請改用打字';
 const EMPTY_ERROR = '沒有聽到內容，請再錄一次或改用打字';
 
 // 錄音要在截止前停下來，留時間給上傳與轉寫；太接近截止就不讓開始錄。
@@ -15,7 +16,7 @@ const STOP_BEFORE_DEADLINE_S = 3;
 const MIN_RECORD_S = 2;
 const TICK_MS = 200;
 
-type State = 'idle' | 'recording' | 'transcribing';
+type State = 'idle' | 'requesting' | 'recording' | 'transcribing';
 
 /** 瀏覽器支援哪種就用哪種：Chromium 與 Firefox 是 webm/opus，Safari 是 mp4。 */
 function pickMimeType(): string | undefined {
@@ -59,6 +60,8 @@ export function useVoiceAnswer({
   const live = useRef({
     recorder: null as MediaRecorder | null,
     stream: null as MediaStream | null,
+    /** 正在等的那一次麥克風請求；取消或離開後清掉，晚到的麥克風就知道要關掉。 */
+    request: null as symbol | null,
     timer: undefined as ReturnType<typeof setInterval> | undefined,
     abort: null as AbortController | null,
     discard: false,
@@ -122,6 +125,7 @@ export function useVoiceAnswer({
   const cancel = useCallback(() => {
     const l = live.current;
     l.discard = true;
+    l.request = null;
     l.abort?.abort();
     l.abort = null;
     if (l.recorder?.state === 'recording') l.recorder.stop();
@@ -131,23 +135,39 @@ export function useVoiceAnswer({
 
   const start = useCallback(async () => {
     const l = live.current;
-    if (l.recorder || l.abort) return;
+    if (l.request || l.recorder || l.abort) return;
     setError(null);
-    const limit = Math.min(
-      maxSeconds,
-      Math.floor((deadlineLocal - Date.now()) / 1000) - STOP_BEFORE_DEADLINE_S,
-    );
-    if (limit < MIN_RECORD_S) return;
+    const secondsLeft = () =>
+      Math.min(
+        maxSeconds,
+        Math.floor((deadlineLocal - Date.now()) / 1000) - STOP_BEFORE_DEADLINE_S,
+      );
+    if (secondsLeft() < MIN_RECORD_S) return;
 
+    const request = Symbol();
+    l.request = request;
+    setState('requesting');
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch {
-      if (l.mounted) setError(MIC_ERROR);
+      if (l.request !== request) return;
+      l.request = null;
+      setState('idle');
+      setError(MIC_ERROR);
       return;
     }
-    if (!l.mounted) {
+    if (l.request !== request) {
       stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    l.request = null;
+    // 等麥克風時倒數照走，拿到後才決定能錄多久。
+    const limit = secondsLeft();
+    if (limit < MIN_RECORD_S) {
+      stream.getTracks().forEach((t) => t.stop());
+      setState('idle');
+      setError(TIME_ERROR);
       return;
     }
     const mimeType = pickMimeType();
@@ -156,6 +176,7 @@ export function useVoiceAnswer({
       recorder = new MediaRecorder(stream, { mimeType, audioBitsPerSecond: VOICE_BITS_PER_SECOND });
     } catch {
       stream.getTracks().forEach((t) => t.stop());
+      setState('idle');
       setError(MIC_ERROR);
       return;
     }
@@ -204,6 +225,7 @@ export function useVoiceAnswer({
     return () => {
       l.mounted = false;
       l.discard = true;
+      l.request = null;
       l.abort?.abort();
       if (l.recorder?.state === 'recording') l.recorder.stop();
       else release();
@@ -250,17 +272,19 @@ export function VoiceControls({ voice, disabled }: { voice: VoiceAnswer; disable
       </p>
     );
   }
+  const requesting = voice.state === 'requesting';
   return (
     <Button
       type="button"
       variant="secondary"
       audience="student"
-      aria-label="開始錄音"
+      aria-label={requesting ? undefined : '開始錄音'}
+      loading={requesting}
       disabled={disabled || !voice.canStart}
       onClick={() => void voice.start()}
     >
-      <Mic className="size-4" aria-hidden />
-      語音輸入
+      {!requesting && <Mic className="size-4" aria-hidden />}
+      {requesting ? '正在開啟麥克風…' : '語音輸入'}
     </Button>
   );
 }

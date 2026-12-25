@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation } from '@tanstack/react-query';
@@ -11,20 +10,18 @@ import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { ResendVerification } from '@/components/auth/resend-verification';
+import { useSwitchUser } from '@/components/auth/use-switch-user';
 import { api, ApiError } from '@/lib/api';
 import { safeNext } from '@/lib/safe-next';
 import { LoginInput } from '@/shared/schemas/auth';
 
 export function LoginForm({ next }: { next?: string }) {
-  const router = useRouter();
+  const switchUser = useSwitchUser();
   const [unverified, setUnverified] = useState<string | null>(null);
   const form = useForm<LoginInput>({ resolver: zodResolver(LoginInput) });
   const login = useMutation({
     mutationFn: (values: LoginInput) => api<{ home: string }>('/api/auth/login', { body: values }),
-    onSuccess: ({ home }) => {
-      router.replace(safeNext(next, home));
-      router.refresh();
-    },
+    onSuccess: ({ home }) => switchUser(safeNext(next, home)),
     onError: (e, values) =>
       setUnverified(e instanceof ApiError && e.code === 'email_not_verified' ? values.email : null),
   });

@@ -1,5 +1,18 @@
+import type { Page } from '@playwright/test';
 import { ADMIN } from './global-setup';
-import { expect, test, linkInMail, login, register, uniqueEmail, signOut } from './helpers';
+import {
+  disableAllPositions,
+  expect,
+  test,
+  linkInMail,
+  login,
+  register,
+  seedPosition,
+  seedStudent,
+  signIn,
+  signOut,
+  uniqueEmail,
+} from './helpers';
 
 test('未登入開啟後台會先到登入頁，登入後回到原本的頁面', async ({ page }) => {
   await page.goto('/admin');
@@ -65,4 +78,121 @@ test('忘記密碼：收信設定新密碼後用新密碼登入', async ({ page 
 
   await login(page, email, 'new password 456');
   await expect(page).toHaveURL(/\/home$/);
+});
+
+test.describe('同一個分頁換人登入', () => {
+  test.afterAll(disableAllPositions);
+  const PASSWORD = 'student password 9';
+
+  /** 從現在起記下某段文字有沒有在畫面上出現過，即使只出現一瞬間。 */
+  async function watchText(page: Page, text: string) {
+    await page.evaluate((t) => {
+      const w = window as unknown as { leaked: boolean };
+      w.leaked = false;
+      const tick = () => {
+        if (document.body.innerText.includes(t)) w.leaked = true;
+        requestAnimationFrame(tick);
+      };
+      tick();
+    }, text);
+    return () => page.evaluate(() => (window as unknown as { leaked: boolean }).leaked);
+  }
+
+  async function startInterview(page: Page, position: string) {
+    await seedPosition(position, 1);
+    await signIn(page, await seedStudent(PASSWORD), PASSWORD);
+    await page.getByLabel('搜尋職位').fill(position);
+    await page.getByRole('link', { name: new RegExp(position) }).click();
+    await page.getByRole('button', { name: '開始面試' }).click();
+    await expect(page.getByText('第 1 題 / 共 1 題')).toBeVisible();
+  }
+
+  async function switchStudent(page: Page) {
+    await page.getByRole('link', { name: '帳號' }).click();
+    await signOut(page);
+    await page.getByLabel('學校信箱').fill(await seedStudent(PASSWORD));
+    await page.getByLabel('密碼').fill(PASSWORD);
+    await page.getByRole('button', { name: '登入' }).click();
+    await expect(page).toHaveURL(/\/home$/);
+  }
+
+  test('作答中登出，下一位按上一頁看不到題目', async ({ page }) => {
+    await startInterview(page, `換人題目-${Date.now()}`);
+    await switchStudent(page);
+    const leaked = await watchText(page, '第 1 題 / 共 1 題');
+    await page.goBack();
+    await expect(page.getByText('找不到這場面試。')).toBeVisible();
+    expect(await leaked()).toBe(false);
+  });
+
+  for (const slow of [false, true]) {
+    test(`看完報告登出，下一位按上一頁看不到報告與紀錄${slow ? '（登出時報告還在讀取）' : ''}`, async ({
+      page,
+    }) => {
+      const position = `換人報告-${Date.now()}`;
+      await startInterview(page, position);
+      await page.getByLabel('你的回答').fill('我會先看監控再修正程式。');
+      await page.getByRole('button', { name: '完成面試' }).click();
+      await page.getByRole('dialog').getByRole('button', { name: '完成面試' }).click();
+      await expect(page.getByTestId('total-score')).toBeVisible({ timeout: 30_000 });
+      await page.getByRole('link', { name: '我的紀錄' }).first().click();
+      await expect(page).toHaveURL(/\/history$/);
+      const open = page.getByRole('link', { name: '查看報告' });
+      if (slow) {
+        await page.reload();
+        await expect(open).toBeVisible();
+        // 伺服器用前一位的身分回應了，但過一陣子才送到瀏覽器
+        await page.route(
+          /\/api\/interviews\/[^/]+\/report$/,
+          async (route) => {
+            const response = await route.fetch();
+            await new Promise((r) => setTimeout(r, 2500));
+            await route.fulfill({ response }).catch(() => undefined);
+          },
+          { times: 1 },
+        );
+        await open.click();
+        await expect(page).toHaveURL(/\/report$/);
+      } else {
+        await open.click();
+        await expect(page.getByTestId('total-score')).toBeVisible();
+      }
+      await switchStudent(page);
+      if (slow) await page.waitForTimeout(2500);
+
+      const reportShown = await watchText(page, `${position}・面試報告`);
+      await page.goBack();
+      await expect(page).toHaveURL(/\/report$/);
+      await expect(page.getByText('找不到這場面試。')).toBeVisible();
+      expect(await reportShown()).toBe(false);
+      const historyShown = await watchText(page, '查看報告');
+      await page.goBack();
+      await expect(page).toHaveURL(/\/history$/);
+      await expect(page.getByRole('heading', { name: '我的紀錄' })).toBeVisible();
+      await page.waitForTimeout(500);
+      expect(await historyShown()).toBe(false);
+    });
+  }
+});
+
+test('登入狀態失效後換人登入，按上一頁也看不到前一位的報告', async ({ page, context }) => {
+  // 密碼在別處重設、帳號被停用或登入逾期：前一位沒有按登出，下一次換頁就被帶到登入頁
+  const position = `失效-${Date.now()}`;
+  await seedPosition(position, 1);
+  await signIn(page, await seedStudent('student password 9'), 'student password 9');
+  await page.getByLabel('搜尋職位').fill(position);
+  await page.getByRole('link', { name: new RegExp(position) }).click();
+  await page.getByRole('button', { name: '開始面試' }).click();
+  await expect(page.getByText('第 1 題 / 共 1 題')).toBeVisible();
+  await context.clearCookies();
+  await page.getByRole('link', { name: '帳號' }).click();
+  await expect(page).toHaveURL(/\/login/);
+  await page.getByLabel('學校信箱').fill(await seedStudent('student password 9'));
+  await page.getByLabel('密碼').fill('student password 9');
+  await page.getByRole('button', { name: '登入' }).click();
+  await expect(page).not.toHaveURL(/\/login/);
+  await page.goBack();
+  await expect(page.getByText('找不到這場面試。')).toBeVisible();
+  await expect(page.getByText('第 1 題 / 共 1 題')).toHaveCount(0);
+  await disableAllPositions();
 });

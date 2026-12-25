@@ -95,3 +95,65 @@ test('信件設定：寄測試信成功；設定錯誤時顯示原因；改範�
   await expect(student.getByText('請到信箱收驗證信')).toBeVisible();
   await linkInMail(email, subject);
 });
+
+test('同一頁存一區，另一區還沒存的內容留著，存完的那一區顯示新的值', async ({ page }) => {
+  await signIn(page, ADMIN.email, ADMIN.password);
+  const unsaved = page.getByText('有尚未儲存的修改');
+  try {
+    // 資料保存與備份：兩區都用「儲存設定」
+    await page.goto('/admin/settings?tab=retention');
+    const endpoint = page.getByLabel('異地備份網址');
+    const keep = page.getByLabel('保留備份份數');
+    await endpoint.fill('https://s3.school.edu.tw');
+    await keep.fill('21');
+    await expect(unsaved).toHaveCount(2);
+    await page.getByRole('button', { name: '儲存設定' }).first().click();
+    await expect(page.getByText('已儲存設定。')).toBeVisible();
+    await expect(unsaved).toHaveCount(1);
+    await expect(keep).toHaveValue('21');
+    await expect(endpoint).toHaveValue('https://s3.school.edu.tw');
+
+    // 信件：伺服器與範本，兩個方向都要留著
+    page.once('dialog', (d) => void d.accept());
+    await page.goto('/admin/settings?tab=mail');
+    const user = page.getByLabel('SMTP 帳號');
+    const subject = page.getByRole('group', { name: '驗證信箱' }).getByLabel('標題');
+    await user.fill('mock-user');
+    await subject.fill('改過的標題');
+    await page.getByRole('button', { name: '儲存範本' }).click();
+    await expect(page.getByText('已儲存信件範本。')).toBeVisible();
+    await expect(unsaved).toHaveCount(1);
+    await expect(subject).toHaveValue('改過的標題');
+    await expect(user).toHaveValue('mock-user');
+
+    await subject.fill('又改了一次');
+    await page.getByRole('button', { name: '儲存設定' }).click();
+    await expect(page.getByText('已儲存設定。')).toBeVisible();
+    await expect(unsaved).toHaveCount(1);
+    await expect(user).toHaveValue('mock-user');
+    await expect(subject).toHaveValue('又改了一次');
+  } finally {
+    for (const key of ['backup_keep_count', 'smtp_user', 'mail_templates']) await resetSetting(key);
+  }
+});
+
+test('信件範本有未儲存的修改時，切換分頁或選單前會先詢問', async ({ page }) => {
+  await signIn(page, ADMIN.email, ADMIN.password);
+  await page.goto('/admin/settings?tab=mail');
+  const subject = page.getByRole('group', { name: '驗證信箱' }).getByLabel('標題');
+  await subject.fill('還沒存的標題');
+
+  const dialog = page.getByRole('dialog');
+  await page.getByRole('link', { name: '費用' }).click();
+  await expect(dialog.getByText('你有還沒儲存的修改')).toBeVisible();
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(page).toHaveURL(/tab=mail$/);
+  await expect(subject).toHaveValue('還沒存的標題');
+
+  await page
+    .getByRole('navigation', { name: '後台選單' })
+    .getByRole('link', { name: '備用題庫' })
+    .click();
+  await dialog.getByRole('button', { name: '離開並放棄修改' }).click();
+  await expect(page).toHaveURL(/\/admin\/fallback$/);
+});

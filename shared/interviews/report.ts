@@ -22,6 +22,8 @@ export type ReportView = {
       summary: string;
       rating: number | null;
       ratingComment: string | null;
+      /** 評價的版本，送出評價時要帶回來。 */
+      ratingVersion: string;
     }
   | { status: Exclude<InterviewStatus, 'scored'> }
 );

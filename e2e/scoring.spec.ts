@@ -1,5 +1,6 @@
 import { ADMIN } from './global-setup';
 import {
+  delayWrites,
   disableAllPositions,
   expect,
   seedDeptAdmin,
@@ -56,6 +57,36 @@ test.describe.serial('評分與報告', () => {
     await page.getByLabel('想補充的意見（選填）').fill('回饋很具體');
     await page.getByRole('button', { name: '送出評價' }).click();
     await expect(page.getByText('已送出評價，謝謝你的回饋。')).toBeVisible();
+
+    // 站內離開再進來（不重新整理）也看得到剛才的評價，再送出不會清掉意見
+    await page.getByRole('link', { name: '我的紀錄' }).first().click();
+    await page.getByRole('link', { name: '查看報告' }).click();
+    await expect(page.getByRole('button', { name: '4 分' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(page.getByLabel('想補充的意見（選填）')).toHaveValue('回饋很具體');
+    await page.getByRole('button', { name: '3 分' }).click();
+    // 評價還在路上就離開再進來，看到的仍是剛送出的
+    await page.route(
+      /\/rating$/,
+      async (route) => {
+        await new Promise((r) => setTimeout(r, 1500));
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    await page.getByRole('button', { name: '更新評價' }).click();
+    await page.getByRole('link', { name: '我的紀錄' }).first().click();
+    await page.getByRole('link', { name: '查看報告' }).click();
+    await expect(page.getByRole('button', { name: '3 分' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await page.getByRole('button', { name: '4 分' }).click();
+    await page.getByRole('button', { name: '更新評價' }).click();
+    await expect(page.getByText('已送出評價，謝謝你的回饋。').last()).toBeVisible();
+    await page.waitForTimeout(500);
 
     await page.reload();
     await expect(page.getByRole('button', { name: '4 分' })).toHaveAttribute(
@@ -151,4 +182,46 @@ test.describe.serial('評分與報告', () => {
     await expect(page.getByText(studentEmail)).toHaveCount(0);
     expect((await page.request.get(`/api/admin/interviews/${interviewId}`)).status()).toBe(404);
   });
+});
+
+test('首次評價要 7.5 秒才存好，離開再進報告：等存完才給改，再送出不會清掉意見', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const position = `慢評價-${Date.now()}`;
+  await seedPosition(position, 1);
+  await signIn(page, await seedStudent(PASSWORD), PASSWORD);
+  await page.getByLabel('搜尋職位').fill(position);
+  await page.getByRole('link', { name: new RegExp(position) }).click();
+  await page.getByRole('button', { name: '開始面試' }).click();
+  await page.getByLabel('你的回答').fill('我會先看監控再修正程式。');
+  await page.getByRole('button', { name: '完成面試' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '完成面試' }).click();
+  await expect(page.getByTestId('total-score')).toBeVisible({ timeout: 30_000 });
+  const id = /interviews\/([^/]+)\/report/.exec(page.url())![1]!;
+  const saved = async () => {
+    const r = await (await page.request.get(`/api/interviews/${id}/report`)).json();
+    return [r.rating, r.ratingComment];
+  };
+
+  const writes = await delayWrites(page, /\/rating$/, [7500, 'never']);
+  await page.getByRole('button', { name: '4 分' }).click();
+  await page.getByLabel('想補充的意見（選填）').fill('回饋很具體');
+  await page.getByRole('button', { name: '送出評價' }).click();
+  await page.getByRole('link', { name: '我的紀錄' }).first().click();
+  await page.getByRole('link', { name: '查看報告' }).click();
+  await expect(page.getByText('上次的內容還在儲存')).toBeVisible({ timeout: 8000 });
+  await expect(page.getByLabel('想補充的意見（選填）')).toHaveCount(0);
+  await expect(page.getByLabel('想補充的意見（選填）')).toHaveValue('回饋很具體', {
+    timeout: 10_000,
+  });
+  await expect(page.getByRole('button', { name: '4 分' })).toHaveAttribute('aria-pressed', 'true');
+
+  // 第二次送出沒有回應：逾時後說明還沒存好，自動再試成功
+  await page.getByRole('button', { name: '5 分' }).click();
+  await page.getByRole('button', { name: '更新評價' }).click();
+  await expect(page.getByText('評價還沒有存好，系統會自動再試。')).toBeVisible({ timeout: 20_000 });
+  await expect.poll(() => writes[2]?.done, { timeout: 10_000 }).toBe(true);
+  await expect(page.getByText('評價還沒有存好，系統會自動再試。')).toHaveCount(0);
+  expect(await saved()).toEqual([5, '回饋很具體']);
 });

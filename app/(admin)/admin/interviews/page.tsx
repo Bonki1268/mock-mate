@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { AdminInterviewStatus } from '@/components/admin/interview-status';
+import { FilterForm } from '@/components/admin/filter-form';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
@@ -81,7 +82,7 @@ export default async function InterviewsPage({ searchParams }: { searchParams: P
           </Link>
         </p>
       )}
-      <form method="GET" className="flex flex-wrap items-end gap-3" role="search">
+      <FilterForm applied={query} className="flex flex-wrap items-end gap-3">
         {query.studentId && <input type="hidden" name="studentId" value={query.studentId} />}
         <label className="flex min-w-60 flex-1 flex-col gap-1.5">
           <span className="font-medium">搜尋學號或信箱</span>
@@ -139,7 +140,7 @@ export default async function InterviewsPage({ searchParams }: { searchParams: P
             <Link href="/admin/interviews">清除條件</Link>
           </Button>
         )}
-      </form>
+      </FilterForm>
 
       {result.items.length === 0 ? (
         <EmptyState

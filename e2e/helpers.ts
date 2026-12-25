@@ -1,6 +1,6 @@
 import argon2 from 'argon2';
 import pg from 'pg';
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import { testDatabaseUrl } from '../tests/database-url';
 import { COHORT, DEPARTMENT } from './global-setup';
 
@@ -78,7 +78,7 @@ export async function signIn(page: Page, email: string, password: string) {
 
 /** 登出並等到回到登入頁；還沒登出完就開 /login，會因為仍在登入狀態被導回首頁。 */
 export async function signOut(page: Page) {
-  await page.getByRole('button', { name: '登出' }).click();
+  await page.getByRole('button', { name: '登出', exact: true }).click();
   await page.waitForURL(/\/login/);
 }
 
@@ -279,4 +279,60 @@ export async function insertAudit(action: string, departmentName: string | null)
   } finally {
     await client.end();
   }
+}
+
+/** 像真人連按：按下去後不等畫面，隔一小段時間在同一個位置再按一次。 */
+export async function doubleTap(page: Page, button: Locator, gapMs = 150) {
+  await expect(button).toBeEnabled();
+  await button.scrollIntoViewIfNeeded();
+  const box = (await button.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.click(x, y);
+  await page.waitForTimeout(gapMs);
+  await page.mouse.click(x, y);
+}
+
+/** 把目前這題第一次顯示的時間往前移，讓它在幾秒後到時間（每題預設 300 秒）。 */
+export async function expireCurrentQuestionIn(email: string, seconds: number): Promise<void> {
+  const client = dbClient();
+  await client.connect();
+  try {
+    await client.query(
+      `UPDATE interview_questions SET shown_at = now() - make_interval(secs => 300 - $2)
+       WHERE id = (
+         SELECT q.id FROM interview_questions q
+         JOIN interviews i ON i.id = q.interview_id
+         JOIN users u ON u.id = i.student_id
+         WHERE u.email = $1 AND q.shown_at IS NOT NULL ORDER BY q.seq DESC LIMIT 1)`,
+      [email, seconds],
+    );
+  } finally {
+    await client.end();
+  }
+}
+
+/** 直接問伺服器目前這題的草稿（用登入中的身分）。 */
+export async function serverDraft(page: Page, interviewId: string): Promise<string> {
+  const view = await (await page.request.get(`/api/interviews/${interviewId}`)).json();
+  return view.current.draft;
+}
+
+export type HeldWrite = { body: string; url: string; done: boolean };
+
+/**
+ * 控制某個寫入請求多久後才送到伺服器：第 n 個請求延遲 delays[n] 毫秒，
+ * 'never' 是一直沒有回應，沒列到的不延遲。回傳每個請求的內容與是否已經有回應。
+ */
+export async function delayWrites(page: Page, url: RegExp, delays: (number | 'never')[]) {
+  const writes: HeldWrite[] = [];
+  await page.route(url, async (route) => {
+    const write = { body: route.request().postData()!, url: route.request().url(), done: false };
+    const delay = delays[writes.push(write) - 1] ?? 0;
+    if (delay === 'never') return;
+    await new Promise((r) => setTimeout(r, delay));
+    const response = await route.fetch().catch(() => null);
+    write.done = response !== null;
+    if (response) await route.fulfill({ response }).catch(() => undefined);
+  });
+  return writes;
 }

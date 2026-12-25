@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation } from '@tanstack/react-query';
+import { useUnsavedWarning } from '@/components/admin/use-unsaved-warning';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardTitle } from '@/components/ui/card';
@@ -28,12 +29,7 @@ export function TemplatesSection({ values }: { values: MailTemplates }) {
   const [error, setError] = useState<string | null>(null);
   const dirty = JSON.stringify(drafts) !== JSON.stringify(values);
 
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  const warning = useUnsavedWarning(dirty);
 
   const save = useMutation({
     mutationFn: (v: MailTemplates) =>
@@ -69,6 +65,7 @@ export function TemplatesSection({ values }: { values: MailTemplates }) {
         </p>
       </div>
       <form onSubmit={submit} noValidate className="flex flex-col gap-6">
+        {warning}
         {error && <Alert variant="error">{error}</Alert>}
         {MAIL_KINDS.map((kind) => (
           <fieldset

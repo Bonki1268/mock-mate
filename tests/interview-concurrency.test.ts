@@ -24,7 +24,7 @@ describe('同時有很多學生作答', () => {
     );
 
     expect(views.every((v) => v.status === 'in_progress')).toBe(true);
-    expect(saves).toEqual(Array.from({ length: STUDENTS }, () => ({ saved: true })));
+    expect(saves.every((s) => s.saved)).toBe(true);
     expect(Date.now() - started).toBeLessThan(2500);
   });
 });

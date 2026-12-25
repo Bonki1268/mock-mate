@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { FeaturedCategorySettings } from '@/components/admin/featured-category-settings';
 import { FeaturedManager } from '@/components/admin/featured-manager';
+import { FilterForm } from '@/components/admin/filter-form';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { requireLibraryPage } from '@/server/auth/page';
@@ -52,7 +53,7 @@ export default async function FeaturedPage({ searchParams }: { searchParams: Pro
 
       <FeaturedCategorySettings categories={perCategory} />
 
-      <form method="GET" className="flex flex-wrap items-end gap-3" role="search">
+      <FilterForm applied={query} className="flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1.5">
           <span className="font-medium">職位類別</span>
           <Select name="categoryId" defaultValue={query.categoryId ?? ''}>
@@ -102,7 +103,7 @@ export default async function FeaturedPage({ searchParams }: { searchParams: Pro
             <Link href="/admin/featured">清除條件</Link>
           </Button>
         )}
-      </form>
+      </FilterForm>
 
       <FeaturedManager
         items={result.items}

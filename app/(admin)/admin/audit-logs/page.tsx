@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { AuditDiff } from '@/components/admin/audit-diff';
+import { FilterForm } from '@/components/admin/filter-form';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
@@ -61,10 +62,9 @@ export default async function AuditLogsPage({ searchParams }: { searchParams: Pr
         </p>
       </div>
 
-      <form
-        method="GET"
+      <FilterForm
+        applied={query}
         action="/admin/audit-logs"
-        role="search"
         className="flex flex-wrap items-end gap-3"
       >
         <Field label="開始日期">
@@ -96,7 +96,7 @@ export default async function AuditLogsPage({ searchParams }: { searchParams: Pr
         >
           清除篩選
         </Link>
-      </form>
+      </FilterForm>
       {!parsed.success && (
         <p role="alert" className="text-danger">
           {parsed.error.issues[0]?.message}已忽略篩選條件。

@@ -107,6 +107,8 @@ const BUDGET_KEYS: SettingKey[] = [
   'budget_alert_ratio',
 ];
 
+const KEEP_KEYS: SettingKey[] = ['retention_days', 'backup_keep_count'];
+
 const OFFSITE_KEYS: SettingKey[] = [
   'backup_offsite_endpoint',
   'backup_offsite_bucket',
@@ -138,6 +140,9 @@ export default async function SettingsPage({
     tab === 'versions' ? listSettingVersions() : null,
   ]);
 
+  // 每一區只用自己的欄位當 key：存一區時只有那一區換成新的值，其他區還沒存的內容不會被清掉。
+  const sectionKey = (keys: SettingKey[]) => JSON.stringify(keys.map((k) => [k, values[k]]));
+
   const grouped = new Set(GENERAL_GROUPS.flatMap((g) => g.keys));
   const ungrouped = keysOf('general').filter((k) => !grouped.has(k));
   // 之後新增的一般設定若忘了歸組，也不會從畫面上消失。
@@ -161,7 +166,7 @@ export default async function SettingsPage({
         <>
           <BudgetUsage overview={overview} />
           <SettingsSection
-            key={JSON.stringify(values)}
+            key={sectionKey(BUDGET_KEYS)}
             title="預算設定"
             description="每月 AI 費用的上限與警示。超過預算後，雲端 AI 會暫停，學生不能開始新的面試。"
             fields={BUDGET_KEYS.map(meta)}
@@ -171,14 +176,14 @@ export default async function SettingsPage({
       ) : tab === 'retention' ? (
         <>
           <SettingsSection
-            key={`keep-${JSON.stringify(values)}`}
+            key={sectionKey(KEEP_KEYS)}
             title="資料保存期限與備份份數"
             description="面試紀錄超過保存天數就匿名化，只留下分數統計。每天自動備份一次，本機與異地各只留最新幾份。這兩個數字也會寫在學生註冊時看到的個資說明裡。"
-            fields={(['retention_days', 'backup_keep_count'] as SettingKey[]).map(meta)}
+            fields={KEEP_KEYS.map(meta)}
             values={values}
           />
           <SettingsSection
-            key={`offsite-${JSON.stringify(values)}`}
+            key={sectionKey(OFFSITE_KEYS)}
             title="異地備份"
             description="每份備份除了存在這台伺服器，也上傳到另一處的 S3 相容物件儲存。網址留空就不做異地備份，系統狀態頁會顯示成警告。填了網址就要把儲存桶、存取代號與密鑰都填好，否則備份會失敗並通知你。"
             fields={OFFSITE_KEYS.map(meta)}
@@ -209,7 +214,7 @@ export default async function SettingsPage({
         </div>
       ) : tab === 'general' ? (
         <SettingsSection
-          key={JSON.stringify(values)}
+          key={sectionKey(keysOf('general'))}
           title="一般設定"
           description="註冊的信箱網域、連結有效時間與面試的基本限制。每個欄位下方都有說明與建議值。"
           fields={generalGroups.flatMap((g) => g.fields)}
@@ -219,7 +224,7 @@ export default async function SettingsPage({
       ) : (
         <>
           <SettingsSection
-            key={JSON.stringify(values)}
+            key={sectionKey(MAIL_SERVER_KEYS)}
             title="寄信伺服器"
             description="學生的驗證信與重設密碼信都從這裡設定的伺服器寄出。學校的 SMTP 資訊請向計算機中心索取。"
             fields={MAIL_SERVER_KEYS.map(meta)}
