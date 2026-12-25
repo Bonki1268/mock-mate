@@ -11,6 +11,7 @@ import { Card, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api';
+import { trackWrite, writesSettled } from '@/lib/pending-writes';
 import type { ReportView } from '@/shared/interviews/report';
 import { RATING_COMMENT_MAX } from '@/shared/schemas/interviews';
 
@@ -22,7 +23,12 @@ export function Report({ id }: { id: string }) {
   const router = useRouter();
   const report = useQuery({
     queryKey: ['report', id],
-    queryFn: () => api<ReportView>(`/api/interviews/${id}/report`, { method: 'GET' }),
+    queryFn: async ({ signal }) => {
+      await writesSettled(id);
+      return api<ReportView>(`/api/interviews/${id}/report`, { method: 'GET', signal });
+    },
+    // 評價欄位只在畫面建立時讀一次資料，所以離開後不留快取，再進來一律讀最新的評價。
+    gcTime: 0,
     refetchInterval: (query) => (query.state.data?.status === 'scoring' ? POLL_MS : false),
   });
 
@@ -178,7 +184,8 @@ function Rating({
   const [rating, setRating] = useState(savedRating ?? 0);
   const [comment, setComment] = useState(savedComment ?? '');
   const submit = useMutation({
-    mutationFn: () => api(`/api/interviews/${id}/rating`, { body: { rating, comment } }),
+    mutationFn: () =>
+      trackWrite(id, api(`/api/interviews/${id}/rating`, { body: { rating, comment } })),
     onSuccess: () => toast.success('已送出評價，謝謝你的回饋。'),
   });
 
