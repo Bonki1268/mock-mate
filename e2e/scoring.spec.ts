@@ -57,6 +57,36 @@ test.describe.serial('評分與報告', () => {
     await page.getByRole('button', { name: '送出評價' }).click();
     await expect(page.getByText('已送出評價，謝謝你的回饋。')).toBeVisible();
 
+    // 站內離開再進來（不重新整理）也看得到剛才的評價，再送出不會清掉意見
+    await page.getByRole('link', { name: '我的紀錄' }).first().click();
+    await page.getByRole('link', { name: '查看報告' }).click();
+    await expect(page.getByRole('button', { name: '4 分' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect(page.getByLabel('想補充的意見（選填）')).toHaveValue('回饋很具體');
+    await page.getByRole('button', { name: '3 分' }).click();
+    // 評價還在路上就離開再進來，看到的仍是剛送出的
+    await page.route(
+      /\/rating$/,
+      async (route) => {
+        await new Promise((r) => setTimeout(r, 1500));
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    await page.getByRole('button', { name: '更新評價' }).click();
+    await page.getByRole('link', { name: '我的紀錄' }).first().click();
+    await page.getByRole('link', { name: '查看報告' }).click();
+    await expect(page.getByRole('button', { name: '3 分' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await page.getByRole('button', { name: '4 分' }).click();
+    await page.getByRole('button', { name: '更新評價' }).click();
+    await expect(page.getByText('已送出評價，謝謝你的回饋。').last()).toBeVisible();
+    await page.waitForTimeout(500);
+
     await page.reload();
     await expect(page.getByRole('button', { name: '4 分' })).toHaveAttribute(
       'aria-pressed',
