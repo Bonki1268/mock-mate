@@ -84,6 +84,7 @@
       }
       select {
         align-items: center;
+        overflow-wrap: anywhere;
       }
       select::picker-icon {
         display: none;
