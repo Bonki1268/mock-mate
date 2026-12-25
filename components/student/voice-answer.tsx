@@ -15,7 +15,7 @@ const STOP_BEFORE_DEADLINE_S = 3;
 const MIN_RECORD_S = 2;
 const TICK_MS = 200;
 
-type State = 'idle' | 'recording' | 'transcribing';
+type State = 'idle' | 'requesting' | 'recording' | 'transcribing';
 
 /** 瀏覽器支援哪種就用哪種：Chromium 與 Firefox 是 webm/opus，Safari 是 mp4。 */
 function pickMimeType(): string | undefined {
@@ -59,6 +59,8 @@ export function useVoiceAnswer({
   const live = useRef({
     recorder: null as MediaRecorder | null,
     stream: null as MediaStream | null,
+    /** 正在等的那一次麥克風請求；取消或離開後清掉，晚到的麥克風就知道要關掉。 */
+    request: null as symbol | null,
     timer: undefined as ReturnType<typeof setInterval> | undefined,
     abort: null as AbortController | null,
     discard: false,
@@ -122,6 +124,7 @@ export function useVoiceAnswer({
   const cancel = useCallback(() => {
     const l = live.current;
     l.discard = true;
+    l.request = null;
     l.abort?.abort();
     l.abort = null;
     if (l.recorder?.state === 'recording') l.recorder.stop();
@@ -131,7 +134,7 @@ export function useVoiceAnswer({
 
   const start = useCallback(async () => {
     const l = live.current;
-    if (l.recorder || l.abort) return;
+    if (l.request || l.recorder || l.abort) return;
     setError(null);
     const limit = Math.min(
       maxSeconds,
@@ -139,23 +142,31 @@ export function useVoiceAnswer({
     );
     if (limit < MIN_RECORD_S) return;
 
+    const request = Symbol();
+    l.request = request;
+    setState('requesting');
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch {
-      if (l.mounted) setError(MIC_ERROR);
+      if (l.request !== request) return;
+      l.request = null;
+      setState('idle');
+      setError(MIC_ERROR);
       return;
     }
-    if (!l.mounted) {
+    if (l.request !== request) {
       stream.getTracks().forEach((t) => t.stop());
       return;
     }
+    l.request = null;
     const mimeType = pickMimeType();
     let recorder: MediaRecorder;
     try {
       recorder = new MediaRecorder(stream, { mimeType, audioBitsPerSecond: VOICE_BITS_PER_SECOND });
     } catch {
       stream.getTracks().forEach((t) => t.stop());
+      setState('idle');
       setError(MIC_ERROR);
       return;
     }
@@ -204,6 +215,7 @@ export function useVoiceAnswer({
     return () => {
       l.mounted = false;
       l.discard = true;
+      l.request = null;
       l.abort?.abort();
       if (l.recorder?.state === 'recording') l.recorder.stop();
       else release();
@@ -250,17 +262,19 @@ export function VoiceControls({ voice, disabled }: { voice: VoiceAnswer; disable
       </p>
     );
   }
+  const requesting = voice.state === 'requesting';
   return (
     <Button
       type="button"
       variant="secondary"
       audience="student"
-      aria-label="開始錄音"
+      aria-label={requesting ? undefined : '開始錄音'}
+      loading={requesting}
       disabled={disabled || !voice.canStart}
       onClick={() => void voice.start()}
     >
-      <Mic className="size-4" aria-hidden />
-      語音輸入
+      {!requesting && <Mic className="size-4" aria-hidden />}
+      {requesting ? '正在開啟麥克風…' : '語音輸入'}
     </Button>
   );
 }
