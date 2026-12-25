@@ -1,6 +1,6 @@
 import argon2 from 'argon2';
 import pg from 'pg';
-import { test as base, expect, type Page } from '@playwright/test';
+import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import { testDatabaseUrl } from '../tests/database-url';
 import { COHORT, DEPARTMENT } from './global-setup';
 
@@ -275,6 +275,36 @@ export async function insertAudit(action: string, departmentName: string | null)
       `INSERT INTO audit_logs (id, actor_id, action, target_type, department_id, ip, updated_at)
        VALUES (gen_random_uuid(), NULL, $1, 'e2e', (SELECT id FROM departments WHERE name = $2), 'system', now())`,
       [action, departmentName],
+    );
+  } finally {
+    await client.end();
+  }
+}
+
+/** 像真人連按：按下去後不等畫面，隔一小段時間在同一個位置再按一次。 */
+export async function doubleTap(page: Page, button: Locator, gapMs = 150) {
+  await expect(button).toBeEnabled();
+  await button.scrollIntoViewIfNeeded();
+  const box = (await button.boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.click(x, y);
+  await page.waitForTimeout(gapMs);
+  await page.mouse.click(x, y);
+}
+
+/** 把目前這題第一次顯示的時間往前移，讓它在幾秒後到時間（每題預設 300 秒）。 */
+export async function expireCurrentQuestionIn(email: string, seconds: number): Promise<void> {
+  const client = dbClient();
+  await client.connect();
+  try {
+    await client.query(
+      `UPDATE interview_questions SET shown_at = now() - make_interval(secs => 300 - $2)
+       WHERE id = (
+         SELECT q.id FROM interview_questions q
+         JOIN interviews i ON i.id = q.interview_id
+         JOIN users u ON u.id = i.student_id
+         WHERE u.email = $1 AND q.shown_at IS NOT NULL ORDER BY q.seq DESC LIMIT 1)`,
+      [email, seconds],
     );
   } finally {
     await client.end();
