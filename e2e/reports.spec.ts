@@ -137,7 +137,7 @@ test.describe.serial('報表', () => {
     // 系統故障與排除在統計外的不算；放棄的算場次與人數，但不進平均
     await expect(card(page, '使用人數')).toHaveText('使用人數2');
     await expect(card(page, '面試場次')).toHaveText('面試場次3');
-    await expect(card(page, '平均分數')).toHaveText('平均分數70.0');
+    await expect(card(page, '平均分數')).toHaveText('平均分數70.0共 2 場已評分');
     await expect(card(page, '報告平均評價')).toHaveText('報告平均評價4.5 / 5共 2 則評價');
 
     const byDepartment = page.getByRole('img', { name: /各系所平均分數/ });
@@ -167,6 +167,24 @@ test.describe.serial('報表', () => {
     await signOut(page);
   });
 
+  test('手機上篩選先收合，展開後能篩選，按鈕顯示已套用幾項', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 800 });
+    await signIn(page, ADMIN.email, ADMIN.password);
+    await page.goto('/admin');
+    await expect(deptSelect(page)).toBeHidden();
+    await page.getByRole('button', { name: '篩選條件', exact: true }).click();
+    await deptSelect(page).selectOption({ label: data.deptA });
+    await page.getByRole('button', { name: '篩選', exact: true }).click();
+    await page.waitForURL(/departmentId=/);
+    await expect(page.getByRole('button', { name: '篩選條件（已套用 1 項）' })).toBeVisible();
+    await expect(deptSelect(page)).toBeHidden();
+    await expect(card(page, '面試場次')).toHaveText('面試場次3');
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+  });
+
   test('系所管理員只看到本系，指定他系的網址是找不到', async ({ page }) => {
     const email = await seedDeptAdmin(data.deptA, PASSWORD);
     await signIn(page, email, PASSWORD);
@@ -174,7 +192,7 @@ test.describe.serial('報表', () => {
     await expect(page.getByLabel('資料範圍：本系')).toBeVisible();
     await expect(deptSelect(page)).toHaveCount(0);
     await expect(card(page, '使用人數')).toHaveText('使用人數2');
-    await expect(card(page, '平均分數')).toHaveText('平均分數70.0');
+    await expect(card(page, '平均分數')).toHaveText('平均分數70.0共 2 場已評分');
 
     await page.goto(`/admin?departmentId=${data.deptBId}`);
     await expect(page.getByRole('heading', { name: '找不到這個頁面' })).toBeVisible();

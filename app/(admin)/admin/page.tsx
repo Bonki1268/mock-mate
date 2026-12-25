@@ -38,12 +38,12 @@ function TodoList({ todos }: { todos: TodoView[] }) {
   return (
     <Card aria-labelledby="todo-title" className="flex flex-col gap-2">
       <CardTitle id="todo-title">待處理</CardTitle>
-      <ul className="flex flex-col divide-y divide-line">
+      <ul className="grid gap-x-8 lg:grid-cols-2">
         {todos.map((t) => (
-          <li key={t.kind}>
+          <li key={t.kind} className="border-t border-line">
             <Link
               href={t.href}
-              className="flex min-h-11 items-center gap-3 rounded-control py-2 hover:bg-primary-soft"
+              className="flex h-full min-h-11 items-center gap-3 rounded-control py-2 hover:bg-primary-soft"
             >
               <TriangleAlert
                 className={
@@ -110,7 +110,10 @@ export default async function AdminDashboardPage({
   ]);
   const { cards } = dashboard;
   const selectedSet = dashboard.sets.find((s) => s.id === filter.setId);
-  const filtered = Object.values(query).some(Boolean);
+  const activeCount = Object.values(query).filter(Boolean).length;
+  const filtered = activeCount > 0;
+  // 平均分數只算已評分的場次，和「面試場次」不同，所以另外寫出來。每場都有職位，加總就是全部。
+  const scoredCount = dashboard.byPosition.reduce((n, p) => n + p.count, 0);
   const qs = reportQueryString(query);
   // 自訂匯出帶著同一組條件（評分設定只影響儀表板的平均，不帶；自訂匯出每套各一張維度工作表）。
   const exportQs = exportFilterParams({
@@ -148,7 +151,12 @@ export default async function AdminDashboardPage({
           有些篩選條件不正確，已略過：{skipped.map((k) => FILTER_LABEL[k] ?? k).join('、')}。
         </Alert>
       )}
-      <ReportFilters options={options} sets={dashboard.sets} filter={filter} filtered={filtered} />
+      <ReportFilters
+        options={options}
+        sets={dashboard.sets}
+        filter={filter}
+        activeCount={activeCount}
+      />
 
       {cards.interviews === 0 ? (
         <Card>
@@ -182,6 +190,7 @@ export default async function AdminDashboardPage({
             <StatCard
               label="平均分數"
               value={cards.averageScore === null ? '—' : cards.averageScore.toFixed(1)}
+              note={`共 ${scoredCount} 場已評分`}
             />
             <StatCard
               label="報告平均評價"
