@@ -403,7 +403,7 @@ test.describe('暫存很慢或沒有回應', () => {
     const writes = await delayWrites(page, DRAFT, [4000]);
     await page.getByLabel('你的回答').fill('登出前最後一段');
     await page.getByRole('link', { name: '帳號' }).click();
-    await page.getByRole('button', { name: '登出' }).click();
+    await page.getByRole('button', { name: '登出', exact: true }).click();
     await expect(page).toHaveURL(/\/login/, { timeout: 15_000 });
     await expect.poll(() => writes[0]?.done).toBe(true);
     await signIn(page, email, PASSWORD);
