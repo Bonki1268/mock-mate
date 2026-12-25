@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -11,9 +11,11 @@ import { Card, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api';
-import { trackWrite, writesSettled } from '@/lib/pending-writes';
+import { saveLatest, useLatestWrite, writeSettled } from '@/lib/latest-write';
 import type { ReportView } from '@/shared/interviews/report';
+import type { SaveResult } from '@/shared/save-result';
 import { RATING_COMMENT_MAX } from '@/shared/schemas/interviews';
+import { SavingNotice, useSavedEntry, type Entry } from './saved-entry';
 
 const POLL_MS = 1000;
 type Scored = Extract<ReportView, { status: 'scored' }>;
@@ -23,10 +25,8 @@ export function Report({ id }: { id: string }) {
   const router = useRouter();
   const report = useQuery({
     queryKey: ['report', id],
-    queryFn: async ({ signal }) => {
-      await writesSettled(id);
-      return api<ReportView>(`/api/interviews/${id}/report`, { method: 'GET', signal });
-    },
+    queryFn: ({ signal }) =>
+      api<ReportView>(`/api/interviews/${id}/report`, { method: 'GET', signal }),
     // 評價欄位只在畫面建立時讀一次資料，所以離開後不留快取，再進來一律讀最新的評價。
     gcTime: 0,
     refetchInterval: (query) => (query.state.data?.status === 'scoring' ? POLL_MS : false),
@@ -51,7 +51,7 @@ export function Report({ id }: { id: string }) {
 
   switch (data.status) {
     case 'scored':
-      return <ScoredReport id={id} report={data} />;
+      return <ScoredReport id={id} report={data} refresh={report.refetch} />;
     case 'scoring':
       return (
         <Card role="status" className="flex flex-col items-center gap-3 py-12 text-center">
@@ -93,7 +93,9 @@ function Actions() {
   );
 }
 
-function ScoredReport({ id, report }: { id: string; report: Scored }) {
+type Refetch = () => Promise<{ data?: ReportView; isError: boolean; dataUpdatedAt: number }>;
+
+function ScoredReport({ id, report, refresh }: { id: string; report: Scored; refresh: Refetch }) {
   return (
     <div className="flex flex-col gap-6">
       <Card className="flex flex-col items-center gap-1 border-t-4 border-primary text-center">
@@ -164,28 +166,59 @@ function ScoredReport({ id, report }: { id: string; report: Scored }) {
         </ol>
       </Card>
 
-      <Rating id={id} rating={report.rating} comment={report.ratingComment} />
+      <Rating id={id} report={report} refresh={refresh} />
       <Actions />
     </div>
   );
 }
 
-/** SCO-07：1–5 分與選填意見，可以改了再送。 */
-function Rating({
+type RatingValue = { rating: number; comment: string };
+const ratingOf = (r: Scored): Entry<RatingValue> => ({
+  value: { rating: r.rating ?? 0, comment: r.ratingComment ?? '' },
+  version: r.ratingVersion,
+});
+
+/** SCO-07：1–5 分與選填意見，可以改了再送。上次送出的還沒存完時先不給改，免得蓋掉。 */
+function Rating({ id, report, refresh }: { id: string; report: Scored; refresh: Refetch }) {
+  const writeKey = `rating:${id}`;
+  const read = useCallback(async () => {
+    const started = Date.now();
+    const { data, isError, dataUpdatedAt } = await refresh();
+    return !isError && dataUpdatedAt >= started && data?.status === 'scored'
+      ? ratingOf(data)
+      : null;
+  }, [refresh]);
+  const entry = useSavedEntry({ writeKey, server: ratingOf(report), read });
+  if (entry) return <RatingForm id={id} writeKey={writeKey} entry={entry} />;
+  return (
+    <Card className="flex flex-col gap-4">
+      <CardTitle>這份報告對你有幫助嗎？</CardTitle>
+      <SavingNotice writeKey={writeKey} reread={() => undefined} />
+    </Card>
+  );
+}
+
+function RatingForm({
   id,
-  rating: savedRating,
-  comment: savedComment,
+  writeKey,
+  entry,
 }: {
   id: string;
-  rating: number | null;
-  comment: string | null;
+  writeKey: string;
+  entry: Entry<RatingValue>;
 }) {
   const toast = useToast();
-  const [rating, setRating] = useState(savedRating ?? 0);
-  const [comment, setComment] = useState(savedComment ?? '');
+  const [rating, setRating] = useState(entry.value.rating);
+  const [comment, setComment] = useState(entry.value.comment);
+  const write = useLatestWrite<RatingValue>(writeKey);
   const submit = useMutation({
-    mutationFn: () =>
-      trackWrite(id, api(`/api/interviews/${id}/rating`, { body: { rating, comment } })),
+    mutationFn: async () => {
+      saveLatest(writeKey, { rating, comment }, entry.version, (value, base, signal) =>
+        api<SaveResult>(`/api/interviews/${id}/rating`, { body: { ...value, base }, signal }),
+      );
+      const result = await writeSettled<RatingValue>(writeKey);
+      if (result?.error) throw result.error;
+    },
     onSuccess: () => toast.success('已送出評價，謝謝你的回饋。'),
   });
 
@@ -217,7 +250,13 @@ function Rating({
           onChange={(e) => setComment(e.target.value)}
         />
       </label>
-      {submit.error && <Alert variant="error">{submit.error.message}</Alert>}
+      {write?.status === 'failed' && (
+        <Alert variant="error">
+          {write.error && write.error.status > 0 && write.error.status < 500
+            ? write.error.message
+            : '評價還沒有存好，系統會自動再試。'}
+        </Alert>
+      )}
       <div>
         <Button
           audience="student"
@@ -225,7 +264,7 @@ function Rating({
           disabled={rating === 0}
           onClick={() => submit.mutate()}
         >
-          {savedRating === null && !submit.isSuccess ? '送出評價' : '更新評價'}
+          {entry.value.rating === 0 && !submit.isSuccess ? '送出評價' : '更新評價'}
         </Button>
       </div>
     </Card>

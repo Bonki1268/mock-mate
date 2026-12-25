@@ -1,6 +1,8 @@
 import { getDb } from '@/server/db';
 import { AppError } from '@/server/errors';
 import { requireUuid } from '@/server/services/ids';
+import { lockInterview } from '@/server/services/interview-state';
+import { nextVersion, type SaveResult } from '@/shared/save-result';
 import type { ReportView } from '@/shared/interviews/report';
 import type { RatingInput } from '@/shared/schemas/interviews';
 
@@ -58,18 +60,35 @@ export async function getReport(studentId: string, id: string): Promise<ReportVi
     summary: row.feedbackSummary ?? '',
     rating: row.rating,
     ratingComment: row.ratingComment,
+    ratingVersion: row.updatedAt.toISOString(),
   };
 }
 
-/** SCO-07：報告的 1–5 分評價與選填意見，可以重複送出修改；評分完成之前不能評價。 */
-export async function rateInterview(studentId: string, id: string, input: RatingInput) {
-  const row = await ownInterview(studentId, id);
-  if (row.status !== 'scored') {
-    throw new AppError('conflict', '報告還沒有產生，等報告出來之後再評價。');
-  }
-  await getDb().interview.update({
-    where: { id },
-    data: { rating: input.rating, ratingComment: input.comment || null },
+/**
+ * SCO-07：報告的 1–5 分評價與選填意見，可以重複送出修改；評分完成之前不能評價。
+ * 版本是面試列的更新時間：過期的請求不覆寫，回傳目前的版本。
+ */
+export async function rateInterview(
+  studentId: string,
+  id: string,
+  input: RatingInput,
+): Promise<SaveResult> {
+  requireUuid(id, NOT_FOUND);
+  return getDb().$transaction(async (tx) => {
+    const row = await lockInterview(tx, id, studentId);
+    if (!row) throw new AppError('not_found', NOT_FOUND);
+    if (row.status !== 'scored') {
+      throw new AppError('conflict', '報告還沒有產生，等報告出來之後再評價。');
+    }
+    const version = row.updatedAt.toISOString();
+    if (input.base != null && input.base !== version) {
+      return { saved: false, conflict: { version } };
+    }
+    const updatedAt = nextVersion(new Date(), row.updatedAt);
+    await tx.interview.update({
+      where: { id },
+      data: { rating: input.rating, ratingComment: input.comment || null, updatedAt },
+    });
+    return { saved: true, version: updatedAt.toISOString() };
   });
-  return { rating: input.rating, ratingComment: input.comment || null };
 }
