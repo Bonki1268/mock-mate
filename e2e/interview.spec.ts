@@ -396,4 +396,36 @@ test.describe('暫存很慢或沒有回應', () => {
     await expect(page.getByText('第 2 題 / 共 3 題')).toBeVisible({ timeout: 10_000 });
     await expect(page.getByLabel('你的回答')).toHaveValue('');
   });
+
+  test('打完字馬上登出：等草稿存完才登出，再登入看得到', async ({ page }) => {
+    const email = await begin(page, '登出職位');
+    const id = idOf(page);
+    const writes = await delayWrites(page, DRAFT, [4000]);
+    await page.getByLabel('你的回答').fill('登出前最後一段');
+    await page.getByRole('link', { name: '帳號' }).click();
+    await page.getByRole('button', { name: '登出' }).click();
+    await expect(page).toHaveURL(/\/login/, { timeout: 15_000 });
+    await expect.poll(() => writes[0]?.done).toBe(true);
+    await signIn(page, email, PASSWORD);
+    expect(await serverDraft(page, id)).toBe('登出前最後一段');
+  });
+
+  test('登出前草稿存不完：提醒會遺失，取消後留在原頁，也可以仍要登出', async ({ page }) => {
+    await begin(page, '登出提醒職位');
+    await delayWrites(page, DRAFT, ['never', 'never', 'never']);
+    await page.getByLabel('你的回答').fill('存不進去');
+    await page.getByRole('link', { name: '帳號' }).click();
+    const logout = page.getByRole('button', { name: '登出', exact: true });
+    await logout.click();
+    await expect(page.getByRole('button', { name: '正在儲存…' })).toBeDisabled();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('heading', { name: '還有內容沒有存好' })).toBeVisible({
+      timeout: 12_000,
+    });
+    await dialog.getByRole('button', { name: '取消' }).click();
+    await expect(page).toHaveURL(/\/account$/);
+    await logout.click();
+    await dialog.getByRole('button', { name: '仍要登出' }).click({ timeout: 12_000 });
+    await expect(page).toHaveURL(/\/login/);
+  });
 });
