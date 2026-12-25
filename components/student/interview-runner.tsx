@@ -13,6 +13,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
+import { trackWrite, writesSettled } from '@/lib/pending-writes';
 import { charCount, truncateChars } from '@/shared/interviews/text';
 import { useVoiceAnswer, VoiceControls } from './voice-answer';
 import type { AnswerResult, DraftResult, InterviewView } from '@/shared/interviews/view';
@@ -32,7 +33,13 @@ type InProgress = Extract<InterviewView, { status: 'in_progress' }>;
 export function InterviewRunner({ id }: { id: string }) {
   const view = useQuery({
     queryKey: ['interview', id],
-    queryFn: () => api<InterviewView>(`/api/interviews/${id}`, { method: 'GET' }),
+    queryFn: async ({ client, queryKey, signal }) => {
+      // 只有剛進頁面時要等：作答中的重新讀取不能被卡住的暫存拖住。
+      if (client.getQueryData(queryKey) === undefined) await writesSettled(id);
+      return api<InterviewView>(`/api/interviews/${id}`, { method: 'GET', signal });
+    },
+    // 回答框只在題目建立時讀一次草稿，所以離開後不留快取，再進來一律讀伺服器最新的草稿。
+    gcTime: 0,
     refetchInterval: ({ state }) => {
       if (state.data?.status === 'generating') return 1000;
       // 作答中讀取失敗就持續重試：時間到的那次讀取失敗時，畫面才不會停在 00:00。
@@ -166,10 +173,13 @@ function Question({
     const value = textRef.current;
     if (value === savedRef.current) return;
     try {
-      const result = await api<DraftResult>(`/api/interviews/${id}/draft`, {
-        method: 'PUT',
-        body: { seq, text: value },
-      });
+      const result = await trackWrite(
+        id,
+        api<DraftResult>(`/api/interviews/${id}/draft`, {
+          method: 'PUT',
+          body: { seq, text: value },
+        }),
+      );
       if (result.saved) savedRef.current = value;
       setSaveState(result.saved ? 'saved' : 'failed');
     } catch {
@@ -181,6 +191,14 @@ function Question({
     const timer = setInterval(() => void saveDraft(), AUTOSAVE_MS);
     return () => clearInterval(timer);
   }, [saveDraft]);
+
+  // 站內離開時存最後一次；排在還沒回來的暫存後面，舊的內容才不會蓋掉新的。
+  useEffect(
+    () => () => {
+      void trackWrite(id, writesSettled(id).then(saveDraft));
+    },
+    [id, saveDraft],
+  );
 
   useEffect(() => {
     const wait = deadlineLocal - Date.now() - FLUSH_BEFORE_DEADLINE_MS;
@@ -232,12 +250,17 @@ function Question({
   const submit = useMutation({
     mutationFn: () => {
       voice.cancel();
-      return api<AnswerResult>(`/api/interviews/${id}/${isLast ? 'finish' : 'answers'}`, {
-        body: { seq, text },
-      });
+      return trackWrite(
+        id,
+        api<AnswerResult>(`/api/interviews/${id}/${isLast ? 'finish' : 'answers'}`, {
+          body: { seq, text },
+        }),
+      );
     },
     onSuccess: () => {
       setConfirming(false);
+      // 已經送出，離開這一題時不必再存草稿。
+      savedRef.current = textRef.current;
       void refresh();
     },
     onError: (e) => {
