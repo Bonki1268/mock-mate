@@ -8,6 +8,7 @@ import { VOICE_BITS_PER_SECOND } from '@/shared/voice';
 
 export const MIC_ERROR = '無法使用麥克風，請改用打字';
 export const TRANSCRIBE_ERROR = '語音轉文字失敗，請改用打字';
+const TIME_ERROR = '剩下的時間不夠錄音，請改用打字';
 const EMPTY_ERROR = '沒有聽到內容，請再錄一次或改用打字';
 
 // 錄音要在截止前停下來，留時間給上傳與轉寫；太接近截止就不讓開始錄。
@@ -136,11 +137,12 @@ export function useVoiceAnswer({
     const l = live.current;
     if (l.request || l.recorder || l.abort) return;
     setError(null);
-    const limit = Math.min(
-      maxSeconds,
-      Math.floor((deadlineLocal - Date.now()) / 1000) - STOP_BEFORE_DEADLINE_S,
-    );
-    if (limit < MIN_RECORD_S) return;
+    const secondsLeft = () =>
+      Math.min(
+        maxSeconds,
+        Math.floor((deadlineLocal - Date.now()) / 1000) - STOP_BEFORE_DEADLINE_S,
+      );
+    if (secondsLeft() < MIN_RECORD_S) return;
 
     const request = Symbol();
     l.request = request;
@@ -160,6 +162,14 @@ export function useVoiceAnswer({
       return;
     }
     l.request = null;
+    // 等麥克風時倒數照走，拿到後才決定能錄多久。
+    const limit = secondsLeft();
+    if (limit < MIN_RECORD_S) {
+      stream.getTracks().forEach((t) => t.stop());
+      setState('idle');
+      setError(TIME_ERROR);
+      return;
+    }
     const mimeType = pickMimeType();
     let recorder: MediaRecorder;
     try {

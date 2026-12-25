@@ -3,6 +3,7 @@ import {
   disableAllPositions,
   doubleTap,
   expect,
+  expireCurrentQuestionIn,
   seedPosition,
   seedStudent,
   setVoiceRoute,
@@ -27,11 +28,13 @@ test.afterAll(async () => {
 async function startInterview(page: Page, label: string) {
   const position = `${label}-${Date.now()}`;
   await seedPosition(position, 2);
-  await signIn(page, await seedStudent(PASSWORD), PASSWORD);
+  const email = await seedStudent(PASSWORD);
+  await signIn(page, email, PASSWORD);
   await page.getByLabel('搜尋職位').fill(position);
   await page.getByRole('link', { name: new RegExp(position) }).click();
   await page.getByRole('button', { name: '開始面試' }).click();
   await expect(page.getByText('第 1 題 / 共 2 題')).toBeVisible();
+  return email;
 }
 
 test('錄音、停止、轉成文字放進回答框，學生可以修改後送出', async ({ page }) => {
@@ -103,8 +106,11 @@ async function slowMicrophone(page: Page, delayMs: number) {
     (window as unknown as { mic: typeof mic }).mic = mic;
     navigator.mediaDevices.getUserMedia = async (constraints) => {
       mic.requests += 1;
-      await new Promise((r) => setTimeout(r, delay));
-      const stream = await real(constraints);
+      // 同時啟動真的麥克風，啟動時間才不會加在 delay 上面。
+      const [stream] = await Promise.all([
+        real(constraints),
+        new Promise((r) => setTimeout(r, delay)),
+      ]);
       tracks.push(...stream.getTracks());
       return stream;
     };
@@ -176,4 +182,18 @@ test('拒絕麥克風後可以再按一次，允許後正常錄音', async ({ pa
   await record.click();
   await expect(page.getByRole('button', { name: '停止錄音' })).toBeVisible();
   await expect(denied).toHaveCount(0);
+});
+
+test('剩 8 秒時等 5.1 秒才拿到麥克風：說明時間不夠並關掉麥克風，不會開始錄音', async ({ page }) => {
+  await setVoiceRoute('whisper-local');
+  const mic = await slowMicrophone(page, 5100);
+  const email = await startInterview(page, '時間不夠');
+  await page.getByLabel('你的回答').fill('打字的部分');
+  await expireCurrentQuestionIn(email, 8);
+  await page.reload();
+  const record = page.getByRole('button', { name: '開始錄音' });
+  await record.click();
+  await expect(page.getByText('剩下的時間不夠錄音，請改用打字')).toBeVisible({ timeout: 7000 });
+  expect(await mic()).toEqual({ requests: 1, states: ['ended'] });
+  await expect(page.getByRole('button', { name: '停止錄音' })).toHaveCount(0);
 });
