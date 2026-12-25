@@ -3,6 +3,7 @@
 import { useId, useState } from 'react';
 import Link from 'next/link';
 import { ChevronDown, SlidersHorizontal } from 'lucide-react';
+import { FilterForm } from '@/components/admin/filter-form';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
@@ -60,11 +61,10 @@ export function ReportFilters({
         </span>
         <ChevronDown className={cn('size-4', open && 'rotate-180')} aria-hidden />
       </Button>
-      <form
+      <FilterForm
+        applied={filter}
         id={formId}
-        method="GET"
         action="/admin"
-        role="search"
         className={cn(
           'flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end min-[90rem]:flex-nowrap',
           !open && 'max-sm:hidden',
@@ -127,7 +127,7 @@ export function ReportFilters({
             <Link href="/admin">清除條件</Link>
           </Button>
         )}
-      </form>
+      </FilterForm>
     </div>
   );
 }
