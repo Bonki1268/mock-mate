@@ -1,10 +1,12 @@
 import {
+  delayWrites,
   disableAllPositions,
   doubleTap,
   expect,
   expireCurrentQuestionIn,
   seedPosition,
   seedStudent,
+  serverDraft,
   signIn,
   signOut,
   test,
@@ -275,4 +277,123 @@ test('已自動暫存的回答，站內離開再回來仍在', async ({ page }) 
   await page.getByRole('link', { name: '職位' }).click();
   await page.getByRole('link', { name: '繼續作答' }).click();
   await expect(page.getByLabel('你的回答')).toHaveValue('等到自動暫存');
+});
+
+test.describe('暫存很慢或沒有回應', () => {
+  test.describe.configure({ timeout: 90_000 });
+  const DRAFT = /\/draft$/;
+  const idOf = (page: Page) => /interviews\/([^/]+)$/.exec(page.url())![1]!;
+  const notice = (page: Page) => page.getByText('上次的內容還在儲存');
+
+  async function leave(page: Page) {
+    await page.getByRole('link', { name: '我的紀錄' }).click();
+    await expect(page.getByRole('link', { name: '繼續作答' })).toBeVisible();
+  }
+
+  test('第一筆暫存 9 秒才到，改成新內容後離開：最後留下的是新內容', async ({ page }) => {
+    await begin(page, '亂序職位');
+    const id = idOf(page);
+    const writes = await delayWrites(page, DRAFT, [9000]);
+    await page.getByLabel('你的回答').fill('OLD');
+    await expect.poll(() => writes.length, { timeout: 15_000 }).toBe(1);
+    await page.getByLabel('你的回答').fill('NEW');
+    await leave(page);
+    await expect.poll(() => writes.filter((w) => w.done).length, { timeout: 30_000 }).toBe(2);
+    expect(writes.map((w) => JSON.parse(w.body).text)).toEqual(['OLD', 'NEW']);
+    expect(await serverDraft(page, id)).toBe('NEW');
+  });
+
+  test('第一筆暫存逾時後才到伺服器，也蓋不掉已存好的新內容', async ({ page, baseURL }) => {
+    await begin(page, '逾時亂序職位');
+    const id = idOf(page);
+    const writes = await delayWrites(page, DRAFT, ['never']);
+    await page.getByLabel('你的回答').fill('OLD');
+    await expect.poll(() => writes.length, { timeout: 15_000 }).toBe(1);
+    await page.getByLabel('你的回答').fill('NEW');
+    await leave(page);
+    await expect.poll(() => writes[1]?.done, { timeout: 30_000 }).toBe(true);
+    expect(await serverDraft(page, id)).toBe('NEW');
+    // 中止的請求其實還在路上，現在才送到
+    const late = await page.request.put(writes[0]!.url, {
+      data: JSON.parse(writes[0]!.body),
+      headers: { origin: baseURL! },
+    });
+    expect(late.status()).toBe(200);
+    expect(await serverDraft(page, id)).toBe('NEW');
+  });
+
+  test('離開時的暫存要 7.5 秒，馬上繼續作答：等存完才給回答框，不會看到空白', async ({ page }) => {
+    await begin(page, '等待職位');
+    const writes = await delayWrites(page, DRAFT, [7500]);
+    await page.getByLabel('你的回答').fill('離開前最後寫的');
+    await leave(page);
+    const seen = await watchAnswer(page);
+    await page.getByRole('link', { name: '繼續作答' }).click();
+    await expect(notice(page)).toBeVisible({ timeout: 7000 });
+    expect(writes[0]!.done).toBe(false);
+    await expect(page.getByRole('button', { name: '重試' })).toBeVisible();
+    await expect(page.getByRole('timer', { name: '剩餘時間' })).toContainText(/04:\d\d/);
+    await expect(page.getByLabel('你的回答')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '下一題' })).toHaveCount(0);
+
+    await expect(page.getByLabel('你的回答')).toHaveValue('離開前最後寫的', { timeout: 15_000 });
+    expect(writes[0]!.done).toBe(true);
+    expect(await seen()).toEqual(['離開前最後寫的']);
+  });
+
+  test('等待時按「重試」會馬上重送，不必等原本那一筆', async ({ page }) => {
+    await begin(page, '重試職位');
+    const id = idOf(page);
+    const writes = await delayWrites(page, DRAFT, ['never']);
+    await page.getByLabel('你的回答').fill('要重送的內容');
+    await leave(page);
+    await page.getByRole('link', { name: '繼續作答' }).click();
+    await page.getByRole('button', { name: '重試' }).click({ timeout: 10_000 });
+    await expect(page.getByLabel('你的回答')).toHaveValue('要重送的內容');
+    expect(writes).toHaveLength(2);
+    expect(await serverDraft(page, id)).toBe('要重送的內容');
+  });
+
+  test('暫存一直沒有回應：逾時後拿回自己的內容並說明還沒存好，恢復後自動存完', async ({ page }) => {
+    await begin(page, '無回應職位');
+    const id = idOf(page);
+    await delayWrites(page, DRAFT, ['never']);
+    await page.getByLabel('你的回答').fill('還在瀏覽器裡的內容');
+    await leave(page);
+    await page.getByRole('link', { name: '繼續作答' }).click();
+    await expect(page.getByLabel('你的回答')).toHaveValue('還在瀏覽器裡的內容', {
+      timeout: 20_000,
+    });
+    await expect(page.getByText('暫存失敗，請檢查網路')).toBeVisible();
+    await expect(page.getByText('已自動暫存')).toBeVisible({ timeout: 10_000 });
+    expect(await serverDraft(page, id)).toBe('還在瀏覽器裡的內容');
+  });
+
+  test('等待暫存時時間到，照樣自動送出並換題', async ({ page }) => {
+    const email = await begin(page, '等待逾時職位');
+    await expireCurrentQuestionIn(email, 12);
+    await page.reload();
+    await delayWrites(page, DRAFT, ['never', 'never', 'never']);
+    await page.getByLabel('你的回答').fill('來不及存');
+    await leave(page);
+    await page.getByRole('link', { name: '繼續作答' }).click();
+    await expect(notice(page)).toBeVisible({ timeout: 8000 });
+    await expect(page.getByText('第 2 題 / 共 3 題')).toBeVisible({ timeout: 12_000 });
+    await expect(page.getByLabel('你的回答')).toHaveValue('');
+    await expect(page.getByLabel('你的回答')).toBeEditable();
+  });
+
+  test('「下一題」還在送時離開再回來：等送完，看到的是下一題', async ({ page }) => {
+    await begin(page, '送出中職位');
+    await delayWrites(page, /\/answers$/, [7500]);
+    await page.getByLabel('你的回答').fill('第一題的回答');
+    await page.getByRole('button', { name: '下一題' }).click();
+    await leave(page);
+    await page.getByRole('link', { name: '繼續作答' }).click();
+    await expect(page.getByText('第 1 題 / 共 3 題')).toBeVisible();
+    await expect(notice(page)).toBeVisible({ timeout: 7000 });
+    await expect(page.getByLabel('你的回答')).toHaveCount(0);
+    await expect(page.getByText('第 2 題 / 共 3 題')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByLabel('你的回答')).toHaveValue('');
+  });
 });

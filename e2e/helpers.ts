@@ -310,3 +310,29 @@ export async function expireCurrentQuestionIn(email: string, seconds: number): P
     await client.end();
   }
 }
+
+/** 直接問伺服器目前這題的草稿（用登入中的身分）。 */
+export async function serverDraft(page: Page, interviewId: string): Promise<string> {
+  const view = await (await page.request.get(`/api/interviews/${interviewId}`)).json();
+  return view.current.draft;
+}
+
+export type HeldWrite = { body: string; url: string; done: boolean };
+
+/**
+ * 控制某個寫入請求多久後才送到伺服器：第 n 個請求延遲 delays[n] 毫秒，
+ * 'never' 是一直沒有回應，沒列到的不延遲。回傳每個請求的內容與是否已經有回應。
+ */
+export async function delayWrites(page: Page, url: RegExp, delays: (number | 'never')[]) {
+  const writes: HeldWrite[] = [];
+  await page.route(url, async (route) => {
+    const write = { body: route.request().postData()!, url: route.request().url(), done: false };
+    const delay = delays[writes.push(write) - 1] ?? 0;
+    if (delay === 'never') return;
+    await new Promise((r) => setTimeout(r, delay));
+    const response = await route.fetch().catch(() => null);
+    write.done = response !== null;
+    if (response) await route.fulfill({ response }).catch(() => undefined);
+  });
+  return writes;
+}

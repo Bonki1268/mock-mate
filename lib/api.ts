@@ -35,6 +35,9 @@ export async function api<T = { ok: true }>(
       signal: opts.signal,
     });
   } catch {
+    if ((opts.signal?.reason as { name?: string } | undefined)?.name === 'TimeoutError') {
+      throw new ApiError('系統太久沒有回應，請再試一次。', 'timeout', 0);
+    }
     throw new ApiError('連不上系統，請檢查網路後再試一次。', 'network', 0);
   }
   const data = await res.json().catch(() => null);

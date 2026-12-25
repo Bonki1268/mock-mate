@@ -8,7 +8,8 @@ import { answerDeadline, syncInterview } from '@/server/services/interview-sync'
 import { stripHidden } from '@/shared/security/normalize';
 import { getSetting } from '@/server/settings/service';
 import { isUnfinished, UNFINISHED } from '@/shared/interviews/status';
-import type { AnswerResult, DraftResult, InterviewView } from '@/shared/interviews/view';
+import type { AnswerResult, InterviewView } from '@/shared/interviews/view';
+import { nextVersion, type SaveResult } from '@/shared/save-result';
 import { hasLocalStep } from '@/shared/schemas/ai';
 import { isOverBudget } from '@/server/ai/budget';
 import type { AnswerInput, DraftInput } from '@/shared/schemas/interviews';
@@ -94,6 +95,7 @@ export function getInterview(
         content: question.content,
         deadline: answerDeadline(shownAt, limitSeconds)!.toISOString(),
         draft: question.answer?.rawText ?? '',
+        draftVersion: question.answer?.draftSavedAt?.toISOString() ?? null,
       },
     };
   });
@@ -108,26 +110,35 @@ async function lateRequest(tx: Tx, interview: Interview, seq: number): Promise<b
   return question?.answer?.autoSubmitted === true;
 }
 
-/** PUT draft：只存目前題目的草稿；截止後送達的請求不覆寫內容（INT-08）。 */
+/**
+ * PUT draft：只存目前題目的草稿；截止後送達的請求不覆寫內容（INT-08）。
+ * 帶了版本但已經過期的請求也不覆寫，回傳目前的版本。
+ */
 export function saveDraft(
   studentId: string,
   id: string,
   input: DraftInput,
   now = new Date(),
-): Promise<DraftResult> {
+): Promise<SaveResult> {
   return withInterview(studentId, id, now, async (tx, interview) => {
     const current = interview.status === 'in_progress' ? await findCurrent(tx, id) : null;
     if (!current || input.seq < current.seq) return { saved: false };
     if (input.seq > current.seq || !current.shownAt) {
       throw new AppError('conflict', WRONG_QUESTION);
     }
+    const previous = current.answer?.draftSavedAt ?? null;
+    const version = previous?.toISOString() ?? null;
+    if (input.base !== undefined && input.base !== version) {
+      return { saved: false, conflict: { version } };
+    }
     const rawText = stripHidden(input.text, await getSetting('answer_max_chars', tx));
+    const draftSavedAt = nextVersion(now, previous);
     await tx.answer.upsert({
       where: { questionId: current.id },
-      create: { questionId: current.id, rawText, draftSavedAt: now },
-      update: { rawText, draftSavedAt: now },
+      create: { questionId: current.id, rawText, draftSavedAt },
+      update: { rawText, draftSavedAt },
     });
-    return { saved: true };
+    return { saved: true, version: draftSavedAt.toISOString() };
   });
 }
 
