@@ -136,3 +136,24 @@ test('同一頁存一區，另一區還沒存的內容留著，存完的那一�
     for (const key of ['backup_keep_count', 'smtp_user', 'mail_templates']) await resetSetting(key);
   }
 });
+
+test('信件範本有未儲存的修改時，切換分頁或選單前會先詢問', async ({ page }) => {
+  await signIn(page, ADMIN.email, ADMIN.password);
+  await page.goto('/admin/settings?tab=mail');
+  const subject = page.getByRole('group', { name: '驗證信箱' }).getByLabel('標題');
+  await subject.fill('還沒存的標題');
+
+  const dialog = page.getByRole('dialog');
+  await page.getByRole('link', { name: '費用' }).click();
+  await expect(dialog.getByText('你有還沒儲存的修改')).toBeVisible();
+  await dialog.getByRole('button', { name: '取消' }).click();
+  await expect(page).toHaveURL(/tab=mail$/);
+  await expect(subject).toHaveValue('還沒存的標題');
+
+  await page
+    .getByRole('navigation', { name: '後台選單' })
+    .getByRole('link', { name: '備用題庫' })
+    .click();
+  await dialog.getByRole('button', { name: '離開並放棄修改' }).click();
+  await expect(page).toHaveURL(/\/admin\/fallback$/);
+});
