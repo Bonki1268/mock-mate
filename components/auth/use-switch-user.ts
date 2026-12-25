@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
+import { clearWrites } from '@/lib/latest-write';
 
 /**
  * 登入與登出後換頁。兩者都不會整頁重新載入，所以先清掉前一位使用者的查詢快取，
@@ -11,6 +12,7 @@ export function useSwitchUser(): (to: string) => void {
   const router = useRouter();
   const queries = useQueryClient();
   return (to) => {
+    clearWrites();
     queries.clear();
     router.replace(to);
     router.refresh();

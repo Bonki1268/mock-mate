@@ -356,3 +356,26 @@ describe('只有本人能存取', () => {
     expect(await shownAt(id, 1)).toBeNull();
   });
 });
+
+describe('草稿的版本', () => {
+  it('版本過期的寫入不存並回傳目前的版本，晚到的舊請求蓋不掉新內容', async () => {
+    const { student, id } = await setup();
+    const first = await getInterview(student.id, id, at(0));
+    expect(first).toMatchObject({ current: { draftVersion: null } });
+    const save = (text: string, base: string | null, s: number) =>
+      saveDraft(student.id, id, { seq: 1, text, base }, at(s));
+    const saved = await save('NEW', null, 5);
+    expect(saved).toEqual({ saved: true, version: at(5).toISOString() });
+    // 舊請求和 NEW 看到的是同一個版本，比較晚到
+    expect(await save('OLD', null, 6)).toEqual({
+      saved: false,
+      conflict: { version: at(5).toISOString() },
+    });
+    // 同一毫秒再存一次，版本仍然不同
+    const again = await save('NEWER', at(5).toISOString(), 5);
+    expect(again).toEqual({ saved: true, version: new Date(at(5).getTime() + 1).toISOString() });
+    expect(await getInterview(student.id, id, at(7))).toMatchObject({
+      current: { draft: 'NEWER', draftVersion: (again as { version: string }).version },
+    });
+  });
+});

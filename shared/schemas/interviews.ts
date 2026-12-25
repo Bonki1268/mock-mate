@@ -7,7 +7,10 @@ export type StartInterview = z.infer<typeof StartInterview>;
 const AnswerText = z.string().max(100_000);
 const Seq = z.number().int().min(1);
 
-export const DraftInput = z.object({ seq: Seq, text: AnswerText });
+// 畫面讀到的版本；和伺服器目前的不同就不存，晚到的舊請求才蓋不掉新內容。沒帶就不檢查。
+const Base = z.iso.datetime().nullable().optional();
+
+export const DraftInput = z.object({ seq: Seq, text: AnswerText, base: Base });
 export type DraftInput = z.infer<typeof DraftInput>;
 
 export const AnswerInput = z.object({ seq: Seq, text: AnswerText });
@@ -32,5 +35,6 @@ export const RatingInput = z.object({
     .trim()
     .max(RATING_COMMENT_MAX, `意見最多 ${RATING_COMMENT_MAX} 個字。`)
     .optional(),
+  base: Base,
 });
 export type RatingInput = z.infer<typeof RatingInput>;

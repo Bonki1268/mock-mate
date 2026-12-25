@@ -6,6 +6,8 @@ export type CurrentQuestion = {
   /** 截止時間，ISO 格式；倒數以伺服器的 now 與它計算，重新整理不會重設。 */
   deadline: string;
   draft: string;
+  /** 草稿的版本，存草稿時要帶回來；還沒存過是 null。 */
+  draftVersion: string | null;
 };
 
 /** GET /interviews/:id 的回應；只有作答中才有題目。 */
@@ -25,7 +27,6 @@ export type InterviewView = {
   | { status: Exclude<InterviewStatus, 'in_progress'> }
 );
 
-export type DraftResult = { saved: boolean };
 export type AnswerResult = { accepted: boolean; status: InterviewStatus };
 
 export type PositionCard = {

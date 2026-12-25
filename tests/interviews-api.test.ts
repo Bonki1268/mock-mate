@@ -131,7 +131,7 @@ describe('開始與作答', () => {
         jsonRequest('/x', { seq, text: `草稿${seq}` }, { cookie, method: 'PUT' }),
         params(id),
       );
-      expect(await json(draft)).toEqual({ saved: true });
+      expect(await json(draft)).toMatchObject({ saved: true });
       const next = await answersRoute(
         jsonRequest('/x', { seq, text: `答案${seq}` }, { cookie }),
         params(id),
