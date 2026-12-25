@@ -88,6 +88,10 @@
       select::picker-icon {
         display: none;
       }
+      /* 篩選列用系統清單：欄寬固定不隨選擇改變，長名稱單行顯示「…」 */
+      form[role='search'] select {
+        appearance: none;
+      }
       ::picker(select) {
         /* 下方放得下就往下開，放不下才往上 */
         position-try-order: normal;
