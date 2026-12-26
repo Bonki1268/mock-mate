@@ -2,14 +2,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api';
 import {
   clearWrites,
-  keepMine,
+  discardLatest,
+  holdOwn,
+  reloadLatest,
   retryLatest,
   saveLatest,
   settleWrites,
-  takeTheirs,
   writeSettled,
   WRITE_TIMEOUT_MS,
+  type Entry,
 } from '@/lib/latest-write';
+import { ownCopies } from '@/lib/own-copies';
 import type { SaveResult } from '@/shared/save-result';
 
 type Call = {
@@ -30,6 +33,7 @@ const send = (value: string, base: string | null, signal: AbortSignal) =>
 const save = (value: string, options = {}) =>
   saveLatest('k', value, { value: '', version: 'v0' }, { send }, options);
 const flush = () => vi.advanceTimersByTimeAsync(0);
+const copies = () => ownCopies().map((c) => c.value);
 const sent = () => calls.map((c) => [c.value, c.base]);
 
 beforeEach(() => {
@@ -111,40 +115,68 @@ describe('saveLatest', () => {
     expect(await settleWrites(1000)).toBe(true);
   });
 
-  it('伺服器上是別的內容時停下來，不自動覆蓋；選了才送或改用對方的', async () => {
+  describe('伺服器上是別的內容', () => {
     const conflict = { version: 'v5', value: '別的分頁' };
-    save('A');
-    calls[0]!.resolve({ saved: false, conflict });
-    expect(await writeSettled('k')).toMatchObject({
-      value: 'A',
-      status: 'conflict',
-      theirs: '別的分頁',
+    const now = () => writeSettled<string>('k');
+    beforeEach(async () => {
+      save('A');
+      calls[0]!.resolve({ saved: false, conflict });
+      await flush();
     });
-    save('A2');
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(calls).toHaveLength(1);
-    expect(await settleWrites(1000)).toBe(false);
-    keepMine('k');
-    expect(sent()[1]).toEqual(['A2', 'v5']);
-    calls[1]!.resolve({ saved: false, conflict: { version: 'v6', value: '又改了' } });
-    await flush();
-    // 選之前又被改過：不採用看到的那份，換成最新的請使用者重選
-    const read = (value: string, version: string) => async () => ({ value, version });
-    expect(await takeTheirs('k', read('第三版', 'v7'))).toBe('changed');
-    expect(await writeSettled('k')).toMatchObject({
-      value: 'A2',
-      status: 'conflict',
-      theirs: '第三版',
+
+    it('停下來，什麼都不再送出；自己的留一份，以畫面上最後的為準', async () => {
+      expect(await now()).toMatchObject({ value: 'A', status: 'conflict' });
+      holdOwn('k', 'A2');
+      save('A3');
+      save('A3', { force: true, urgent: true });
+      retryLatest('k');
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await settleWrites(1000)).toBe(false);
+      expect(calls).toHaveLength(1);
+      expect(await now()).toMatchObject({ value: 'A2', status: 'conflict' });
+      expect(copies()).toEqual(['A2']);
     });
-    await expect(takeTheirs('k', () => Promise.reject(new Error('斷線')))).rejects.toThrow();
-    expect(await writeSettled('k')).toMatchObject({ value: 'A2', status: 'conflict' });
-    expect(await takeTheirs('k', read('第三版', 'v7'))).toBe('taken');
-    expect(await writeSettled('k')).toMatchObject({
-      value: '第三版',
-      status: 'saved',
-      version: 'v7',
+
+    it('重新載入失敗維持衝突，可以再試；成功後以讀到的為準，接著用新版本存', async () => {
+      await reloadLatest('k', () => Promise.reject(new ApiError('斷線', 'network', 0)));
+      expect(await now()).toMatchObject({ value: 'A', status: 'conflict', reloading: false });
+      expect((await now())?.error?.message).toBe('斷線');
+
+      let respond!: (entry: Entry<string>) => void;
+      const read = vi.fn(() => new Promise<Entry<string>>((resolve) => (respond = resolve)));
+      const reloading = reloadLatest('k', read);
+      await reloadLatest('k', read);
+      expect(read).toHaveBeenCalledTimes(1);
+      save('讀取期間');
+      expect(await now()).toMatchObject({ value: 'A', status: 'conflict', reloading: true });
+      respond({ value: '第三版', version: 'v7' });
+      await reloading;
+      expect(await now()).toMatchObject({ value: '第三版', status: 'saved', version: 'v7' });
+      expect(calls).toHaveLength(1);
+      expect(copies()).toEqual(['A']);
+      save('接著改');
+      expect(sent()[1]).toEqual(['接著改', 'v7']);
     });
-    expect(calls).toHaveLength(2);
+
+    it('衝突的內容其實已經交出就不用留；換使用者後全部清掉，晚到的讀取不算數', async () => {
+      let respond!: (entry: Entry<string>) => void;
+      const reloading = reloadLatest(
+        'k',
+        () => new Promise<Entry<string>>((resolve) => (respond = resolve)),
+      );
+      clearWrites();
+      expect(copies()).toEqual([]);
+      respond({ value: '第三版', version: 'v7' });
+      await reloading;
+      expect(await now()).toBeUndefined();
+
+      save('B');
+      calls[1]!.resolve({ saved: false, conflict });
+      await flush();
+      expect(copies()).toEqual(['B']);
+      discardLatest('k', 'B');
+      expect(copies()).toEqual([]);
+    });
   });
 
   it('urgent 不等前一筆；新的先存好時，舊的結果不影響', async () => {

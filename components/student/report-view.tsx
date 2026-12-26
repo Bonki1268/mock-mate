@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -11,12 +11,13 @@ import { Card, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/toast';
 import { api, ApiError } from '@/lib/api';
-import { keepMine, saveLatest, useLatestWrite, writeSettled, type Entry } from '@/lib/latest-write';
+import { holdOwn, saveLatest, useLatestWrite, writeSettled, type Entry } from '@/lib/latest-write';
 import type { ReportView } from '@/shared/interviews/report';
 import type { SaveResult } from '@/shared/save-result';
 import { RATING_COMMENT_MAX, type RatingValue } from '@/shared/schemas/interviews';
+import { OwnCopies } from './copy-box';
 import { LostAnswers } from './lost-answers';
-import { ConflictNotice, SavingNotice, useSavedEntry } from './saved-entry';
+import { ConflictNotice, SavingNotice, useSavedEntry, type ShownEntry } from './saved-entry';
 
 const POLL_MS = 1000;
 type Scored = Extract<ReportView, { status: 'scored' }>;
@@ -198,11 +199,26 @@ function Rating({ id, report, refresh }: { id: string; report: Scored; refresh: 
       : null;
   }, [refresh]);
   const entry = useSavedEntry({ writeKey, server: ratingOf(report), read });
-  if (entry) return <RatingForm id={id} writeKey={writeKey} entry={entry} />;
+  const own = (
+    <OwnCopies<RatingValue>
+      writeKey={writeKey}
+      title={(value) => `你在這裡選的沒有存進去。你原本選的是 ${value.rating} 分。`}
+      label="你在這裡寫的意見"
+      textOf={(value) => value.comment.trim()}
+    />
+  );
+  if (entry) {
+    return (
+      <RatingForm key={entry.reloadId} id={id} writeKey={writeKey} entry={entry}>
+        {own}
+      </RatingForm>
+    );
+  }
   return (
     <Card className="flex flex-col gap-4">
       <CardTitle>這份報告對你有幫助嗎？</CardTitle>
       <SavingNotice writeKey={writeKey} reread={() => undefined} />
+      {own}
     </Card>
   );
 }
@@ -211,17 +227,28 @@ function RatingForm({
   id,
   writeKey,
   entry,
+  children,
 }: {
   id: string;
   writeKey: string;
-  entry: Entry<RatingValue>;
+  entry: ShownEntry<RatingValue>;
+  children: React.ReactNode;
 }) {
   const toast = useToast();
   const [rating, setRating] = useState(entry.value.rating);
   const [comment, setComment] = useState(entry.value.comment);
   const write = useLatestWrite<RatingValue>(writeKey);
+  const scoreRef = useRef<HTMLButtonElement>(null);
+  const conflict = write?.status === 'conflict';
+  useEffect(() => {
+    if (conflict) holdOwn(writeKey, { rating, comment });
+  }, [conflict, writeKey, rating, comment]);
+  // 按下的按鈕換掉了，鍵盤焦點接到目前的分數；學生已經移到別處就不搶。
+  useEffect(() => {
+    if (entry.reloaded && document.activeElement === document.body) scoreRef.current?.focus();
+  }, [entry]);
   const submit = useMutation({
-    mutationFn: async (mine: boolean) => {
+    mutationFn: async () => {
       // 每次按都送：別的分頁可能改過，只看這裡的紀錄不能說已經送出。
       saveLatest(
         writeKey,
@@ -237,7 +264,6 @@ function RatingForm({
         },
         { force: true },
       );
-      if (mine) keepMine(writeKey);
       const result = await writeSettled<RatingValue>(writeKey);
       return result?.status === 'saved';
     },
@@ -253,6 +279,8 @@ function RatingForm({
         {[1, 2, 3, 4, 5].map((n) => (
           <Button
             key={n}
+            ref={rating === n ? scoreRef : undefined}
+            disabled={conflict}
             type="button"
             audience="student"
             variant={rating === n ? 'primary' : 'secondary'}
@@ -271,30 +299,23 @@ function RatingForm({
         <Textarea
           value={comment}
           maxLength={RATING_COMMENT_MAX}
+          disabled={conflict}
           onChange={(e) => setComment(e.target.value)}
         />
       </label>
-      {write?.status === 'conflict' && write.theirs && (
-        <ConflictNotice
-          writeKey={writeKey}
-          title="另一個分頁改過這份評價。"
-          theirs={write.theirs}
-          describe={(value) => `${value.rating} 分${value.comment && `，${value.comment}`}`}
-          read={async (signal) => {
-            const latest = await api<ReportView>(`/api/interviews/${id}/report`, {
-              method: 'GET',
-              signal,
-            });
-            if (latest.status === 'scored') return ratingOf(latest);
-            throw new ApiError('報告現在不能評價。', 'conflict', 409);
-          }}
-          onKeepMine={() => submit.mutate(true)}
-          onTaken={(value) => {
-            setRating(value.rating);
-            setComment(value.comment);
-          }}
-        />
-      )}
+      <ConflictNotice
+        writeKey={writeKey}
+        title="另一個分頁改過這份評價，這裡先停用。"
+        read={async (signal) => {
+          const latest = await api<ReportView>(`/api/interviews/${id}/report`, {
+            method: 'GET',
+            signal,
+          });
+          if (latest.status === 'scored') return ratingOf(latest);
+          throw new ApiError('報告現在不能評價。', 'conflict', 409);
+        }}
+      />
+      {children}
       {write?.status === 'failed' && (
         <Alert variant="error">
           {write.error && write.error.status > 0 && write.error.status < 500
@@ -306,8 +327,8 @@ function RatingForm({
         <Button
           audience="student"
           loading={submit.isPending}
-          disabled={rating === 0 || write?.status === 'conflict'}
-          onClick={() => submit.mutate(false)}
+          disabled={rating === 0 || conflict}
+          onClick={() => submit.mutate()}
         >
           {entry.value.rating === 0 && !submit.data ? '送出評價' : '更新評價'}
         </Button>

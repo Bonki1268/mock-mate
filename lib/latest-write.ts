@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { ApiError } from '@/lib/api';
+import { clearCopies, dropCopy, keepCopy, ownCopies, useOwnCopies } from '@/lib/own-copies';
 import type { SaveResult } from '@/shared/save-result';
 
 /**
@@ -10,7 +11,8 @@ import type { SaveResult } from '@/shared/save-result';
  * 平常一次只送一筆，等待中的只留最新一份；快到截止時（urgent）不等前一筆，直接送最新的。
  *
  * 版本不符時看伺服器目前的內容：是這個分頁送過或讀到的，就用新版本接著送；
- * 不是，代表別的分頁改過，停下來讓使用者選（keepMine、takeTheirs），不自動覆蓋。
+ * 不是，代表別的分頁改過：停在 conflict，什麼都不再送出，直到 reloadLatest 重新讀取。
+ * 使用者自己的內容另外留在 own-copies。
  */
 
 // 正常不到 1 秒；15 秒留給很慢的網路，也讓每題的作答時間內還來得及重試。
@@ -25,13 +27,17 @@ export type LatestWrite<T> = {
   /** 最近一次從伺服器確認的版本。 */
   version: string | null;
   /**
-   * failed：內容還留著，會自動再試。conflict：別的分頁改過，等使用者選。
+   * failed：內容還留著，會自動再試。conflict：別的分頁改過，鎖住等重新載入。
    * closed：伺服器不再接受（例如這題已經交出）。
    */
   status: 'saving' | 'saved' | 'failed' | 'conflict' | 'closed';
   error: ApiError | null;
-  /** conflict 是伺服器目前的內容；closed 是實際交出的內容。 */
+  /** closed 時是實際交出的內容。 */
   theirs?: T;
+  /** conflict 時正在重新讀取。 */
+  reloading?: boolean;
+  /** 最近一次重新載入的編號；換了就代表畫面要從 value 重新開始。 */
+  reloadId?: number;
 };
 
 export type Sender<T> = {
@@ -56,6 +62,7 @@ type Write = {
 
 const writes = new Map<string, Write>();
 const listeners = new Set<() => void>();
+let reloads = 0;
 let snapshot: [string, LatestWrite<unknown>][] = [];
 
 function subscribe(listener: () => void) {
@@ -72,6 +79,9 @@ function update(w: Write, patch: Partial<LatestWrite<unknown>>) {
   w.write = { ...w.write, ...patch };
   changed();
 }
+
+const toApiError = (e: unknown) =>
+  e instanceof ApiError ? e : new ApiError('系統發生問題，請稍後再試。', 'internal_error', 500);
 
 function sameValue(w: Write, a: unknown, b: unknown): boolean {
   const { normalize = (v: unknown) => v } = w.sender;
@@ -97,6 +107,10 @@ function confirm(w: Write, known: Entry<unknown>) {
   update(w, { version: known.version });
 }
 
+// 衝突期間版本不會變，所以同一次衝突只會有一份。
+const copyId = (w: Write) => `${w.key}|${w.write.version}`;
+const keepOwn = (w: Write) => keepCopy({ id: copyId(w), key: w.key, value: w.write.value });
+
 function cancelAll(w: Write) {
   clearTimeout(w.retry);
   w.retry = undefined;
@@ -120,8 +134,7 @@ async function send(w: Write): Promise<void> {
   try {
     outcome = await w.sender.send(request.value, w.known.version, request.abort.signal);
   } catch (e) {
-    outcome =
-      e instanceof ApiError ? e : new ApiError('系統發生問題，請稍後再試。', 'internal_error', 500);
+    outcome = toApiError(e);
   } finally {
     clearTimeout(timer);
   }
@@ -156,7 +169,8 @@ function settle(w: Write, request: Request, outcome: SaveResult<unknown> | ApiEr
       if (!mine) {
         cancelAll(w);
         w.known = theirs;
-        update(w, { status: 'conflict', theirs: theirs.value, version: theirs.version });
+        update(w, { status: 'conflict', version: theirs.version, error: null });
+        keepOwn(w);
         return;
       }
       confirm(w, theirs);
@@ -166,7 +180,6 @@ function settle(w: Write, request: Request, outcome: SaveResult<unknown> | ApiEr
     update(w, { status: 'closed', theirs: outcome.closed?.value });
     return;
   }
-  if (w.write.status === 'conflict') return;
   if (sameValue(w, w.write.value, w.known.value) && w.unconfirmed.length === 0) {
     update(w, { status: 'saved', error: null });
   } else if (!onTheWay(w)) {
@@ -203,10 +216,11 @@ export function saveLatest<T>(
     if (!force && sameValue(w, value, seen.value)) return;
     writes.set(key, w);
   }
+  if (w.write.status === 'conflict') return;
   const edited = !sameValue(w, value, w.write.value);
   w.write = { ...w.write, value };
-  // 等使用者選，或已經不接受：只記住最新的內容。
-  if (w.write.status === 'conflict' || w.write.status === 'closed') return changed();
+  // 已經不接受：只記住最新的內容。
+  if (w.write.status === 'closed') return changed();
   if (onTheWay(w)) return update(w, { status: 'saving' });
   if (!edited && w.retry && !urgent && !force) return changed();
   if (
@@ -229,43 +243,48 @@ export function retryLatest(key: string): void {
   void send(w);
 }
 
-/** 使用者選了自己的：接在看到的那個版本後面送出；期間又有人改過，伺服器會再回報衝突。 */
-export function keepMine(key: string): void {
+/** 衝突時畫面上可能有還沒交給 saveLatest 的字：以畫面上的為準，留一份給使用者。 */
+export function holdOwn<T>(key: string, value: T): void {
   const w = writes.get(key);
-  if (w?.write.status !== 'conflict') return;
-  w.unconfirmed = [];
-  w.write = { ...w.write, theirs: undefined };
-  void send(w);
+  if (w?.write.status !== 'conflict' || sameValue(w, value, w.write.value)) return;
+  update(w, { value });
+  keepOwn(w);
 }
 
 /**
- * 使用者選了對方的。畫面上那份可能已經過期，所以先重新讀取：
- * taken 和看到的一樣，改用它；changed 又被改過，仍是衝突，附上新的內容讓使用者重選。
- * 讀取失敗時丟出錯誤，衝突維持原狀。
+ * 解除衝突的唯一方式：重新讀取伺服器，以讀到的為準。狀態放在這裡而不是元件裡，
+ * 讀取期間離開再返回仍然是衝突；讀取失敗也維持衝突，可以再試。
  */
-export async function takeTheirs<T>(
+export async function reloadLatest<T>(
   key: string,
-  read: () => Promise<Entry<T>>,
-): Promise<'taken' | 'changed'> {
+  read: (signal: AbortSignal) => Promise<Entry<T>>,
+): Promise<void> {
   const w = writes.get(key);
-  const fresh = await read();
-  if (!w || writes.get(key) !== w || w.write.status !== 'conflict') return 'changed';
-  const same = sameValue(w, fresh.value, w.write.theirs);
+  if (w?.write.status !== 'conflict' || w.write.reloading) return;
+  update(w, { reloading: true, error: null });
+  let fresh: Entry<T>;
+  try {
+    fresh = await read(AbortSignal.timeout(WRITE_TIMEOUT_MS));
+  } catch (e) {
+    if (writes.get(key) === w) update(w, { reloading: false, error: toApiError(e) });
+    return;
+  }
+  if (writes.get(key) !== w) return;
   w.known = fresh;
   w.unconfirmed = [];
-  if (same) {
-    const { value, version } = fresh;
-    update(w, { value, version, status: 'saved', error: null, theirs: undefined });
-    return 'taken';
-  }
-  update(w, { theirs: fresh.value, version: fresh.version });
-  return 'changed';
+  reloads += 1;
+  update(w, { ...fresh, status: 'saved', reloading: false, reloadId: reloads });
 }
 
-/** 內容已經用別的方式送出，或畫面重新讀過伺服器的內容：不再需要這筆紀錄。 */
-export function discardLatest(key: string): void {
+/**
+ * 內容已經用別的方式送出（delivered），或畫面重新讀過伺服器的內容：不再需要這筆紀錄。
+ * 送出的就是衝突時留下的那份時，也不用再留給使用者。
+ */
+export function discardLatest(key: string, delivered?: unknown): void {
   const w = writes.get(key);
   if (!w) return;
+  const sent = delivered !== undefined && sameValue(w, delivered, w.write.value);
+  if (w.write.status === 'conflict' && sent) dropCopy(copyId(w));
   cancelAll(w);
   writes.delete(key);
   changed();
@@ -275,12 +294,13 @@ export function discardLatest(key: string): void {
 export function clearWrites(): void {
   writes.forEach(cancelAll);
   writes.clear();
+  clearCopies();
   changed();
 }
 
-const unsaved = () => snapshot.some(([, w]) => w.status !== 'saved' && w.status !== 'closed');
+const unsaved = () => snapshot.some(([, w]) => w.status === 'saving' || w.status === 'failed');
 
-/** 等所有內容存完，最多等 limitMs；回傳是不是都存好了。之前失敗的馬上再試一次。 */
+/** 等所有內容存完，最多等 limitMs；回傳是不是都存好了，也沒有留給使用者複製的內容。之前失敗的馬上再試一次。 */
 export async function settleWrites(limitMs: number): Promise<boolean> {
   for (const [key, w] of writes) if (w.write.status === 'failed') retryLatest(key);
   const saving = () => snapshot.some(([, w]) => w.status === 'saving');
@@ -297,7 +317,7 @@ export async function settleWrites(limitMs: number): Promise<boolean> {
       });
     });
   }
-  return !unsaved();
+  return !unsaved() && ownCopies().length === 0;
 }
 
 /** 等這個 key 有結果（存好、失敗、衝突或不再接受）。 */
@@ -329,4 +349,7 @@ export const useAllWrites = () =>
     () => NONE,
   );
 
-export const useUnsavedWrites = () => useSyncExternalStore(subscribe, unsaved, () => false);
+export function useUnsavedWrites(): boolean {
+  const copies = useOwnCopies();
+  return useSyncExternalStore(subscribe, unsaved, () => false) || copies.length > 0;
+}

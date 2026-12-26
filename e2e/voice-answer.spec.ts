@@ -198,3 +198,27 @@ test('剩 8 秒時等 5.1 秒才拿到麥克風：說明時間不夠並關掉麥
   await expect(page.getByRole('button', { name: '停止錄音' })).toHaveCount(0);
   await expect(page.getByLabel('你的回答')).toHaveValue('打字的部分');
 });
+
+test('錄音時發現別的分頁改過這一題：錄音停止、麥克風關掉，也不能再錄', async ({ page }) => {
+  await setVoiceRoute('whisper-local');
+  const mic = await slowMicrophone(page, 0);
+  await startInterview(page, '錄音衝突');
+  const { origin, pathname } = new URL(page.url());
+  const other = await page.request.put(`/api${pathname}/draft`, {
+    data: { seq: 1, text: '另一個分頁寫的', base: null },
+    headers: { origin },
+  });
+  expect(await other.json()).toMatchObject({ saved: true });
+  await page.getByLabel('你的回答').fill('打字的部分');
+  await page.getByRole('button', { name: '開始錄音' }).click();
+  await expect(page.getByRole('button', { name: '停止錄音' })).toBeVisible();
+
+  // 等自動暫存發現衝突
+  await expect(page.getByText('另一個分頁改過這一題')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('button', { name: '開始錄音' })).toBeDisabled();
+  await expect.poll(mic).toEqual({ requests: 1, states: ['ended'] });
+  await page.getByRole('button', { name: '重新載入' }).click();
+  await expect(page.getByLabel('你的回答')).toHaveValue('另一個分頁寫的');
+  await expect(page.getByLabel('你在這裡寫的內容')).toHaveValue('打字的部分');
+  await expect(page.getByRole('button', { name: '開始錄音' })).toBeEnabled();
+});

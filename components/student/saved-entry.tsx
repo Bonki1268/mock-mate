@@ -1,25 +1,30 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
   discardLatest,
+  reloadLatest,
   retryLatest,
-  takeTheirs,
   useLatestWrite,
-  WRITE_TIMEOUT_MS,
   type Entry,
 } from '@/lib/latest-write';
 
 const SLOW_MS = 5000;
 const REREAD_MS = 3000;
 
+/** 畫面從這份內容開始；reloadId 換了就要整個重新開始（拿來當 key）。 */
+export type ShownEntry<T> = Entry<T> & {
+  reloadId?: number;
+  /** 在這個畫面上按了「重新載入」才換成的。 */
+  reloaded?: boolean;
+};
+
 /**
  * 可以修改的內容剛顯示時要從哪裡開始。上次離開時的寫入還沒存完就先不給（null），
  * 存完後重新讀取再給；存失敗或別的分頁改過，就給記憶體裡那份，由畫面說明狀況。
- * 給了之後不再改變，使用者正在打的字不會被換掉。
+ * 給了之後不再改變，使用者正在打的字不會被換掉；只有衝突後重新載入會換成讀到的內容。
  */
 export function useSavedEntry<T>({
   writeKey,
@@ -33,16 +38,21 @@ export function useSavedEntry<T>({
   read: () => Promise<Entry<T> | null>;
   /** 還有別的寫入會影響這份內容。 */
   busy?: boolean;
-}): Entry<T> | null {
+}): ShownEntry<T> | null {
   const write = useLatestWrite<T>(writeKey);
-  const [entry, setEntry] = useState<Entry<T> | null>(() =>
+  const [entry, setEntry] = useState<ShownEntry<T> | null>(() =>
     !busy && (!write || (write.status === 'saved' && write.version === server.version))
-      ? server
+      ? { ...server, reloadId: write?.reloadId }
       : null,
   );
   const waiting = busy || write?.status === 'saving';
   const kept = !busy && (write?.status === 'failed' || write?.status === 'conflict');
-  if (!entry && kept) setEntry({ value: write.value, version: write.version });
+  const reloadId = write?.reloadId;
+  if (!entry && kept) {
+    setEntry({ value: write.value, version: write.version, reloadId });
+  } else if (entry && write && reloadId !== undefined && reloadId !== entry.reloadId) {
+    setEntry({ value: write.value, version: write.version, reloadId, reloaded: true });
+  }
 
   const reading = !entry && !waiting && !kept;
   useEffect(() => {
@@ -95,69 +105,32 @@ export function SavingNotice({ writeKey, reread }: { writeKey: string; reread: (
   );
 }
 
-/**
- * 別的分頁改過同一份內容：不自動覆蓋，讓使用者選要留哪一份。
- * 選另一份時先重新讀取（read），和這裡顯示的一樣才採用；又被改過就顯示新的，請使用者重選。
- */
+/** 別的分頁改過同一份內容：輸入已經鎖住，只能重新載入。讀取失敗就維持鎖住，可以再試。 */
 export function ConflictNotice<T>({
   writeKey,
   title,
-  theirs,
-  describe,
   read,
-  onKeepMine,
-  onTaken,
 }: {
   writeKey: string;
   title: string;
-  theirs: T;
-  describe: (value: T) => string;
   read: (signal: AbortSignal) => Promise<Entry<T>>;
-  onKeepMine: () => void;
-  onTaken: (value: T) => void;
 }) {
-  const take = useMutation({
-    mutationFn: () => takeTheirs(writeKey, () => read(AbortSignal.timeout(WRITE_TIMEOUT_MS))),
-    onSuccess: (result) => {
-      if (result === 'taken') onTaken(theirs);
-    },
-  });
+  const write = useLatestWrite<T>(writeKey);
+  if (write?.status !== 'conflict') return null;
   return (
-    <Alert variant="warning">
+    <Alert variant="warning" role="alert">
       <div className="flex flex-col gap-3">
-        <p>{title}你在這裡寫的還沒有存，請選擇要用哪一份。</p>
-        {take.data === 'changed' && (
-          <p className="font-medium">另一份剛才又改過，下面是最新的內容，請重新選擇。</p>
-        )}
+        <p>{title}請重新載入最新的內容，再繼續修改。</p>
+        {write.error && <p className="text-danger">還沒有載入。{write.error.message}</p>}
         <div>
-          <p className="text-caption text-ink-soft">另一份的內容</p>
-          <p className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words">
-            {describe(theirs) || '（空白）'}
-          </p>
-        </div>
-        {take.error && (
-          <p role="alert" className="text-danger">
-            讀不到另一份最新的內容，還沒有改用。{take.error.message}
-          </p>
-        )}
-        <div className="flex flex-wrap gap-3">
           <Button
             type="button"
             variant="secondary"
             audience="student"
-            disabled={take.isPending}
-            onClick={onKeepMine}
+            loading={write.reloading}
+            onClick={() => void reloadLatest(writeKey, read)}
           >
-            用這裡的
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            audience="student"
-            loading={take.isPending}
-            onClick={() => take.mutate()}
-          >
-            用另一份
+            重新載入
           </Button>
         </div>
       </div>
