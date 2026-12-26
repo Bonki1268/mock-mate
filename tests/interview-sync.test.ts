@@ -212,6 +212,7 @@ describe('作答', () => {
     await saveDraft(student.id, id, { seq: 1, text: '截止前最後' }, at(200));
     expect(await saveDraft(student.id, id, { seq: 1, text: '太晚了' }, at(LIMIT + 5))).toEqual({
       saved: false,
+      closed: { value: '截止前最後' },
     });
     expect(await answerOf(id, 1)).toMatchObject({ rawText: '截止前最後', autoSubmitted: true });
   });
@@ -226,6 +227,7 @@ describe('作答', () => {
     await getInterview(student.id, id, at(6));
     expect(await saveDraft(student.id, id, { seq: 1, text: '改寫前一題' }, at(7))).toEqual({
       saved: false,
+      closed: { value: '第一題' },
     });
     expect((await answerOf(id, 1))?.rawText).toBe('第一題');
   });
@@ -304,6 +306,7 @@ describe('作答', () => {
     ).rejects.toMatchObject({ code: 'conflict' });
     expect(await saveDraft(student.id, id, { seq: 1, text: '再存' }, at(3))).toEqual({
       saved: false,
+      closed: { value: '完成' },
     });
     expect((await answerOf(id, 1))?.rawText).toBe('完成');
   });
@@ -369,13 +372,19 @@ describe('草稿的版本', () => {
     // 舊請求和 NEW 看到的是同一個版本，比較晚到
     expect(await save('OLD', null, 6)).toEqual({
       saved: false,
-      conflict: { version: at(5).toISOString() },
+      conflict: { version: at(5).toISOString(), value: 'NEW' },
     });
     // 同一毫秒再存一次，版本仍然不同
     const again = await save('NEWER', at(5).toISOString(), 5);
     expect(again).toEqual({ saved: true, version: new Date(at(5).getTime() + 1).toISOString() });
     expect(await getInterview(student.id, id, at(7))).toMatchObject({
       current: { draft: 'NEWER', draftVersion: (again as { version: string }).version },
+    });
+    // 已經交出後才到的暫存：回傳實際交出的內容，不覆寫
+    await submitAnswer(student.id, id, { seq: 1, text: '交出的' }, 'next', at(8));
+    expect(await save('太晚', at(5).toISOString(), 9)).toEqual({
+      saved: false,
+      closed: { value: '交出的' },
     });
   });
 });

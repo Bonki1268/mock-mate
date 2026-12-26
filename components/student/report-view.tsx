@@ -11,17 +11,33 @@ import { Card, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api';
-import { saveLatest, useLatestWrite, writeSettled } from '@/lib/latest-write';
+import {
+  resolveConflict,
+  saveLatest,
+  useLatestWrite,
+  writeSettled,
+  type Entry,
+} from '@/lib/latest-write';
 import type { ReportView } from '@/shared/interviews/report';
 import type { SaveResult } from '@/shared/save-result';
-import { RATING_COMMENT_MAX } from '@/shared/schemas/interviews';
-import { SavingNotice, useSavedEntry, type Entry } from './saved-entry';
+import { RATING_COMMENT_MAX, type RatingValue } from '@/shared/schemas/interviews';
+import { LostAnswers } from './lost-answers';
+import { ConflictNotice, SavingNotice, useSavedEntry } from './saved-entry';
 
 const POLL_MS = 1000;
 type Scored = Extract<ReportView, { status: 'scored' }>;
 
 /** 回饋報告（SCO-03）：所有文字都以純文字顯示（SCO-06），不使用 dangerouslySetInnerHTML。 */
 export function Report({ id }: { id: string }) {
+  return (
+    <div className="flex flex-col gap-6">
+      <LostAnswers id={id} />
+      <ReportBody id={id} />
+    </div>
+  );
+}
+
+function ReportBody({ id }: { id: string }) {
   const router = useRouter();
   const report = useQuery({
     queryKey: ['report', id],
@@ -172,7 +188,6 @@ function ScoredReport({ id, report, refresh }: { id: string; report: Scored; ref
   );
 }
 
-type RatingValue = { rating: number; comment: string };
 const ratingOf = (r: Scored): Entry<RatingValue> => ({
   value: { rating: r.rating ?? 0, comment: r.ratingComment ?? '' },
   version: r.ratingVersion,
@@ -212,14 +227,29 @@ function RatingForm({
   const [comment, setComment] = useState(entry.value.comment);
   const write = useLatestWrite<RatingValue>(writeKey);
   const submit = useMutation({
-    mutationFn: async () => {
-      saveLatest(writeKey, { rating, comment }, entry.version, (value, base, signal) =>
-        api<SaveResult>(`/api/interviews/${id}/rating`, { body: { ...value, base }, signal }),
+    mutationFn: async (keepMine: boolean) => {
+      // 每次按都送：別的分頁可能改過，只看這裡的紀錄不能說已經送出。
+      saveLatest(
+        writeKey,
+        { rating, comment },
+        entry,
+        {
+          send: (value, base, signal) =>
+            api<SaveResult<RatingValue>>(`/api/interviews/${id}/rating`, {
+              body: { ...value, base },
+              signal,
+            }),
+          normalize: (value) => ({ rating: value.rating, comment: value.comment.trim() }),
+        },
+        { force: true },
       );
+      if (keepMine) resolveConflict(writeKey, 'mine');
       const result = await writeSettled<RatingValue>(writeKey);
-      if (result?.error) throw result.error;
+      return result?.status === 'saved';
     },
-    onSuccess: () => toast.success('已送出評價，謝謝你的回饋。'),
+    onSuccess: (saved) => {
+      if (saved) toast.success('已送出評價，謝謝你的回饋。');
+    },
   });
 
   return (
@@ -250,6 +280,18 @@ function RatingForm({
           onChange={(e) => setComment(e.target.value)}
         />
       </label>
+      {write?.status === 'conflict' && write.theirs && (
+        <ConflictNotice
+          title="另一個分頁改過這份評價。"
+          theirs={`${write.theirs.rating} 分${write.theirs.comment && `，${write.theirs.comment}`}`}
+          onKeep={(keep) => {
+            if (keep === 'mine') return submit.mutate(true);
+            setRating(write.theirs!.rating);
+            setComment(write.theirs!.comment);
+            resolveConflict(writeKey, 'theirs');
+          }}
+        />
+      )}
       {write?.status === 'failed' && (
         <Alert variant="error">
           {write.error && write.error.status > 0 && write.error.status < 500
@@ -261,10 +303,10 @@ function RatingForm({
         <Button
           audience="student"
           loading={submit.isPending}
-          disabled={rating === 0}
-          onClick={() => submit.mutate()}
+          disabled={rating === 0 || write?.status === 'conflict'}
+          onClick={() => submit.mutate(false)}
         >
-          {entry.value.rating === 0 && !submit.isSuccess ? '送出評價' : '更新評價'}
+          {entry.value.rating === 0 && !submit.data ? '送出評價' : '更新評價'}
         </Button>
       </div>
     </Card>

@@ -128,7 +128,10 @@ describe('報告評價', () => {
     expect(first.saved).toBe(true);
     expect(first.version).not.toBe(base);
     const late = await rate(cookie, id, { rating: 4, comment: '舊的', base });
-    expect(await late.json()).toEqual({ saved: false, conflict: { version: first.version } });
+    expect(await late.json()).toEqual({
+      saved: false,
+      conflict: { version: first.version, value: { rating: 5, comment: '新的' } },
+    });
     expect(await (await reportRoute(get(cookie), params(id))).json()).toMatchObject({
       rating: 5,
       ratingComment: '新的',

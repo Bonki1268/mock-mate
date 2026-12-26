@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api';
 import {
   clearWrites,
+  resolveConflict,
   retryLatest,
   saveLatest,
   settleWrites,
@@ -14,18 +15,19 @@ type Call = {
   value: string;
   base: string | null;
   signal: AbortSignal;
-  resolve: (r: SaveResult) => void;
+  resolve: (r: SaveResult<string>) => void;
   reject: (e: Error) => void;
 };
 let calls: Call[] = [];
 
 /** 每次送出都停住，由測試決定何時、怎麼回應；中止時和真的 fetch 一樣失敗。 */
 const send = (value: string, base: string | null, signal: AbortSignal) =>
-  new Promise<SaveResult>((resolve, reject) => {
+  new Promise<SaveResult<string>>((resolve, reject) => {
     calls.push({ value, base, signal, resolve, reject });
     signal.addEventListener('abort', () => reject(new ApiError('逾時', 'timeout', 0)));
   });
-const save = (value: string) => saveLatest('k', value, 'v0', send);
+const save = (value: string, options = {}) =>
+  saveLatest('k', value, { value: '', version: 'v0' }, { send }, options);
 const flush = () => vi.advanceTimersByTimeAsync(0);
 const sent = () => calls.map((c) => [c.value, c.base]);
 
@@ -53,15 +55,15 @@ describe('saveLatest', () => {
     ]);
   });
 
-  it('逾時就中止，改送最新的內容；伺服器說版本過期時用目前的版本重送', async () => {
+  it('逾時就中止，改送最新的內容；伺服器回的是自己送過的內容時，用目前的版本重送', async () => {
     save('A');
     save('B');
     await vi.advanceTimersByTimeAsync(WRITE_TIMEOUT_MS);
     expect(calls[0]!.signal.aborted).toBe(true);
     expect(sent()[1]).toEqual(['B', 'v0']);
-    calls[1]!.resolve({ saved: false, conflict: { version: 'vA' } });
+    calls[1]!.resolve({ saved: false, conflict: { version: 'v1', value: 'A' } });
     await flush();
-    expect(sent()[2]).toEqual(['B', 'vA']);
+    expect(sent()[2]).toEqual(['B', 'v1']);
     calls[2]!.resolve({ saved: true, version: 'v2' });
     expect(await writeSettled('k')).toMatchObject({ value: 'B', status: 'saved', version: 'v2' });
   });
@@ -105,6 +107,90 @@ describe('saveLatest', () => {
     clearWrites();
     await vi.advanceTimersByTimeAsync(60_000);
     expect(calls).toHaveLength(2);
+    expect(await settleWrites(1000)).toBe(true);
+  });
+
+  it('伺服器上是別的內容時停下來，不自動覆蓋；選了才送或改用對方的', async () => {
+    const conflict = { version: 'v5', value: '別的分頁' };
+    save('A');
+    calls[0]!.resolve({ saved: false, conflict });
+    expect(await writeSettled('k')).toMatchObject({
+      value: 'A',
+      status: 'conflict',
+      theirs: '別的分頁',
+    });
+    save('A2');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls).toHaveLength(1);
+    expect(await settleWrites(1000)).toBe(false);
+    resolveConflict('k', 'mine');
+    expect(sent()[1]).toEqual(['A2', 'v5']);
+    calls[1]!.resolve({ saved: false, conflict: { version: 'v6', value: '又改了' } });
+    await flush();
+    resolveConflict('k', 'theirs');
+    expect(await writeSettled('k')).toMatchObject({ value: '又改了', status: 'saved' });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('urgent 不等前一筆；新的先存好時，舊的結果不影響', async () => {
+    save('OLD');
+    save('NEW', { urgent: true });
+    save('NEW', { urgent: true });
+    expect(sent()).toEqual([
+      ['OLD', 'v0'],
+      ['NEW', 'v0'],
+    ]);
+    calls[1]!.resolve({ saved: true, version: 'v1' });
+    await flush();
+    calls[0]!.resolve({ saved: false, conflict: { version: 'v1', value: 'NEW' } });
+    await flush();
+    expect(calls).toHaveLength(2);
+    expect(await writeSettled('k')).toMatchObject({ value: 'NEW', status: 'saved', version: 'v1' });
+  });
+
+  it('urgent 時舊的先存好，不論哪個回應先回來，都會補送新的', async () => {
+    for (const oldFirst of [true, false]) {
+      clearWrites();
+      calls = [];
+      save('OLD');
+      save('NEW', { urgent: true });
+      const old = () => calls[0]!.resolve({ saved: true, version: 'v1' });
+      const late = () =>
+        calls[1]!.resolve({ saved: false, conflict: { version: 'v1', value: 'OLD' } });
+      for (const step of oldFirst ? [old, late] : [late, old]) {
+        step();
+        await flush();
+      }
+      expect(sent().slice(2)).toEqual([['NEW', 'v1']]);
+      calls[2]!.resolve({ saved: true, version: 'v2' });
+      expect(await writeSettled('k')).toMatchObject({ value: 'NEW', status: 'saved' });
+    }
+  });
+
+  it('和伺服器上確認過的一樣就不送；曾經送過沒確認的內容時仍要送', async () => {
+    save('');
+    expect(calls).toHaveLength(0);
+    save('A');
+    save('');
+    await vi.advanceTimersByTimeAsync(WRITE_TIMEOUT_MS);
+    // A 可能已經存到，所以改回原本的內容也要送
+    expect(sent()[1]).toEqual(['', 'v0']);
+    calls[1]!.resolve({ saved: true, version: 'v1' });
+    await writeSettled('k');
+    save('');
+    expect(calls).toHaveLength(2);
+    save('', { force: true });
+    expect(calls).toHaveLength(3);
+  });
+
+  it('已經交出時留下最後的內容和實際交出的內容，不再送', async () => {
+    save('A');
+    calls[0]!.resolve({ saved: false, closed: { value: '交出的' } });
+    expect(await writeSettled('k')).toMatchObject({ status: 'closed', theirs: '交出的' });
+    save('B');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls).toHaveLength(1);
+    expect(await writeSettled('k')).toMatchObject({ value: 'B', theirs: '交出的' });
     expect(await settleWrites(1000)).toBe(true);
   });
 });

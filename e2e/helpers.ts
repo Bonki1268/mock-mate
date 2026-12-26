@@ -1,6 +1,6 @@
 import argon2 from 'argon2';
 import pg from 'pg';
-import { test as base, expect, type Locator, type Page } from '@playwright/test';
+import { test as base, expect, type APIResponse, type Locator, type Page } from '@playwright/test';
 import { testDatabaseUrl } from '../tests/database-url';
 import { COHORT, DEPARTMENT } from './global-setup';
 
@@ -317,22 +317,94 @@ export async function serverDraft(page: Page, interviewId: string): Promise<stri
   return view.current.draft;
 }
 
-export type HeldWrite = { body: string; url: string; done: boolean };
+/** 資料庫裡這一題的回答；還沒有任何內容是 null。 */
+export async function dbAnswer(interviewId: string, seq: number) {
+  const client = dbClient();
+  await client.connect();
+  try {
+    const { rows } = await client.query(
+      `SELECT a.raw_text AS text, a.auto_submitted AS auto, a.submitted_at IS NOT NULL AS submitted
+       FROM answers a JOIN interview_questions q ON q.id = a.question_id
+       WHERE q.interview_id = $1 AND q.seq = $2`,
+      [interviewId, seq],
+    );
+    return (rows[0] as { text: string; auto: boolean; submitted: boolean } | undefined) ?? null;
+  } finally {
+    await client.end();
+  }
+}
 
-/**
- * 控制某個寫入請求多久後才送到伺服器：第 n 個請求延遲 delays[n] 毫秒，
- * 'never' 是一直沒有回應，沒列到的不延遲。回傳每個請求的內容與是否已經有回應。
- */
-export async function delayWrites(page: Page, url: RegExp, delays: (number | 'never')[]) {
+/** 資料庫裡這場面試的評價。 */
+export async function dbRating(interviewId: string) {
+  const client = dbClient();
+  await client.connect();
+  try {
+    const { rows } = await client.query(
+      'SELECT rating, rating_comment FROM interviews WHERE id = $1',
+      [interviewId],
+    );
+    return [rows[0].rating, rows[0].rating_comment] as [number | null, string | null];
+  } finally {
+    await client.end();
+  }
+}
+
+export type HeldWrite = {
+  body: { text?: string; [key: string]: unknown };
+  /** 伺服器的回答；還沒送到伺服器是 null。存好要看 result.saved，不是有回應就算。 */
+  result: { saved?: boolean; [key: string]: unknown } | null;
+  /** 讓請求現在送到伺服器。瀏覽器已經中止的也會送到，和真的網路一樣。 */
+  arrive: () => Promise<HeldWrite['result']>;
+  /** 把伺服器的回答交給瀏覽器；瀏覽器已經不等了就沒有作用。 */
+  respond: () => Promise<void>;
+};
+
+/** 攔住寫入請求：held 列出的第幾個（從 0 開始）停住，由測試決定何時送到、何時回應；其他照常。 */
+export async function holdWrites(page: Page, url: RegExp, held: number[]) {
   const writes: HeldWrite[] = [];
   await page.route(url, async (route) => {
-    const write = { body: route.request().postData()!, url: route.request().url(), done: false };
-    const delay = delays[writes.push(write) - 1] ?? 0;
-    if (delay === 'never') return;
-    await new Promise((r) => setTimeout(r, delay));
-    const response = await route.fetch().catch(() => null);
-    write.done = response !== null;
-    if (response) await route.fulfill({ response }).catch(() => undefined);
+    const request = route.request();
+    let response: APIResponse | null = null;
+    const write: HeldWrite = {
+      body: request.postDataJSON(),
+      result: null,
+      arrive: async () => {
+        response = await page.request.fetch(request.url(), {
+          method: request.method(),
+          data: request.postDataJSON(),
+          headers: { origin: new URL(request.url()).origin },
+        });
+        return (write.result = await response.json());
+      },
+      respond: async () => {
+        if (!response) await write.arrive();
+        await route.fulfill({ response: response! }).catch(() => undefined);
+      },
+    };
+    if (!held.includes(writes.push(write) - 1)) await write.respond();
   });
   return writes;
+}
+
+/** 像 holdWrites，但第 n 個請求延遲 delays[n] 毫秒後自己送到並回應；'never' 一直沒有回應。 */
+export async function delayWrites(page: Page, url: RegExp, delays: (number | 'never')[]) {
+  const writes = await holdWrites(
+    page,
+    url,
+    delays.map((_, i) => i),
+  );
+  const push = writes.push.bind(writes);
+  writes.push = (write) => {
+    const delay = delays[writes.length];
+    if (typeof delay === 'number') setTimeout(() => void write.respond(), delay);
+    return push(write);
+  };
+  return writes;
+}
+
+/** 把瀏覽器的時鐘快轉到這題剩下幾秒（要先 page.clock.install）；伺服器的時間不變。 */
+export async function skipToSecondsLeft(page: Page, seconds: number) {
+  const timer = page.getByRole('timer', { name: '剩餘時間' });
+  const [m, s] = (await timer.innerText()).split(':').map(Number);
+  await page.clock.fastForward((m! * 60 + s! - seconds) * 1000);
 }
