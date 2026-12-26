@@ -15,7 +15,7 @@ import { api, ApiError } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import {
   discardLatest,
-  keepMine,
+  holdOwn,
   saveLatest,
   useLatestWrite,
   WRITE_TIMEOUT_MS,
@@ -23,8 +23,9 @@ import {
 } from '@/lib/latest-write';
 import { charCount, truncateChars } from '@/shared/interviews/text';
 import { stripHidden } from '@/shared/security/normalize';
+import { OwnCopies } from './copy-box';
 import { draftKey, LostAnswers } from './lost-answers';
-import { ConflictNotice, SavingNotice, useSavedEntry } from './saved-entry';
+import { ConflictNotice, SavingNotice, useSavedEntry, type ShownEntry } from './saved-entry';
 import { useVoiceAnswer, VoiceControls } from './voice-answer';
 import type { AnswerResult, InterviewView } from '@/shared/interviews/view';
 import type { SaveResult } from '@/shared/save-result';
@@ -206,6 +207,14 @@ function CurrentQuestion({ id, view, receivedAt, refresh, onUnsure }: QuestionPr
   }, [refresh, seq]);
   const submitting = useIsMutating({ mutationKey: ['answer', id, seq] }) > 0;
   const entry = useSavedEntry({ writeKey, server: draftOf(view), read, busy: submitting });
+  const own = (
+    <OwnCopies<string>
+      writeKey={writeKey}
+      title={() => '你在這裡寫的沒有存進去，需要的話可以先複製。'}
+      label="你在這裡寫的內容"
+      textOf={(value) => value}
+    />
+  );
 
   return (
     <div className="flex flex-col gap-4">
@@ -240,6 +249,7 @@ function CurrentQuestion({ id, view, receivedAt, refresh, onUnsure }: QuestionPr
       </div>
       {entry ? (
         <Question
+          key={entry.reloadId}
           id={id}
           view={view}
           refresh={refresh}
@@ -248,11 +258,14 @@ function CurrentQuestion({ id, view, receivedAt, refresh, onUnsure }: QuestionPr
           entry={entry}
           deadlineLocal={deadlineLocal}
           remaining={remaining}
-        />
+        >
+          {own}
+        </Question>
       ) : (
         <Card className="flex flex-col gap-4">
           <h1 className="text-question font-medium">{content}</h1>
           <SavingNotice writeKey={writeKey} reread={refresh} />
+          {own}
         </Card>
       )}
     </div>
@@ -268,11 +281,13 @@ function Question({
   entry,
   deadlineLocal,
   remaining,
+  children,
 }: Omit<QuestionProps, 'receivedAt'> & {
   writeKey: string;
-  entry: Entry<string>;
+  entry: ShownEntry<string>;
   deadlineLocal: number;
   remaining: number;
+  children: React.ReactNode;
 }) {
   const toast = useToast();
   const queries = useQueryClient();
@@ -284,14 +299,28 @@ function Question({
   const [unsure, setUnsure] = useState(false);
   const write = useLatestWrite<string>(writeKey);
   const textRef = useRef(text);
-  const sentRef = useRef(false);
+  // 已經送出，或遇到衝突：這個畫面上的內容不再存。重新載入後是新的畫面。
+  const stoppedRef = useRef(false);
+  const boxRef = useRef<HTMLTextAreaElement>(null);
   const unsureRef = useRef(false);
   const cursorRef = useRef<{ start: number; end: number } | null>(null);
   const expired = remaining <= 0;
+  const conflict = write?.status === 'conflict';
 
   useEffect(() => {
     textRef.current = text;
   }, [text]);
+
+  useEffect(() => {
+    if (!conflict) return;
+    stoppedRef.current = true;
+    holdOwn(writeKey, text);
+  }, [conflict, writeKey, text]);
+
+  // 按下的按鈕換掉了，鍵盤焦點接到回答框；學生已經移到別處就不搶。
+  useEffect(() => {
+    if (entry.reloaded && document.activeElement === document.body) boxRef.current?.focus();
+  }, [entry]);
 
   useEffect(() => {
     if (ready) return;
@@ -303,7 +332,7 @@ function Question({
   // 送出、排隊與重試都在 latest-write；這裡只交出最新的內容，離開頁面後它會繼續存完。
   const saveDraft = useCallback(
     (force = false) => {
-      if (sentRef.current) return;
+      if (stoppedRef.current) return;
       saveLatest(
         writeKey,
         textRef.current,
@@ -382,6 +411,10 @@ function Question({
     remainingMs: remaining,
     onText: insertSpoken,
   });
+  const { cancel: cancelVoice } = voice;
+  useEffect(() => {
+    if (conflict) cancelVoice();
+  }, [conflict, cancelVoice]);
   const voiceOn = view.voice !== null && !voice.blocked;
 
   const submit = useMutation({
@@ -407,8 +440,8 @@ function Question({
       setUnsure(false);
       if (accepted) {
         // 已經送出，不必再存草稿。
-        sentRef.current = true;
-        discardLatest(writeKey);
+        stoppedRef.current = true;
+        discardLatest(writeKey, text);
       }
       // 送出後離開又回來時，這個元件的 refresh 已經沒有作用，所以由快取通知目前的畫面重讀。
       void queries.invalidateQueries({ queryKey: ['interview', id] });
@@ -430,7 +463,6 @@ function Question({
   // 送出成功到換題之間仍算處理中，不能再按一次或改字。
   const sending = submit.isPending || submit.isSuccess;
   const busy = sending || expired;
-  const conflict = write?.status === 'conflict';
   const next = () => {
     if (text.trim() !== '') {
       submit.mutate();
@@ -445,11 +477,12 @@ function Question({
       <Card className="flex flex-col gap-4">
         <h1 className="text-question font-medium">{content}</h1>
         <Textarea
+          ref={boxRef}
           aria-label="你的回答"
           className="min-h-48"
           placeholder="在這裡輸入你的回答。請不要填寫真實姓名、住址等個人資料。"
           value={text}
-          disabled={busy}
+          disabled={busy || conflict}
           onChange={(e) => {
             setText(truncateChars(e.target.value, max));
           }}
@@ -462,7 +495,7 @@ function Question({
         />
         <div className="flex flex-wrap items-center justify-between gap-3 text-caption text-ink-soft">
           <div className="flex flex-wrap items-center gap-3">
-            {voiceOn && <VoiceControls voice={voice} disabled={busy} />}
+            {voiceOn && <VoiceControls voice={voice} disabled={busy || conflict} />}
             <p role="status">
               {write?.status === 'failed'
                 ? '暫存失敗，請檢查網路'
@@ -476,30 +509,22 @@ function Question({
           </p>
         </div>
         {voice.error && <Alert variant="error">{voice.error}</Alert>}
-        {conflict && (
-          <ConflictNotice
-            writeKey={writeKey}
-            title="另一個分頁改過這一題。"
-            theirs={write.theirs ?? ''}
-            describe={(value) => value}
-            read={async (signal) => {
-              const latest = await api<InterviewView>(`/api/interviews/${id}`, {
-                method: 'GET',
-                signal,
-              });
-              if (latest.status === 'in_progress' && latest.current.seq === seq) {
-                return draftOf(latest);
-              }
-              void refresh();
-              throw new ApiError('這一題已經交出。', 'conflict', 409);
-            }}
-            onKeepMine={() => {
-              saveDraft();
-              keepMine(writeKey);
-            }}
-            onTaken={setText}
-          />
-        )}
+        <ConflictNotice
+          writeKey={writeKey}
+          title="另一個分頁改過這一題，這裡先停用。"
+          read={async (signal) => {
+            const latest = await api<InterviewView>(`/api/interviews/${id}`, {
+              method: 'GET',
+              signal,
+            });
+            if (latest.status === 'in_progress' && latest.current.seq === seq) {
+              return draftOf(latest);
+            }
+            void queries.invalidateQueries({ queryKey: ['interview', id] });
+            throw new ApiError('這一題已經交出。', 'conflict', 409);
+          }}
+        />
+        {children}
         {unsure && !sending && (
           <Alert variant="warning">
             還不確定第 {seq} 題有沒有交出，系統正在確認，你也可以再按一次「

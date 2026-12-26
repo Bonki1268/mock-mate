@@ -381,7 +381,8 @@ export async function holdWrites(page: Page, url: RegExp, held: number[]) {
         await route.fulfill({ response: response! }).catch(() => undefined);
       },
     };
-    if (!held.includes(writes.push(write) - 1)) await write.respond();
+    // 測試結束時可能還有一筆在路上；結果沒寫進 result，要看它的測試自己會失敗。
+    if (!held.includes(writes.push(write) - 1)) await write.respond().catch(() => undefined);
   });
   return writes;
 }
@@ -407,4 +408,21 @@ export async function skipToSecondsLeft(page: Page, seconds: number) {
   const timer = page.getByRole('timer', { name: '剩餘時間' });
   const [m, s] = (await timer.innerText()).split(':').map(Number);
   await page.clock.fastForward((m! * 60 + s! - seconds) * 1000);
+}
+
+/** 停住下一次讀取（GET）：到了才算 arrived；release 時才真的去問伺服器，再把結果交給畫面。 */
+export async function holdNextRead(page: Page, url: RegExp) {
+  let arrived = false;
+  let release!: () => void;
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route(
+    url,
+    async (route) => {
+      arrived = true;
+      await released;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  return { arrived: () => arrived, release };
 }

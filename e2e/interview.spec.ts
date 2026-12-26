@@ -5,6 +5,7 @@ import {
   doubleTap,
   expect,
   expireCurrentQuestionIn,
+  holdNextRead,
   holdWrites,
   seedPosition,
   seedStudent,
@@ -14,7 +15,7 @@ import {
   skipToSecondsLeft,
   test,
 } from './helpers';
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 
 const PASSWORD = 'student password 9';
 
@@ -522,91 +523,165 @@ test.describe('截止前、兩個分頁與送出結果不明', () => {
     expect(await expire(page, email, id)).toEqual({ text: 'NEW', auto: true, submitted: true });
   });
 
-  for (const keep of ['用另一份', '用這裡的'] as const) {
-    test(`另一個分頁改過同一題：晚到的舊內容不會自動蓋掉，讓學生選（${keep}）`, async ({
-      page,
-      context,
-    }) => {
-      await begin(page, '兩個分頁職位');
-      const id = idOf(page);
-      const other = await context.newPage();
-      await other.goto(`/interviews/${id}`);
-      const writes = await holdWrites(page, DRAFT, [0]);
-      await answerBox(page).fill('staleA');
-      await leave(page);
-      await expect.poll(() => writes.length).toBe(1);
+  const notice = (page: Page) => page.getByText('另一個分頁改過這一題');
+  const reload = (page: Page) => page.getByRole('button', { name: /^(重新載入|用另一份)$/ });
+  const own = (page: Page) => page.getByLabel('你在這裡寫的內容');
 
-      const newer = await holdWrites(other, DRAFT, []);
-      await answerBox(other).fill('latestB');
-      await leave(other);
-      await expect.poll(() => newer[0]?.result?.saved).toBe(true);
-
-      await writes[0]!.respond();
-      expect(writes[0]!.result).toMatchObject({ saved: false });
-      await resume(page);
-      await expect(answerBox(page)).toHaveValue('staleA');
-      expect(await dbAnswer(id, 1)).toMatchObject({ text: 'latestB' });
-      await expect(page.getByText('另一個分頁改過這一題')).toBeVisible();
-      await expect(page.getByText('latestB')).toBeVisible();
-      await expect(page.getByRole('button', { name: '下一題' })).toBeDisabled();
-      expect(writes).toHaveLength(1);
-
-      await page.getByRole('button', { name: keep }).click();
-      await expect(page.getByText('另一個分頁改過這一題')).toHaveCount(0);
-      const kept = keep === '用另一份' ? 'latestB' : 'staleA';
-      await expect(answerBox(page)).toHaveValue(kept);
-      await expect(page.getByText('已自動暫存')).toBeVisible();
-      expect(await dbAnswer(id, 1)).toMatchObject({ text: kept });
-      await expect(page.getByRole('button', { name: '下一題' })).toBeEnabled();
-    });
-  }
-
-  test('選「用另一份」之前另一份又改過：不採用過期的，顯示最新的讓學生重選', async ({
-    page,
-    context,
-  }) => {
+  /** 這個分頁寫「內容A」、另一個分頁先存了「內容B」，這裡自動暫存時發現衝突。 */
+  async function conflicted(page: Page, context: BrowserContext) {
     await page.clock.install();
-    const email = await begin(page, '過期選擇職位');
+    const email = await begin(page, '兩個分頁職位');
     const id = idOf(page);
     const other = await context.newPage();
     await other.goto(`/interviews/${id}`);
     const theirs = await holdWrites(other, DRAFT, []);
     const saveOther = async (text: string) => {
+      if (!other.url().endsWith(id)) await resume(other);
       await answerBox(other).fill(text);
       await leave(other);
       await expect.poll(() => theirs.at(-1)?.result?.saved && theirs.at(-1)?.body.text).toBe(text);
     };
     await saveOther('內容B');
+    const writes = await holdWrites(page, DRAFT, []);
     await answerBox(page).fill('內容A');
     await page.clock.runFor(10_000);
-    const notice = page.getByText('另一個分頁改過這一題');
-    await expect(notice).toBeVisible();
-    await expect(page.getByText('內容B')).toBeVisible();
-    await resume(other);
+    await expect(notice(page)).toBeVisible();
+    expect(texts(writes)).toEqual(['內容A']);
+    return { email, id, writes, saveOther, view: new RegExp(`/api/interviews/${id}$`) };
+  }
+
+  test('重新載入還沒回來就離開再返回：換成伺服器的內容，不會用舊的蓋掉', async ({
+    page,
+    context,
+  }) => {
+    const { id, writes, view } = await conflicted(page, context);
+    const read = await holdNextRead(page, view);
+    await reload(page).click();
+    await expect.poll(read.arrived).toBe(true);
+    await leave(page);
+    await resume(page);
+    await soft(answerBox(page)).toBeDisabled();
+    await soft(notice(page)).toBeVisible();
+    read.release();
+    await expect(notice(page)).toHaveCount(0);
+    await soft(answerBox(page)).toHaveValue('內容B');
+    await page.clock.runFor(20_000);
+    await leave(page);
+    await resume(page);
+    await expect(answerBox(page)).toHaveValue('內容B');
+    expect(texts(writes)).toEqual(['內容A']);
+    expect(await dbAnswer(id, 1)).toMatchObject({ text: '內容B' });
+  });
+
+  test('重新載入期間不能輸入，自己寫的留在旁邊', async ({ page, context }) => {
+    const { view } = await conflicted(page, context);
+    const read = await holdNextRead(page, view);
+    await reload(page).click();
+    await expect.poll(read.arrived).toBe(true);
+    await expect(answerBox(page)).toBeDisabled();
+    await expect(reload(page)).toBeDisabled();
+    await expect(page.getByRole('button', { name: '下一題' })).toBeDisabled();
+    await expect(own(page)).toHaveValue('內容A');
+    read.release();
+    await expect(answerBox(page)).toHaveValue('內容B');
+    await expect(answerBox(page)).toBeEditable();
+    await expect(answerBox(page)).toBeFocused();
+    await expect(own(page)).toHaveValue('內容A');
+  });
+
+  test('另一個分頁改過同一題：鎖住、什麼都不再送出，離開返回也一樣；重新載入拿到最新的', async ({
+    page,
+    context,
+  }) => {
+    const { email, id, writes, saveOther, view } = await conflicted(page, context);
+    const locked = async () => {
+      await expect(notice(page)).toBeVisible();
+      await expect(answerBox(page)).toBeDisabled();
+      await expect(page.getByRole('button', { name: '下一題' })).toBeDisabled();
+      await expect(own(page)).toHaveValue('內容A');
+    };
+    await locked();
+    await page.clock.runFor(30_000);
+    await leave(page);
+    await resume(page);
+    await locked();
+    await page.clock.runFor(30_000);
+
+    // 讀不到：維持鎖住，可以再試
+    await page.route(view, (route) => route.abort());
+    await reload(page).click();
+    await expect(page.getByText('還沒有載入')).toBeVisible();
+    await locked();
+    await page.unroute(view);
+
+    // 提示出現之後另一份又改過
     await saveOther('內容C');
-
-    // 讀不到最新的內容：說明原因，不改用也不說已經暫存
-    const VIEW = new RegExp(`/api/interviews/${id}$`);
-    await page.route(VIEW, (route) => route.abort());
-    const take = page.getByRole('button', { name: '用另一份' });
-    await take.click();
-    await soft(page.getByText('讀不到另一份最新的內容')).toBeVisible();
-    await soft(answerBox(page)).toHaveValue('內容A');
-    await soft(page.getByText('已自動暫存')).toHaveCount(0);
-    await page.unroute(VIEW);
-
-    if (await take.isVisible()) await take.click();
-    await soft(page.getByText('另一份剛才又改過')).toBeVisible();
-    await soft(page.getByText('內容C')).toBeVisible();
-    await soft(answerBox(page)).toHaveValue('內容A');
-    if (await take.isVisible()) await take.click();
-    await soft(notice).toHaveCount(0);
-    // 畫面說已經暫存的內容，就是資料庫裡的，也是到時間交出的
-    await expect(page.getByText('已自動暫存')).toBeVisible();
+    await reload(page).click();
+    await expect(answerBox(page)).toHaveValue('內容C');
+    await expect(notice(page)).toHaveCount(0);
+    expect(texts(writes)).toEqual(['內容A']);
     expect(await dbAnswer(id, 1)).toMatchObject({ text: '內容C' });
-    await soft(answerBox(page)).toHaveValue('內容C');
+
+    // 之後照常作答與暫存
+    await answerBox(page).fill('內容D');
+    await page.clock.runFor(10_000);
+    await expect(page.getByText('已自動暫存')).toBeVisible();
     await skipToSecondsLeft(page, 1);
-    expect(await expire(page, email, id)).toEqual({ text: '內容C', auto: true, submitted: true });
+    expect(await expire(page, email, id)).toEqual({ text: '內容D', auto: true, submitted: true });
+  });
+
+  test('自己寫的可以複製，離開返回、重新整理後都還在，按「不需要了」才消失', async ({
+    page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await conflicted(page, context);
+    await reload(page).click();
+    await expect(answerBox(page)).toHaveValue('內容B');
+    await leave(page);
+    await resume(page);
+    await expect(own(page)).toHaveValue('內容A');
+    await page.reload();
+    await expect(answerBox(page)).toHaveValue('內容B');
+    await expect(own(page)).toHaveValue('內容A');
+    await expect(own(page)).toHaveAttribute('readonly', '');
+
+    await page.getByRole('button', { name: '複製' }).click();
+    await expect(page.getByText('已複製。')).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('內容A');
+    // 不能自動複製時，文字已經選好
+    await page.evaluate(() => {
+      getSelection()?.removeAllRanges();
+      navigator.clipboard.writeText = () => Promise.reject(new Error('不允許'));
+    });
+    await page.getByRole('button', { name: '複製' }).click();
+    await expect(page.getByText('內容已經選取，請自行複製')).toBeVisible();
+    expect(
+      await own(page).evaluate((box: HTMLTextAreaElement) =>
+        box.value.slice(box.selectionStart, box.selectionEnd),
+      ),
+    ).toBe('內容A');
+
+    await page.getByRole('button', { name: '不需要了' }).click();
+    await expect(own(page)).toHaveCount(0);
+    await leave(page);
+    await resume(page);
+    await expect(answerBox(page)).toHaveValue('內容B');
+    await expect(own(page)).toHaveCount(0);
+  });
+
+  test('衝突時沒有重新載入就到時間：交出伺服器上的，自己寫的還能複製', async ({
+    page,
+    context,
+  }) => {
+    const { email, id, writes } = await conflicted(page, context);
+    await skipToSecondsLeft(page, 1);
+    expect(await expire(page, email, id)).toEqual({ text: '內容B', auto: true, submitted: true });
+    expect(texts(writes)).toEqual(['內容A']);
+    await expect(page.getByLabel('第 1 題你在這裡寫的內容')).toHaveValue('內容A');
+    await expect(answerBox(page)).toBeEditable();
+    await page.getByRole('button', { name: '不需要了' }).click();
+    await expect(page.getByLabel('第 1 題你在這裡寫的內容')).toHaveCount(0);
   });
 
   test('讀到另一個分頁的內容後改回自己先前的內容：真的會送出', async ({ page, context }) => {

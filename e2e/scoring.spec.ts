@@ -1,10 +1,11 @@
 import { ADMIN } from './global-setup';
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page } from '@playwright/test';
 import {
   dbRating,
   delayWrites,
   disableAllPositions,
   expect,
+  holdNextRead,
   holdWrites,
   seedDeptAdmin,
   seedDepartment,
@@ -235,75 +236,138 @@ async function rate(page: Page, score: number) {
   await page.getByRole('button', { name: /^(送出|更新)評價$/ }).click();
 }
 
-for (const keep of ['用另一份', '用這裡的'] as const) {
-  test(`另一個分頁給過評價：晚到的舊評價不會自動蓋掉，讓學生選（${keep}）`, async ({
-    page,
-    context,
-  }) => {
-    test.setTimeout(60_000);
+test.describe('另一個分頁改過同一份評價', () => {
+  test.describe.configure({ timeout: 60_000 });
+  const RATING = /\/rating$/;
+  const VIEW = /\/api\/interviews\/[^/]+\/report$/;
+  const notice = (page: Page) => page.getByText('另一個分頁改過這份評價');
+  const reload = (page: Page) => page.getByRole('button', { name: /^(重新載入|用另一份)$/ });
+  const score = (page: Page, n: number) => page.getByRole('button', { name: `${n} 分` });
+  const comment = (page: Page) => page.getByLabel('想補充的意見（選填）');
+  const own = (page: Page) => page.getByLabel('你在這裡寫的意見');
+  const pressed = (page: Page, n: number) =>
+    expect(score(page, n)).toHaveAttribute('aria-pressed', 'true');
+  const leave = (page: Page) => page.getByRole('link', { name: '我的紀錄' }).first().click();
+  const resume = async (page: Page) => {
+    await page.getByRole('link', { name: '查看報告' }).click();
+    await expect(score(page, 1)).toBeVisible();
+  };
+
+  /** 另一個分頁先給 5 分，這個分頁給 1 分時發現衝突。 */
+  async function conflicted(page: Page, context: BrowserContext, text = '') {
     const id = await scoredReport(page, '兩頁評價');
     const other = await context.newPage();
     await other.goto(`/interviews/${id}/report`);
-    const writes = await holdWrites(page, /\/rating$/, [0]);
+    const theirs = await holdWrites(other, RATING, []);
+    const rateOther = async (n: number) => {
+      await rate(other, n);
+      await expect.poll(() => theirs.at(-1)?.result?.saved && theirs.at(-1)?.body.rating).toBe(n);
+    };
+    await rateOther(5);
+    const writes = await holdWrites(page, RATING, []);
+    if (text) await comment(page).fill(text);
+    await rate(page, 1);
+    await expect(notice(page)).toBeVisible();
+    return { id, writes, rateOther };
+  }
+
+  test('重新載入還沒回來就離開再返回：畫面換成伺服器的評價', async ({ page, context }) => {
+    const { id, writes, rateOther } = await conflicted(page, context);
+    await rateOther(3);
+    if (await page.getByRole('button', { name: '用另一份' }).isVisible()) {
+      await reload(page).click();
+      await expect(page.getByText('另一份剛才又改過')).toBeVisible();
+    }
+    const read = await holdNextRead(page, VIEW);
+    await reload(page).click();
+    await expect.poll(read.arrived).toBe(true);
+    await leave(page);
+    await resume(page);
+    read.release();
+    await expect(notice(page)).toHaveCount(0);
+    await pressed(page, 3);
+    expect(writes).toHaveLength(1);
+    expect((await dbRating(id))[0]).toBe(3);
+  });
+
+  test('重新載入期間不能改評價，也不能送出', async ({ page, context }) => {
+    await conflicted(page, context, '我的意見');
+    const read = await holdNextRead(page, VIEW);
+    await reload(page).click();
+    await expect.poll(read.arrived).toBe(true);
+    await expect(comment(page)).toBeDisabled();
+    for (const n of [1, 2, 3, 4, 5]) await expect(score(page, n)).toBeDisabled();
+    await expect(page.getByRole('button', { name: /^(送出|更新)評價$/ })).toBeDisabled();
+    await expect(reload(page)).toBeDisabled();
+    read.release();
+    await expect(comment(page)).toBeEditable();
+    await expect(comment(page)).toHaveValue('');
+    await pressed(page, 5);
+    await expect(own(page)).toHaveValue('我的意見');
+    await expect(page.getByText('你原本選的是 1 分')).toBeVisible();
+  });
+
+  test('鎖住、不再送出，離開返回也一樣；讀取失敗可以再試，拿到的是最新的', async ({
+    page,
+    context,
+  }) => {
+    const { id, writes, rateOther } = await conflicted(page, context);
+    const locked = async () => {
+      await expect(notice(page)).toBeVisible();
+      await pressed(page, 1);
+      await expect(score(page, 4)).toBeDisabled();
+      await expect(comment(page)).toBeDisabled();
+      await expect(page.getByText('你原本選的是 1 分')).toBeVisible();
+      await expect(page.getByRole('button', { name: '複製' })).toHaveCount(0);
+    };
+    await locked();
+    await leave(page);
+    await resume(page);
+    await locked();
+    await page.route(VIEW, (route) => route.abort());
+    await reload(page).click();
+    await expect(page.getByText('還沒有載入')).toBeVisible();
+    await locked();
+    await page.unroute(VIEW);
+
+    await rateOther(3);
+    await reload(page).click();
+    await pressed(page, 3);
+    await expect(notice(page)).toHaveCount(0);
+    expect(writes).toHaveLength(1);
+    expect((await dbRating(id))[0]).toBe(3);
+
+    // 原本選的分數留到按「不需要了」，之後照常送出
+    await leave(page);
+    await resume(page);
+    await pressed(page, 3);
+    await expect(page.getByText('你原本選的是 1 分')).toBeVisible();
+    await page.getByRole('button', { name: '不需要了' }).click();
+    await expect(page.getByText('你原本選的是 1 分')).toHaveCount(0);
+    await rate(page, 2);
+    await expect.poll(() => writes[1]?.result?.saved).toBe(true);
+    expect((await dbRating(id))[0]).toBe(2);
+  });
+
+  test('送出後還在等回應時又改的意見，發現衝突後也留著', async ({ page, context }) => {
+    const id = await scoredReport(page, '等待評價');
+    const other = await context.newPage();
+    await other.goto(`/interviews/${id}/report`);
+    const writes = await holdWrites(page, RATING, [0]);
     await rate(page, 4);
     await expect.poll(() => writes.length).toBe(1);
     await rate(other, 5);
     await expect(other.getByText('已送出評價')).toBeVisible();
-
+    await comment(page).fill('等待時寫的');
     await writes[0]!.respond();
-    expect(writes[0]!.result).toMatchObject({ saved: false });
-    await expect(page.getByRole('button', { name: /評價$/ })).not.toHaveAttribute('aria-busy');
-    expect((await dbRating(id))[0]).toBe(5);
-    await expect(page.getByText('另一個分頁改過這份評價')).toBeVisible();
+    await expect(notice(page)).toBeVisible();
     await expect(page.getByText('已送出評價')).toHaveCount(0);
+    await expect(own(page)).toHaveValue('等待時寫的');
+    await reload(page).click();
+    await pressed(page, 5);
+    await expect(own(page)).toHaveValue('等待時寫的');
     expect(writes).toHaveLength(1);
-
-    await page.getByRole('button', { name: keep }).click();
-    await expect(page.getByText('另一個分頁改過這份評價')).toHaveCount(0);
-    const kept = keep === '用另一份' ? 5 : 4;
-    await expect(page.getByRole('button', { name: `${kept} 分` })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    await expect.poll(async () => (await dbRating(id))[0]).toBe(kept);
   });
-}
-
-test('選「用另一份」之前另一份評價又改過：不採用過期的，顯示最新的讓學生重選', async ({
-  page,
-  context,
-}) => {
-  test.setTimeout(60_000);
-  const soft = expect.configure({ soft: true });
-  const id = await scoredReport(page, '過期評價');
-  const other = await context.newPage();
-  await other.goto(`/interviews/${id}/report`);
-  const theirs = await holdWrites(other, /\/rating$/, []);
-  await rate(other, 5);
-  await expect.poll(() => theirs[0]?.result?.saved).toBe(true);
-  await rate(page, 4);
-  const notice = page.getByText('另一個分頁改過這份評價');
-  await expect(notice).toBeVisible();
-  await rate(other, 3);
-  await expect.poll(() => theirs[1]?.result?.saved).toBe(true);
-
-  const pressed = (score: number) =>
-    soft(page.getByRole('button', { name: `${score} 分` })).toHaveAttribute('aria-pressed', 'true');
-  // 讀不到最新的評價：說明原因，仍是自己選的分數
-  await page.route(/\/report$/, (route) => route.abort());
-  const take = page.getByRole('button', { name: '用另一份' });
-  await take.click();
-  await soft(page.getByText('讀不到另一份最新的內容')).toBeVisible();
-  await pressed(4);
-  await page.unroute(/\/report$/);
-
-  if (await take.isVisible()) await take.click();
-  await soft(page.getByText('另一份剛才又改過')).toBeVisible();
-  await pressed(4);
-  if (await take.isVisible()) await take.click();
-  await expect(notice).toHaveCount(0);
-  expect((await dbRating(id))[0]).toBe(3);
-  await pressed(3);
 });
 
 test('看到另一個分頁的評價後改回自己先前的分數：真的會送出', async ({ page, context }) => {
