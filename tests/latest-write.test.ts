@@ -2,10 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api';
 import {
   clearWrites,
-  resolveConflict,
+  keepMine,
   retryLatest,
   saveLatest,
   settleWrites,
+  takeTheirs,
   writeSettled,
   WRITE_TIMEOUT_MS,
 } from '@/lib/latest-write';
@@ -123,12 +124,26 @@ describe('saveLatest', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(calls).toHaveLength(1);
     expect(await settleWrites(1000)).toBe(false);
-    resolveConflict('k', 'mine');
+    keepMine('k');
     expect(sent()[1]).toEqual(['A2', 'v5']);
     calls[1]!.resolve({ saved: false, conflict: { version: 'v6', value: '又改了' } });
     await flush();
-    resolveConflict('k', 'theirs');
-    expect(await writeSettled('k')).toMatchObject({ value: '又改了', status: 'saved' });
+    // 選之前又被改過：不採用看到的那份，換成最新的請使用者重選
+    const read = (value: string, version: string) => async () => ({ value, version });
+    expect(await takeTheirs('k', read('第三版', 'v7'))).toBe('changed');
+    expect(await writeSettled('k')).toMatchObject({
+      value: 'A2',
+      status: 'conflict',
+      theirs: '第三版',
+    });
+    await expect(takeTheirs('k', () => Promise.reject(new Error('斷線')))).rejects.toThrow();
+    expect(await writeSettled('k')).toMatchObject({ value: 'A2', status: 'conflict' });
+    expect(await takeTheirs('k', read('第三版', 'v7'))).toBe('taken');
+    expect(await writeSettled('k')).toMatchObject({
+      value: '第三版',
+      status: 'saved',
+      version: 'v7',
+    });
     expect(calls).toHaveLength(2);
   });
 

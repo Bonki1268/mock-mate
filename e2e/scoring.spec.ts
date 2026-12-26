@@ -269,6 +269,43 @@ for (const keep of ['用另一份', '用這裡的'] as const) {
   });
 }
 
+test('選「用另一份」之前另一份評價又改過：不採用過期的，顯示最新的讓學生重選', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(60_000);
+  const soft = expect.configure({ soft: true });
+  const id = await scoredReport(page, '過期評價');
+  const other = await context.newPage();
+  await other.goto(`/interviews/${id}/report`);
+  const theirs = await holdWrites(other, /\/rating$/, []);
+  await rate(other, 5);
+  await expect.poll(() => theirs[0]?.result?.saved).toBe(true);
+  await rate(page, 4);
+  const notice = page.getByText('另一個分頁改過這份評價');
+  await expect(notice).toBeVisible();
+  await rate(other, 3);
+  await expect.poll(() => theirs[1]?.result?.saved).toBe(true);
+
+  const pressed = (score: number) =>
+    soft(page.getByRole('button', { name: `${score} 分` })).toHaveAttribute('aria-pressed', 'true');
+  // 讀不到最新的評價：說明原因，仍是自己選的分數
+  await page.route(/\/report$/, (route) => route.abort());
+  const take = page.getByRole('button', { name: '用另一份' });
+  await take.click();
+  await soft(page.getByText('讀不到另一份最新的內容')).toBeVisible();
+  await pressed(4);
+  await page.unroute(/\/report$/);
+
+  if (await take.isVisible()) await take.click();
+  await soft(page.getByText('另一份剛才又改過')).toBeVisible();
+  await pressed(4);
+  if (await take.isVisible()) await take.click();
+  await expect(notice).toHaveCount(0);
+  expect((await dbRating(id))[0]).toBe(3);
+  await pressed(3);
+});
+
 test('看到另一個分頁的評價後改回自己先前的分數：真的會送出', async ({ page, context }) => {
   test.setTimeout(60_000);
   const id = await scoredReport(page, '改回評價');

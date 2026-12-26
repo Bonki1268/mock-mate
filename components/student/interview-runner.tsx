@@ -11,11 +11,11 @@ import { Card } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/toast';
-import { api } from '@/lib/api';
+import { api, ApiError } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import {
   discardLatest,
-  resolveConflict,
+  keepMine,
   saveLatest,
   useLatestWrite,
   WRITE_TIMEOUT_MS,
@@ -478,13 +478,26 @@ function Question({
         {voice.error && <Alert variant="error">{voice.error}</Alert>}
         {conflict && (
           <ConflictNotice
+            writeKey={writeKey}
             title="另一個分頁改過這一題。"
             theirs={write.theirs ?? ''}
-            onKeep={(keep) => {
-              if (keep === 'mine') saveDraft();
-              else setText(write.theirs ?? '');
-              resolveConflict(writeKey, keep);
+            describe={(value) => value}
+            read={async (signal) => {
+              const latest = await api<InterviewView>(`/api/interviews/${id}`, {
+                method: 'GET',
+                signal,
+              });
+              if (latest.status === 'in_progress' && latest.current.seq === seq) {
+                return draftOf(latest);
+              }
+              void refresh();
+              throw new ApiError('這一題已經交出。', 'conflict', 409);
             }}
+            onKeepMine={() => {
+              saveDraft();
+              keepMine(writeKey);
+            }}
+            onTaken={setText}
           />
         )}
         {unsure && !sending && (

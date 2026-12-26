@@ -241,7 +241,21 @@ async function watchAnswer(page: Page) {
     };
     tick();
   });
-  return () => page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  // 取樣跟著畫面更新跑，可能還沒輪到現在的內容；等它記到了再交出整段紀錄。
+  return async () => {
+    const read = () =>
+      page.evaluate(() => ({
+        seen: (window as unknown as { seen: string[] }).seen,
+        now: document.querySelector('textarea')?.value,
+      }));
+    await expect
+      .poll(async () => {
+        const { seen, now } = await read();
+        return seen.length > 0 && seen.at(-1) === now;
+      })
+      .toBe(true);
+    return (await read()).seen;
+  };
 }
 
 test('站內離開再「繼續作答」：馬上看到最後打的內容，不會先出現空白或舊的草稿', async ({ page }) => {
@@ -546,6 +560,54 @@ test.describe('截止前、兩個分頁與送出結果不明', () => {
       await expect(page.getByRole('button', { name: '下一題' })).toBeEnabled();
     });
   }
+
+  test('選「用另一份」之前另一份又改過：不採用過期的，顯示最新的讓學生重選', async ({
+    page,
+    context,
+  }) => {
+    await page.clock.install();
+    const email = await begin(page, '過期選擇職位');
+    const id = idOf(page);
+    const other = await context.newPage();
+    await other.goto(`/interviews/${id}`);
+    const theirs = await holdWrites(other, DRAFT, []);
+    const saveOther = async (text: string) => {
+      await answerBox(other).fill(text);
+      await leave(other);
+      await expect.poll(() => theirs.at(-1)?.result?.saved && theirs.at(-1)?.body.text).toBe(text);
+    };
+    await saveOther('內容B');
+    await answerBox(page).fill('內容A');
+    await page.clock.runFor(10_000);
+    const notice = page.getByText('另一個分頁改過這一題');
+    await expect(notice).toBeVisible();
+    await expect(page.getByText('內容B')).toBeVisible();
+    await resume(other);
+    await saveOther('內容C');
+
+    // 讀不到最新的內容：說明原因，不改用也不說已經暫存
+    const VIEW = new RegExp(`/api/interviews/${id}$`);
+    await page.route(VIEW, (route) => route.abort());
+    const take = page.getByRole('button', { name: '用另一份' });
+    await take.click();
+    await soft(page.getByText('讀不到另一份最新的內容')).toBeVisible();
+    await soft(answerBox(page)).toHaveValue('內容A');
+    await soft(page.getByText('已自動暫存')).toHaveCount(0);
+    await page.unroute(VIEW);
+
+    if (await take.isVisible()) await take.click();
+    await soft(page.getByText('另一份剛才又改過')).toBeVisible();
+    await soft(page.getByText('內容C')).toBeVisible();
+    await soft(answerBox(page)).toHaveValue('內容A');
+    if (await take.isVisible()) await take.click();
+    await soft(notice).toHaveCount(0);
+    // 畫面說已經暫存的內容，就是資料庫裡的，也是到時間交出的
+    await expect(page.getByText('已自動暫存')).toBeVisible();
+    expect(await dbAnswer(id, 1)).toMatchObject({ text: '內容C' });
+    await soft(answerBox(page)).toHaveValue('內容C');
+    await skipToSecondsLeft(page, 1);
+    expect(await expire(page, email, id)).toEqual({ text: '內容C', auto: true, submitted: true });
+  });
 
   test('讀到另一個分頁的內容後改回自己先前的內容：真的會送出', async ({ page, context }) => {
     await begin(page, '改回職位');
