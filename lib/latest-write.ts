@@ -10,7 +10,7 @@ import type { SaveResult } from '@/shared/save-result';
  * 平常一次只送一筆，等待中的只留最新一份；快到截止時（urgent）不等前一筆，直接送最新的。
  *
  * 版本不符時看伺服器目前的內容：是這個分頁送過或讀到的，就用新版本接著送；
- * 不是，代表別的分頁改過，停下來讓使用者選（resolveConflict），不自動覆蓋。
+ * 不是，代表別的分頁改過，停下來讓使用者選（keepMine、takeTheirs），不自動覆蓋。
  */
 
 // 正常不到 1 秒；15 秒留給很慢的網路，也讓每題的作答時間內還來得及重試。
@@ -229,17 +229,37 @@ export function retryLatest(key: string): void {
   void send(w);
 }
 
-/** 使用者選了要留哪一份：自己的就接在對方的版本後面送出，否則改用對方的。 */
-export function resolveConflict(key: string, keep: 'mine' | 'theirs'): void {
+/** 使用者選了自己的：接在看到的那個版本後面送出；期間又有人改過，伺服器會再回報衝突。 */
+export function keepMine(key: string): void {
   const w = writes.get(key);
   if (w?.write.status !== 'conflict') return;
   w.unconfirmed = [];
-  if (keep === 'theirs') {
-    update(w, { value: w.known.value, status: 'saved', error: null, theirs: undefined });
-  } else {
-    w.write = { ...w.write, theirs: undefined };
-    void send(w);
+  w.write = { ...w.write, theirs: undefined };
+  void send(w);
+}
+
+/**
+ * 使用者選了對方的。畫面上那份可能已經過期，所以先重新讀取：
+ * taken 和看到的一樣，改用它；changed 又被改過，仍是衝突，附上新的內容讓使用者重選。
+ * 讀取失敗時丟出錯誤，衝突維持原狀。
+ */
+export async function takeTheirs<T>(
+  key: string,
+  read: () => Promise<Entry<T>>,
+): Promise<'taken' | 'changed'> {
+  const w = writes.get(key);
+  const fresh = await read();
+  if (!w || writes.get(key) !== w || w.write.status !== 'conflict') return 'changed';
+  const same = sameValue(w, fresh.value, w.write.theirs);
+  w.known = fresh;
+  w.unconfirmed = [];
+  if (same) {
+    const { value, version } = fresh;
+    update(w, { value, version, status: 'saved', error: null, theirs: undefined });
+    return 'taken';
   }
+  update(w, { theirs: fresh.value, version: fresh.version });
+  return 'changed';
 }
 
 /** 內容已經用別的方式送出，或畫面重新讀過伺服器的內容：不再需要這筆紀錄。 */

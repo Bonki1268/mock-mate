@@ -1,9 +1,17 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useMutation } from '@tanstack/react-query';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { discardLatest, retryLatest, useLatestWrite, type Entry } from '@/lib/latest-write';
+import {
+  discardLatest,
+  retryLatest,
+  takeTheirs,
+  useLatestWrite,
+  WRITE_TIMEOUT_MS,
+  type Entry,
+} from '@/lib/latest-write';
 
 const SLOW_MS = 5000;
 const REREAD_MS = 3000;
@@ -87,32 +95,58 @@ export function SavingNotice({ writeKey, reread }: { writeKey: string; reread: (
   );
 }
 
-/** 別的分頁改過同一份內容：不自動覆蓋，讓使用者選要留哪一份。 */
-export function ConflictNotice({
+/**
+ * 別的分頁改過同一份內容：不自動覆蓋，讓使用者選要留哪一份。
+ * 選另一份時先重新讀取（read），和這裡顯示的一樣才採用；又被改過就顯示新的，請使用者重選。
+ */
+export function ConflictNotice<T>({
+  writeKey,
   title,
   theirs,
-  onKeep,
+  describe,
+  read,
+  onKeepMine,
+  onTaken,
 }: {
+  writeKey: string;
   title: string;
-  theirs: string;
-  onKeep: (keep: 'mine' | 'theirs') => void;
+  theirs: T;
+  describe: (value: T) => string;
+  read: (signal: AbortSignal) => Promise<Entry<T>>;
+  onKeepMine: () => void;
+  onTaken: (value: T) => void;
 }) {
+  const take = useMutation({
+    mutationFn: () => takeTheirs(writeKey, () => read(AbortSignal.timeout(WRITE_TIMEOUT_MS))),
+    onSuccess: (result) => {
+      if (result === 'taken') onTaken(theirs);
+    },
+  });
   return (
     <Alert variant="warning">
       <div className="flex flex-col gap-3">
         <p>{title}你在這裡寫的還沒有存，請選擇要用哪一份。</p>
+        {take.data === 'changed' && (
+          <p className="font-medium">另一份剛才又改過，下面是最新的內容，請重新選擇。</p>
+        )}
         <div>
           <p className="text-caption text-ink-soft">另一份的內容</p>
           <p className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words">
-            {theirs || '（空白）'}
+            {describe(theirs) || '（空白）'}
           </p>
         </div>
+        {take.error && (
+          <p role="alert" className="text-danger">
+            讀不到另一份最新的內容，還沒有改用。{take.error.message}
+          </p>
+        )}
         <div className="flex flex-wrap gap-3">
           <Button
             type="button"
             variant="secondary"
             audience="student"
-            onClick={() => onKeep('mine')}
+            disabled={take.isPending}
+            onClick={onKeepMine}
           >
             用這裡的
           </Button>
@@ -120,7 +154,8 @@ export function ConflictNotice({
             type="button"
             variant="secondary"
             audience="student"
-            onClick={() => onKeep('theirs')}
+            loading={take.isPending}
+            onClick={() => take.mutate()}
           >
             用另一份
           </Button>

@@ -10,14 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/toast';
-import { api } from '@/lib/api';
-import {
-  resolveConflict,
-  saveLatest,
-  useLatestWrite,
-  writeSettled,
-  type Entry,
-} from '@/lib/latest-write';
+import { api, ApiError } from '@/lib/api';
+import { keepMine, saveLatest, useLatestWrite, writeSettled, type Entry } from '@/lib/latest-write';
 import type { ReportView } from '@/shared/interviews/report';
 import type { SaveResult } from '@/shared/save-result';
 import { RATING_COMMENT_MAX, type RatingValue } from '@/shared/schemas/interviews';
@@ -227,7 +221,7 @@ function RatingForm({
   const [comment, setComment] = useState(entry.value.comment);
   const write = useLatestWrite<RatingValue>(writeKey);
   const submit = useMutation({
-    mutationFn: async (keepMine: boolean) => {
+    mutationFn: async (mine: boolean) => {
       // 每次按都送：別的分頁可能改過，只看這裡的紀錄不能說已經送出。
       saveLatest(
         writeKey,
@@ -243,7 +237,7 @@ function RatingForm({
         },
         { force: true },
       );
-      if (keepMine) resolveConflict(writeKey, 'mine');
+      if (mine) keepMine(writeKey);
       const result = await writeSettled<RatingValue>(writeKey);
       return result?.status === 'saved';
     },
@@ -282,13 +276,22 @@ function RatingForm({
       </label>
       {write?.status === 'conflict' && write.theirs && (
         <ConflictNotice
+          writeKey={writeKey}
           title="另一個分頁改過這份評價。"
-          theirs={`${write.theirs.rating} 分${write.theirs.comment && `，${write.theirs.comment}`}`}
-          onKeep={(keep) => {
-            if (keep === 'mine') return submit.mutate(true);
-            setRating(write.theirs!.rating);
-            setComment(write.theirs!.comment);
-            resolveConflict(writeKey, 'theirs');
+          theirs={write.theirs}
+          describe={(value) => `${value.rating} 分${value.comment && `，${value.comment}`}`}
+          read={async (signal) => {
+            const latest = await api<ReportView>(`/api/interviews/${id}/report`, {
+              method: 'GET',
+              signal,
+            });
+            if (latest.status === 'scored') return ratingOf(latest);
+            throw new ApiError('報告現在不能評價。', 'conflict', 409);
+          }}
+          onKeepMine={() => submit.mutate(true)}
+          onTaken={(value) => {
+            setRating(value.rating);
+            setComment(value.comment);
           }}
         />
       )}
