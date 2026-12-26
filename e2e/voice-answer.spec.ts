@@ -3,11 +3,11 @@ import {
   disableAllPositions,
   doubleTap,
   expect,
-  expireCurrentQuestionIn,
   seedPosition,
   seedStudent,
   setVoiceRoute,
   signIn,
+  skipToSecondsLeft,
   test,
 } from './helpers';
 
@@ -28,13 +28,11 @@ test.afterAll(async () => {
 async function startInterview(page: Page, label: string) {
   const position = `${label}-${Date.now()}`;
   await seedPosition(position, 2);
-  const email = await seedStudent(PASSWORD);
-  await signIn(page, email, PASSWORD);
+  await signIn(page, await seedStudent(PASSWORD), PASSWORD);
   await page.getByLabel('搜尋職位').fill(position);
   await page.getByRole('link', { name: new RegExp(position) }).click();
   await page.getByRole('button', { name: '開始面試' }).click();
   await expect(page.getByText('第 1 題 / 共 2 題')).toBeVisible();
-  return email;
 }
 
 test('錄音、停止、轉成文字放進回答框，學生可以修改後送出', async ({ page }) => {
@@ -149,7 +147,7 @@ test('等待麥克風時換題或離開頁面，晚到的麥克風會關掉，�
   await record.click();
   await expect(page.getByRole('button', { name: '正在開啟麥克風…' })).toBeDisabled();
   await page.getByRole('button', { name: '下一題' }).click();
-  await expect(page.getByText('連不上系統，請檢查網路後再試一次。')).toBeVisible();
+  await expect(page.getByText('還不確定第 1 題有沒有交出')).toBeVisible();
   await expect(record).toBeEnabled();
   await expect.poll(async () => (await mic()).states).toEqual(['ended']);
 
@@ -186,14 +184,17 @@ test('拒絕麥克風後可以再按一次，允許後正常錄音', async ({ pa
 
 test('剩 8 秒時等 5.1 秒才拿到麥克風：說明時間不夠並關掉麥克風，不會開始錄音', async ({ page }) => {
   await setVoiceRoute('whisper-local');
+  await page.clock.install();
+  // 用瀏覽器的時鐘計時，5.1 秒到了才給麥克風
   const mic = await slowMicrophone(page, 5100);
-  const email = await startInterview(page, '時間不夠');
+  await startInterview(page, '時間不夠');
   await page.getByLabel('你的回答').fill('打字的部分');
-  await expireCurrentQuestionIn(email, 8);
-  await page.reload();
-  const record = page.getByRole('button', { name: '開始錄音' });
-  await record.click();
-  await expect(page.getByText('剩下的時間不夠錄音，請改用打字')).toBeVisible({ timeout: 7000 });
+  await skipToSecondsLeft(page, 8);
+  await page.getByRole('button', { name: '開始錄音' }).click();
+  await expect(page.getByRole('button', { name: '正在開啟麥克風…' })).toBeVisible();
+  await page.clock.runFor(5100);
+  await expect(page.getByText('剩下的時間不夠錄音，請改用打字')).toBeVisible();
   expect(await mic()).toEqual({ requests: 1, states: ['ended'] });
   await expect(page.getByRole('button', { name: '停止錄音' })).toHaveCount(0);
+  await expect(page.getByLabel('你的回答')).toHaveValue('打字的部分');
 });

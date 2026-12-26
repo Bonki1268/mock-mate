@@ -38,3 +38,5 @@ export const RatingInput = z.object({
   base: Base,
 });
 export type RatingInput = z.infer<typeof RatingInput>;
+/** 畫面上的評價；還沒評是 0 分。 */
+export type RatingValue = { rating: number; comment: string };

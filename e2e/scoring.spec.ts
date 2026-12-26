@@ -1,8 +1,11 @@
 import { ADMIN } from './global-setup';
+import type { Page } from '@playwright/test';
 import {
+  dbRating,
   delayWrites,
   disableAllPositions,
   expect,
+  holdWrites,
   seedDeptAdmin,
   seedDepartment,
   seedPosition,
@@ -184,11 +187,9 @@ test.describe.serial('評分與報告', () => {
   });
 });
 
-test('首次評價要 7.5 秒才存好，離開再進報告：等存完才給改，再送出不會清掉意見', async ({
-  page,
-}) => {
-  test.setTimeout(90_000);
-  const position = `慢評價-${Date.now()}`;
+/** 新學生答完一題的面試，停在評完分的報告；回傳面試編號。 */
+async function scoredReport(page: Page, label: string): Promise<string> {
+  const position = `${label}-${Date.now()}`;
   await seedPosition(position, 1);
   await signIn(page, await seedStudent(PASSWORD), PASSWORD);
   await page.getByLabel('搜尋職位').fill(position);
@@ -198,11 +199,14 @@ test('首次評價要 7.5 秒才存好，離開再進報告：等存完才給改
   await page.getByRole('button', { name: '完成面試' }).click();
   await page.getByRole('dialog').getByRole('button', { name: '完成面試' }).click();
   await expect(page.getByTestId('total-score')).toBeVisible({ timeout: 30_000 });
-  const id = /interviews\/([^/]+)\/report/.exec(page.url())![1]!;
-  const saved = async () => {
-    const r = await (await page.request.get(`/api/interviews/${id}/report`)).json();
-    return [r.rating, r.ratingComment];
-  };
+  return /interviews\/([^/]+)\/report/.exec(page.url())![1]!;
+}
+
+test('首次評價要 7.5 秒才存好，離開再進報告：等存完才給改，再送出不會清掉意見', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const id = await scoredReport(page, '慢評價');
 
   const writes = await delayWrites(page, /\/rating$/, [7500, 'never']);
   await page.getByRole('button', { name: '4 分' }).click();
@@ -221,7 +225,65 @@ test('首次評價要 7.5 秒才存好，離開再進報告：等存完才給改
   await page.getByRole('button', { name: '5 分' }).click();
   await page.getByRole('button', { name: '更新評價' }).click();
   await expect(page.getByText('評價還沒有存好，系統會自動再試。')).toBeVisible({ timeout: 20_000 });
-  await expect.poll(() => writes[2]?.done, { timeout: 10_000 }).toBe(true);
+  await expect.poll(() => writes[2]?.result?.saved, { timeout: 10_000 }).toBe(true);
   await expect(page.getByText('評價還沒有存好，系統會自動再試。')).toHaveCount(0);
-  expect(await saved()).toEqual([5, '回饋很具體']);
+  expect(await dbRating(id)).toEqual([5, '回饋很具體']);
+});
+
+async function rate(page: Page, score: number) {
+  await page.getByRole('button', { name: `${score} 分` }).click();
+  await page.getByRole('button', { name: /^(送出|更新)評價$/ }).click();
+}
+
+for (const keep of ['用另一份', '用這裡的'] as const) {
+  test(`另一個分頁給過評價：晚到的舊評價不會自動蓋掉，讓學生選（${keep}）`, async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(60_000);
+    const id = await scoredReport(page, '兩頁評價');
+    const other = await context.newPage();
+    await other.goto(`/interviews/${id}/report`);
+    const writes = await holdWrites(page, /\/rating$/, [0]);
+    await rate(page, 4);
+    await expect.poll(() => writes.length).toBe(1);
+    await rate(other, 5);
+    await expect(other.getByText('已送出評價')).toBeVisible();
+
+    await writes[0]!.respond();
+    expect(writes[0]!.result).toMatchObject({ saved: false });
+    await expect(page.getByRole('button', { name: /評價$/ })).not.toHaveAttribute('aria-busy');
+    expect((await dbRating(id))[0]).toBe(5);
+    await expect(page.getByText('另一個分頁改過這份評價')).toBeVisible();
+    await expect(page.getByText('已送出評價')).toHaveCount(0);
+    expect(writes).toHaveLength(1);
+
+    await page.getByRole('button', { name: keep }).click();
+    await expect(page.getByText('另一個分頁改過這份評價')).toHaveCount(0);
+    const kept = keep === '用另一份' ? 5 : 4;
+    await expect(page.getByRole('button', { name: `${kept} 分` })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    await expect.poll(async () => (await dbRating(id))[0]).toBe(kept);
+  });
+}
+
+test('看到另一個分頁的評價後改回自己先前的分數：真的會送出', async ({ page, context }) => {
+  test.setTimeout(60_000);
+  const id = await scoredReport(page, '改回評價');
+  const writes = await holdWrites(page, /\/rating$/, []);
+  await rate(page, 4);
+  await expect.poll(() => writes[0]?.result?.saved).toBe(true);
+  const other = await context.newPage();
+  await other.goto(`/interviews/${id}/report`);
+  await rate(other, 3);
+  await expect(other.getByText('已送出評價')).toBeVisible();
+
+  await page.getByRole('link', { name: '我的紀錄' }).first().click();
+  await page.getByRole('link', { name: '查看報告' }).click();
+  await expect(page.getByRole('button', { name: '3 分' })).toHaveAttribute('aria-pressed', 'true');
+  await rate(page, 4);
+  await expect.poll(() => writes[1]?.result?.saved).toBe(true);
+  expect((await dbRating(id))[0]).toBe(4);
 });

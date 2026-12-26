@@ -101,35 +101,45 @@ export function getInterview(
   });
 }
 
-/** 這題已經被時間到的自動送出處理掉了：遲到的請求不算數，也不是錯誤，畫面重新讀取就會前進。 */
-async function lateRequest(tx: Tx, interview: Interview, seq: number): Promise<boolean> {
+/** 這題已經交出的回答；還沒交出是 null。 */
+async function submittedAnswer(tx: Tx, interview: Interview, seq: number) {
   const question = await tx.interviewQuestion.findUnique({
     where: { interviewId_seq: { interviewId: interview.id, seq } },
     include: { answer: true },
   });
-  return question?.answer?.autoSubmitted === true;
+  return question?.answer?.submittedAt ? question.answer : null;
+}
+
+/** 這題已經被時間到的自動送出處理掉了：遲到的請求不算數，也不是錯誤，畫面重新讀取就會前進。 */
+async function lateRequest(tx: Tx, interview: Interview, seq: number): Promise<boolean> {
+  return (await submittedAnswer(tx, interview, seq))?.autoSubmitted === true;
 }
 
 /**
  * PUT draft：只存目前題目的草稿；截止後送達的請求不覆寫內容（INT-08）。
- * 帶了版本但已經過期的請求也不覆寫，回傳目前的版本。
+ * 帶了版本但已經過期的請求也不覆寫，回傳目前的版本與內容；已經交出的題目回傳交出的內容。
  */
 export function saveDraft(
   studentId: string,
   id: string,
   input: DraftInput,
   now = new Date(),
-): Promise<SaveResult> {
+): Promise<SaveResult<string>> {
   return withInterview(studentId, id, now, async (tx, interview) => {
     const current = interview.status === 'in_progress' ? await findCurrent(tx, id) : null;
-    if (!current || input.seq < current.seq) return { saved: false };
+    if (!current || input.seq < current.seq) {
+      const submitted = await submittedAnswer(tx, interview, input.seq);
+      return submitted
+        ? { saved: false, closed: { value: submitted.rawText ?? '' } }
+        : { saved: false };
+    }
     if (input.seq > current.seq || !current.shownAt) {
       throw new AppError('conflict', WRONG_QUESTION);
     }
     const previous = current.answer?.draftSavedAt ?? null;
     const version = previous?.toISOString() ?? null;
     if (input.base !== undefined && input.base !== version) {
-      return { saved: false, conflict: { version } };
+      return { saved: false, conflict: { version, value: current.answer?.rawText ?? '' } };
     }
     const rawText = stripHidden(input.text, await getSetting('answer_max_chars', tx));
     const draftSavedAt = nextVersion(now, previous);

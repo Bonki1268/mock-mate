@@ -45,7 +45,7 @@ export function LogoutButton({ className }: { className?: string }) {
       <ConfirmDialog
         open={asking}
         title="還有內容沒有存好"
-        description="你最後輸入的內容還沒有存到系統，現在登出就會遺失。按「取消」後系統會繼續儲存，可以稍後再登出。"
+        description="你最後輸入的內容還沒有存到系統，現在登出就會遺失。可以先按「取消」，回到原本的頁面確認，稍後再登出。"
         confirmLabel="仍要登出"
         danger
         loading={logout.isPending}

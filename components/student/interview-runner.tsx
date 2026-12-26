@@ -13,16 +13,29 @@ import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
-import { discardLatest, saveLatest, useLatestWrite, WRITE_TIMEOUT_MS } from '@/lib/latest-write';
+import {
+  discardLatest,
+  resolveConflict,
+  saveLatest,
+  useLatestWrite,
+  WRITE_TIMEOUT_MS,
+  type Entry,
+} from '@/lib/latest-write';
 import { charCount, truncateChars } from '@/shared/interviews/text';
-import { SavingNotice, useSavedEntry, type Entry } from './saved-entry';
+import { stripHidden } from '@/shared/security/normalize';
+import { draftKey, LostAnswers } from './lost-answers';
+import { ConflictNotice, SavingNotice, useSavedEntry } from './saved-entry';
 import { useVoiceAnswer, VoiceControls } from './voice-answer';
 import type { AnswerResult, InterviewView } from '@/shared/interviews/view';
 import type { SaveResult } from '@/shared/save-result';
 
 const AUTOSAVE_MS = 10_000;
-// 截止前再存一次草稿，讓最後幾秒打的字也算進自動送出的內容。
-const FLUSH_BEFORE_DEADLINE_MS = 1500;
+// 截止前再存草稿，讓最後幾秒打的字也算進自動送出的內容。
+const FLUSH_BEFORE_DEADLINE_MS = [5000, 1500];
+// 剩下的時間不夠等前一筆逾時再重送，就不等它，直接送最新的。
+const URGENT_BELOW_MS = 2 * WRITE_TIMEOUT_MS;
+// 不確定「下一題」有沒有送到時，隔多久再問一次伺服器。
+const CONFIRM_MS = 3000;
 // 向伺服器確認逾時之前多等一下，避免本機時鐘的誤差讓請求比截止時間早到。
 const EXPIRY_GRACE_MS = 300;
 const WARN_BELOW_MS = 30_000;
@@ -44,6 +57,19 @@ export function InterviewRunner({ id }: { id: string }) {
       return state.data?.status === 'in_progress' && state.error ? RECONNECT_MS : false;
     },
   });
+
+  const toast = useToast();
+  // 送出後沒有得到結果的題號；看到伺服器已經換題，才能告訴學生那一題交出了。
+  const unsure = useRef<number | null>(null);
+  const currentSeq = view.data?.status === 'in_progress' ? view.data.current.seq : null;
+  useEffect(() => {
+    if (!view.data || unsure.current === null || currentSeq === unsure.current) return;
+    toast.success(`第 ${unsure.current} 題已經交出。`);
+    unsure.current = null;
+  }, [view.data, currentSeq, toast]);
+  const onUnsure = useCallback((seq: number) => {
+    unsure.current = seq;
+  }, []);
 
   const router = useRouter();
   const status = view.data?.status;
@@ -92,12 +118,14 @@ export function InterviewRunner({ id }: { id: string }) {
       return (
         <div className="flex flex-col gap-4">
           {view.error && <Alert variant="error">{view.error.message}</Alert>}
+          <LostAnswers id={id} before={data.current.seq} />
           <CurrentQuestion
             key={data.current.seq}
             id={id}
             view={data}
             receivedAt={view.dataUpdatedAt}
             refresh={view.refetch}
+            onUnsure={onUnsure}
           />
         </div>
       );
@@ -130,8 +158,17 @@ function clock(ms: number): string {
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 }
 
-type Refetch = () => Promise<{ data?: InterviewView; isError: boolean; dataUpdatedAt: number }>;
-type QuestionProps = { id: string; view: InProgress; receivedAt: number; refresh: Refetch };
+type Refetch = (options?: {
+  cancelRefetch?: boolean;
+}) => Promise<{ data?: InterviewView; isError: boolean; dataUpdatedAt: number }>;
+type QuestionProps = {
+  id: string;
+  view: InProgress;
+  receivedAt: number;
+  refresh: Refetch;
+  /** 送出這一題後沒有得到結果。 */
+  onUnsure: (seq: number) => void;
+};
 
 const draftOf = (view: InProgress): Entry<string> => ({
   value: view.current.draft,
@@ -142,9 +179,9 @@ const draftOf = (view: InProgress): Entry<string> => ({
  * 目前這一題：倒數與到時間換題一定會跑；回答框等上次離開時的內容存完才顯示，
  * 這段時間不能作答，也不能送出，才不會用舊的內容蓋掉。
  */
-function CurrentQuestion({ id, view, receivedAt, refresh }: QuestionProps) {
+function CurrentQuestion({ id, view, receivedAt, refresh, onUnsure }: QuestionProps) {
   const { seq, content, deadline } = view.current;
-  const writeKey = `draft:${id}:${seq}`;
+  const writeKey = draftKey(id, seq);
 
   // 倒數以伺服器的時間為準：用伺服器回報的 now 與收到回應的本機時間算出時差，不依賴使用者的時鐘。
   const deadlineLocal = Date.parse(deadline) - (Date.parse(view.now) - receivedAt);
@@ -206,6 +243,7 @@ function CurrentQuestion({ id, view, receivedAt, refresh }: QuestionProps) {
           id={id}
           view={view}
           refresh={refresh}
+          onUnsure={onUnsure}
           writeKey={writeKey}
           entry={entry}
           deadlineLocal={deadlineLocal}
@@ -225,6 +263,7 @@ function Question({
   id,
   view,
   refresh,
+  onUnsure,
   writeKey,
   entry,
   deadlineLocal,
@@ -242,9 +281,11 @@ function Question({
   const [text, setText] = useState(entry.value);
   const [confirming, setConfirming] = useState(false);
   const [ready, setReady] = useState(false);
+  const [unsure, setUnsure] = useState(false);
   const write = useLatestWrite<string>(writeKey);
   const textRef = useRef(text);
   const sentRef = useRef(false);
+  const unsureRef = useRef(false);
   const cursorRef = useRef<{ start: number; end: number } | null>(null);
   const expired = remaining <= 0;
 
@@ -258,38 +299,61 @@ function Question({
     return () => clearTimeout(timer);
   }, [ready]);
 
-  const { value: initialText, version: initialVersion } = entry;
+  const max = view.answerMaxChars;
   // 送出、排隊與重試都在 latest-write；這裡只交出最新的內容，離開頁面後它會繼續存完。
-  const savedOnce = useRef(false);
-  const saveDraft = useCallback(() => {
-    if (sentRef.current) return;
-    if (!savedOnce.current && textRef.current === initialText) return;
-    savedOnce.current = true;
-    saveLatest(writeKey, textRef.current, initialVersion, (value, base, signal) =>
-      api<SaveResult>(`/api/interviews/${id}/draft`, {
-        method: 'PUT',
-        body: { seq, text: value, base },
-        signal,
-      }),
-    );
-  }, [id, seq, writeKey, initialText, initialVersion]);
-
+  const saveDraft = useCallback(
+    (force = false) => {
+      if (sentRef.current) return;
+      saveLatest(
+        writeKey,
+        textRef.current,
+        entry,
+        {
+          send: (value, base, signal) =>
+            api<SaveResult<string>>(`/api/interviews/${id}/draft`, {
+              method: 'PUT',
+              body: { seq, text: value, base },
+              signal,
+            }),
+          normalize: (value) => stripHidden(value, max),
+        },
+        { urgent: deadlineLocal - Date.now() < URGENT_BELOW_MS, force },
+      );
+    },
+    [id, seq, writeKey, entry, deadlineLocal, max],
+  );
+  const saveRef = useRef(saveDraft);
   useEffect(() => {
-    const timer = setInterval(() => saveDraft(), AUTOSAVE_MS);
-    return () => clearInterval(timer);
+    saveRef.current = saveDraft;
   }, [saveDraft]);
 
-  // 站內離開時存最後一次。
-  useEffect(() => saveDraft, [saveDraft]);
+  useEffect(() => {
+    const timer = setInterval(() => saveRef.current(), AUTOSAVE_MS);
+    return () => clearInterval(timer);
+  }, []);
+
+  // 換題或站內離開時存最後一次。不確定有沒有交出時一定要送：伺服器會回答交出的是哪一份。
+  useEffect(() => () => saveRef.current(unsureRef.current), []);
 
   useEffect(() => {
-    const wait = deadlineLocal - Date.now() - FLUSH_BEFORE_DEADLINE_MS;
-    if (wait <= 0) return;
-    const timer = setTimeout(() => saveDraft(), wait);
-    return () => clearTimeout(timer);
-  }, [deadlineLocal, saveDraft]);
+    const timers = FLUSH_BEFORE_DEADLINE_MS.map((ms) => deadlineLocal - Date.now() - ms)
+      .filter((wait) => wait > 0)
+      .map((wait) => setTimeout(() => saveRef.current(), wait));
+    return () => timers.forEach(clearTimeout);
+  }, [deadlineLocal]);
 
-  const max = view.answerMaxChars;
+  // 這題已經交出（時間到、別的分頁送出，或上一次「下一題」其實送到了）：讀取目前的題目。
+  const closed = write?.status === 'closed';
+  useEffect(() => {
+    if (closed) void refresh();
+  }, [closed, refresh]);
+
+  useEffect(() => {
+    if (!unsure) return;
+    const timer = setInterval(() => void refresh({ cancelRefetch: false }), CONFIRM_MS);
+    return () => clearInterval(timer);
+  }, [unsure, refresh]);
+
   // 轉出的文字放在游標處（沒有游標就接在最後），再走一般的暫存流程。
   const insertSpoken = useCallback(
     (spoken: string) => {
@@ -338,25 +402,35 @@ function Question({
         clearTimeout(timer);
       }
     },
-    onSuccess: () => {
+    onSuccess: ({ accepted }) => {
       setConfirming(false);
-      // 已經送出，不必再存草稿。
-      sentRef.current = true;
-      discardLatest(writeKey);
+      setUnsure(false);
+      if (accepted) {
+        // 已經送出，不必再存草稿。
+        sentRef.current = true;
+        discardLatest(writeKey);
+      }
       // 送出後離開又回來時，這個元件的 refresh 已經沒有作用，所以由快取通知目前的畫面重讀。
       void queries.invalidateQueries({ queryKey: ['interview', id] });
     },
     onError: (e) => {
       setConfirming(false);
-      toast.error(e.message);
-      // 逾時的那次可能其實送到了，重讀才知道現在是哪一題。
-      if (e.status === 409 || e.code === 'timeout') void refresh();
+      // 沒有得到結果不代表沒送到；409 是這題已經不是目前的題目。兩者都要問伺服器才知道。
+      if (e.status === 409 || e.status === 0 || e.status >= 500) {
+        unsureRef.current = true;
+        onUnsure(seq);
+        setUnsure(true);
+        void refresh();
+      } else {
+        toast.error(e.message);
+      }
     },
   });
 
   // 送出成功到換題之間仍算處理中，不能再按一次或改字。
   const sending = submit.isPending || submit.isSuccess;
   const busy = sending || expired;
+  const conflict = write?.status === 'conflict';
   const next = () => {
     if (text.trim() !== '') {
       submit.mutate();
@@ -390,8 +464,11 @@ function Question({
           <div className="flex flex-wrap items-center gap-3">
             {voiceOn && <VoiceControls voice={voice} disabled={busy} />}
             <p role="status">
-              {write?.status === 'saved' && write.value === text && '已自動暫存'}
-              {(write?.status === 'failed' || write?.status === 'closed') && '暫存失敗，請檢查網路'}
+              {write?.status === 'failed'
+                ? '暫存失敗，請檢查網路'
+                : write?.status === 'saved' && write.value === text
+                  ? '已自動暫存'
+                  : (write || text !== entry.value) && !sending && '有內容還沒有暫存'}
             </p>
           </div>
           <p className="tabular">
@@ -399,22 +476,48 @@ function Question({
           </p>
         </div>
         {voice.error && <Alert variant="error">{voice.error}</Alert>}
+        {conflict && (
+          <ConflictNotice
+            title="另一個分頁改過這一題。"
+            theirs={write.theirs ?? ''}
+            onKeep={(keep) => {
+              if (keep === 'mine') saveDraft();
+              else setText(write.theirs ?? '');
+              resolveConflict(writeKey, keep);
+            }}
+          />
+        )}
+        {unsure && !sending && (
+          <Alert variant="warning">
+            還不確定第 {seq} 題有沒有交出，系統正在確認，你也可以再按一次「
+            {isLast ? '完成面試' : '下一題'}」。如果其實已經交出，現在修改的內容不會算進去。
+          </Alert>
+        )}
       </Card>
 
       <div className="flex justify-end">
         {isLast ? (
-          <Button audience="student" disabled={busy || !ready} onClick={() => setConfirming(true)}>
+          <Button
+            audience="student"
+            disabled={busy || !ready || conflict}
+            onClick={() => setConfirming(true)}
+          >
             完成面試
           </Button>
         ) : (
-          <Button audience="student" loading={sending} disabled={expired || !ready} onClick={next}>
+          <Button
+            audience="student"
+            loading={sending}
+            disabled={expired || !ready || conflict}
+            onClick={next}
+          >
             下一題
           </Button>
         )}
       </div>
       <ConfirmDialog
         // 時間到就收起來，由系統自動送出並換題。
-        open={confirming && !expired}
+        open={confirming && !expired && !conflict}
         title={isLast ? '完成面試？' : '這一題還沒有回答'}
         description={
           isLast

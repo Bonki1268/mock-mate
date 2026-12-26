@@ -1,14 +1,17 @@
 import {
+  dbAnswer,
   delayWrites,
   disableAllPositions,
   doubleTap,
   expect,
   expireCurrentQuestionIn,
+  holdWrites,
   seedPosition,
   seedStudent,
   serverDraft,
   signIn,
   signOut,
+  skipToSecondsLeft,
   test,
 } from './helpers';
 import type { Page } from '@playwright/test';
@@ -298,12 +301,12 @@ test.describe('暫存很慢或沒有回應', () => {
     await expect.poll(() => writes.length, { timeout: 15_000 }).toBe(1);
     await page.getByLabel('你的回答').fill('NEW');
     await leave(page);
-    await expect.poll(() => writes.filter((w) => w.done).length, { timeout: 30_000 }).toBe(2);
-    expect(writes.map((w) => JSON.parse(w.body).text)).toEqual(['OLD', 'NEW']);
-    expect(await serverDraft(page, id)).toBe('NEW');
+    await expect.poll(() => writes[1]?.result?.saved, { timeout: 30_000 }).toBe(true);
+    expect(writes.map((w) => w.body.text)).toEqual(['OLD', 'NEW']);
+    expect(await dbAnswer(id, 1)).toMatchObject({ text: 'NEW' });
   });
 
-  test('第一筆暫存逾時後才到伺服器，也蓋不掉已存好的新內容', async ({ page, baseURL }) => {
+  test('第一筆暫存逾時後才到伺服器，也蓋不掉已存好的新內容', async ({ page }) => {
     await begin(page, '逾時亂序職位');
     const id = idOf(page);
     const writes = await delayWrites(page, DRAFT, ['never']);
@@ -311,34 +314,40 @@ test.describe('暫存很慢或沒有回應', () => {
     await expect.poll(() => writes.length, { timeout: 15_000 }).toBe(1);
     await page.getByLabel('你的回答').fill('NEW');
     await leave(page);
-    await expect.poll(() => writes[1]?.done, { timeout: 30_000 }).toBe(true);
-    expect(await serverDraft(page, id)).toBe('NEW');
+    await expect.poll(() => writes[1]?.result?.saved, { timeout: 30_000 }).toBe(true);
+    expect(await dbAnswer(id, 1)).toMatchObject({ text: 'NEW' });
     // 中止的請求其實還在路上，現在才送到
-    const late = await page.request.put(writes[0]!.url, {
-      data: JSON.parse(writes[0]!.body),
-      headers: { origin: baseURL! },
-    });
-    expect(late.status()).toBe(200);
-    expect(await serverDraft(page, id)).toBe('NEW');
+    expect(await writes[0]!.arrive()).toMatchObject({ saved: false });
+    expect(await dbAnswer(id, 1)).toMatchObject({ text: 'NEW' });
   });
 
-  test('離開時的暫存要 7.5 秒，馬上繼續作答：等存完才給回答框，不會看到空白', async ({ page }) => {
+  test('離開時的暫存超過 5 秒還沒存好，馬上繼續作答：等存完才給回答框，不會看到空白', async ({
+    page,
+  }) => {
+    await page.clock.install();
     await begin(page, '等待職位');
-    const writes = await delayWrites(page, DRAFT, [7500]);
+    const id = idOf(page);
+    const writes = await holdWrites(page, DRAFT, [0]);
     await page.getByLabel('你的回答').fill('離開前最後寫的');
     await leave(page);
     const seen = await watchAnswer(page);
     await page.getByRole('link', { name: '繼續作答' }).click();
-    await expect(notice(page)).toBeVisible({ timeout: 7000 });
-    expect(writes[0]!.done).toBe(false);
+    // 題目與倒數已經出現，回答框還在等
+    await expect(page.getByRole('timer', { name: '剩餘時間' })).toBeVisible();
+    await expect(page.getByText('載入中…')).toBeVisible();
+    await page.clock.runFor(5000);
+    await expect(notice(page)).toBeVisible();
     await expect(page.getByRole('button', { name: '重試' })).toBeVisible();
     await expect(page.getByRole('timer', { name: '剩餘時間' })).toContainText(/04:\d\d/);
     await expect(page.getByLabel('你的回答')).toHaveCount(0);
     await expect(page.getByRole('button', { name: '下一題' })).toHaveCount(0);
 
-    await expect(page.getByLabel('你的回答')).toHaveValue('離開前最後寫的', { timeout: 15_000 });
-    expect(writes[0]!.done).toBe(true);
+    await writes[0]!.respond();
+    expect(writes[0]!.result).toMatchObject({ saved: true });
+    await expect(page.getByLabel('你的回答')).toHaveValue('離開前最後寫的');
     expect(await seen()).toEqual(['離開前最後寫的']);
+    expect(writes).toHaveLength(1);
+    expect(await dbAnswer(id, 1)).toMatchObject({ text: '離開前最後寫的' });
   });
 
   test('等待時按「重試」會馬上重送，不必等原本那一筆', async ({ page }) => {
@@ -371,9 +380,15 @@ test.describe('暫存很慢或沒有回應', () => {
 
   test('等待暫存時時間到，照樣自動送出並換題', async ({ page }) => {
     const email = await begin(page, '等待逾時職位');
-    await expireCurrentQuestionIn(email, 12);
+    const id = idOf(page);
+    await expireCurrentQuestionIn(email, 14);
     await page.reload();
-    await delayWrites(page, DRAFT, ['never', 'never', 'never']);
+    // 前一份已經存好，後來改的來不及存：交出的是存好的那一份
+    const writes = await delayWrites(page, DRAFT, [0, 'never', 'never', 'never']);
+    await page.getByLabel('你的回答').fill('存好的');
+    await leave(page);
+    await expect.poll(() => writes[0]?.result?.saved).toBe(true);
+    await page.getByRole('link', { name: '繼續作答' }).click();
     await page.getByLabel('你的回答').fill('來不及存');
     await leave(page);
     await page.getByRole('link', { name: '繼續作答' }).click();
@@ -381,6 +396,7 @@ test.describe('暫存很慢或沒有回應', () => {
     await expect(page.getByText('第 2 題 / 共 3 題')).toBeVisible({ timeout: 12_000 });
     await expect(page.getByLabel('你的回答')).toHaveValue('');
     await expect(page.getByLabel('你的回答')).toBeEditable();
+    expect(await dbAnswer(id, 1)).toEqual({ text: '存好的', auto: true, submitted: true });
   });
 
   test('「下一題」還在送時離開再回來：等送完，看到的是下一題', async ({ page }) => {
@@ -405,7 +421,7 @@ test.describe('暫存很慢或沒有回應', () => {
     await page.getByRole('link', { name: '帳號' }).click();
     await page.getByRole('button', { name: '登出', exact: true }).click();
     await expect(page).toHaveURL(/\/login/, { timeout: 15_000 });
-    await expect.poll(() => writes[0]?.done).toBe(true);
+    await expect.poll(() => writes[0]?.result?.saved).toBe(true);
     await signIn(page, email, PASSWORD);
     expect(await serverDraft(page, id)).toBe('登出前最後一段');
   });
@@ -427,5 +443,206 @@ test.describe('暫存很慢或沒有回應', () => {
     await logout.click();
     await dialog.getByRole('button', { name: '仍要登出' }).click({ timeout: 12_000 });
     await expect(page).toHaveURL(/\/login/);
+  });
+});
+
+// 不中斷測試，後面還要查資料庫最後的值
+const soft = expect.configure({ soft: true });
+
+test.describe('截止前、兩個分頁與送出結果不明', () => {
+  test.describe.configure({ timeout: 60_000 });
+  const DRAFT = /\/draft$/;
+  const idOf = (page: Page) => /interviews\/([^/]+)$/.exec(page.url())![1]!;
+  const answerBox = (page: Page) => page.getByLabel('你的回答');
+  const texts = (writes: { body: { text?: string } }[]) => writes.map((w) => w.body.text);
+
+  async function leave(page: Page) {
+    await page.getByRole('link', { name: '我的紀錄' }).click();
+    await expect(page.getByRole('link', { name: '繼續作答' })).toBeVisible();
+  }
+  const resume = async (page: Page) => {
+    await page.getByRole('link', { name: '繼續作答' }).click();
+    await expect(answerBox(page)).toBeVisible();
+  };
+
+  /** 剩 16 秒填 OLD，第 10 秒自動暫存（停住），馬上改成 NEW。 */
+  async function oldThenNew(page: Page, held: number[]) {
+    await page.clock.install();
+    const email = await begin(page, '截止職位');
+    const id = idOf(page);
+    const writes = await holdWrites(page, DRAFT, held);
+    await skipToSecondsLeft(page, 16);
+    await answerBox(page).fill('OLD');
+    await page.clock.runFor(10_000);
+    await expect.poll(() => texts(writes)).toEqual(['OLD']);
+    await answerBox(page).fill('NEW');
+    await soft(page.getByText('有內容還沒有暫存')).toBeVisible();
+    // 到截止前 1 秒左右為止，新的內容要已經送出
+    await skipToSecondsLeft(page, 1);
+    return { email, id, writes };
+  }
+  /** 伺服器上的這一題也到時間，畫面換題後看實際交出的內容。 */
+  async function expire(page: Page, email: string, id: string) {
+    await expireCurrentQuestionIn(email, 1);
+    await page.waitForTimeout(1200);
+    await page.clock.runFor(4000);
+    await expect(page.getByText('第 2 題 / 共 3 題')).toBeVisible();
+    return dbAnswer(id, 1);
+  }
+
+  test('截止前舊的暫存還沒回應：新內容先送到，晚到的舊請求被擋掉', async ({ page }) => {
+    const { email, id, writes } = await oldThenNew(page, [0]);
+    await soft.poll(() => writes[1]?.result?.saved).toBe(true);
+    soft(await writes[0]!.arrive()).toMatchObject({ saved: false });
+    expect(await expire(page, email, id)).toEqual({ text: 'NEW', auto: true, submitted: true });
+  });
+
+  test('截止前舊的暫存先送到、回應還沒回來：認出是自己的，補送新內容', async ({ page }) => {
+    const { email, id, writes } = await oldThenNew(page, [0, 1]);
+    await expect.poll(() => texts(writes)).toEqual(['OLD', 'NEW']);
+    expect(await writes[0]!.arrive()).toMatchObject({ saved: true });
+    await writes[1]!.respond();
+    expect(writes[1]!.result).toMatchObject({ saved: false, conflict: { value: 'OLD' } });
+    await expect.poll(() => writes[2]?.result?.saved).toBe(true);
+    await expect(page.getByText('另一個分頁改過這一題')).toHaveCount(0);
+    expect(await expire(page, email, id)).toEqual({ text: 'NEW', auto: true, submitted: true });
+  });
+
+  for (const keep of ['用另一份', '用這裡的'] as const) {
+    test(`另一個分頁改過同一題：晚到的舊內容不會自動蓋掉，讓學生選（${keep}）`, async ({
+      page,
+      context,
+    }) => {
+      await begin(page, '兩個分頁職位');
+      const id = idOf(page);
+      const other = await context.newPage();
+      await other.goto(`/interviews/${id}`);
+      const writes = await holdWrites(page, DRAFT, [0]);
+      await answerBox(page).fill('staleA');
+      await leave(page);
+      await expect.poll(() => writes.length).toBe(1);
+
+      const newer = await holdWrites(other, DRAFT, []);
+      await answerBox(other).fill('latestB');
+      await leave(other);
+      await expect.poll(() => newer[0]?.result?.saved).toBe(true);
+
+      await writes[0]!.respond();
+      expect(writes[0]!.result).toMatchObject({ saved: false });
+      await resume(page);
+      await expect(answerBox(page)).toHaveValue('staleA');
+      expect(await dbAnswer(id, 1)).toMatchObject({ text: 'latestB' });
+      await expect(page.getByText('另一個分頁改過這一題')).toBeVisible();
+      await expect(page.getByText('latestB')).toBeVisible();
+      await expect(page.getByRole('button', { name: '下一題' })).toBeDisabled();
+      expect(writes).toHaveLength(1);
+
+      await page.getByRole('button', { name: keep }).click();
+      await expect(page.getByText('另一個分頁改過這一題')).toHaveCount(0);
+      const kept = keep === '用另一份' ? 'latestB' : 'staleA';
+      await expect(answerBox(page)).toHaveValue(kept);
+      await expect(page.getByText('已自動暫存')).toBeVisible();
+      expect(await dbAnswer(id, 1)).toMatchObject({ text: kept });
+      await expect(page.getByRole('button', { name: '下一題' })).toBeEnabled();
+    });
+  }
+
+  test('讀到另一個分頁的內容後改回自己先前的內容：真的會送出', async ({ page, context }) => {
+    await begin(page, '改回職位');
+    const id = idOf(page);
+    const writes = await holdWrites(page, DRAFT, []);
+    await answerBox(page).fill('A');
+    await leave(page);
+    await expect.poll(() => writes[0]?.result?.saved).toBe(true);
+
+    const other = await context.newPage();
+    const theirs = await holdWrites(other, DRAFT, []);
+    await other.goto(`/interviews/${id}`);
+    await expect(answerBox(other)).toHaveValue('A');
+    await answerBox(other).fill('B');
+    await leave(other);
+    await expect.poll(() => theirs[0]?.result?.saved).toBe(true);
+
+    await resume(page);
+    await expect(answerBox(page)).toHaveValue('B');
+    await answerBox(page).fill('A');
+    await leave(page);
+    await soft.poll(() => writes[1]?.result?.saved).toBe(true);
+    expect(await dbAnswer(id, 1)).toMatchObject({ text: 'A' });
+  });
+
+  test('「下一題」逾時後其實送到了：說明已經交出，後來改的字留著可以複製', async ({ page }) => {
+    await page.clock.install();
+    await begin(page, '晚到送出職位');
+    const id = idOf(page);
+    const posts = await holdWrites(page, /\/answers$/, [0]);
+    await answerBox(page).fill('交出的內容');
+    await page.clock.runFor(1000);
+    await page.getByRole('button', { name: '下一題' }).click();
+    await expect.poll(() => posts.length).toBe(1);
+    await page.clock.runFor(15_000);
+    await soft(page.getByText('還不確定第 1 題有沒有交出')).toBeVisible();
+    await expect(answerBox(page)).toBeEditable();
+    await answerBox(page).fill('後來又改的內容');
+
+    expect(await posts[0]!.arrive()).toMatchObject({ accepted: true });
+    await page.clock.runFor(3000);
+    await expect(page.getByText('第 1 題已經交出。')).toBeVisible();
+    await expect(page.getByText('第 2 題 / 共 3 題')).toBeVisible();
+    await expect(answerBox(page)).toHaveValue('');
+    const lost = page.getByLabel('第 1 題沒有算進去的內容');
+    await expect(lost).toHaveValue('後來又改的內容');
+    await expect(page.getByText('請檢查網路')).toHaveCount(0);
+    expect(await dbAnswer(id, 1)).toEqual({ text: '交出的內容', auto: false, submitted: true });
+    await page.getByRole('button', { name: '知道了' }).click();
+    await expect(lost).toHaveCount(0);
+  });
+
+  test('「下一題」逾時而且真的沒送到：可以改完再送一次，交出的是新的內容', async ({ page }) => {
+    await page.clock.install();
+    await begin(page, '沒送到職位');
+    const id = idOf(page);
+    const posts = await holdWrites(page, /\/answers$/, [0]);
+    await answerBox(page).fill('第一次');
+    await page.clock.runFor(1000);
+    await page.getByRole('button', { name: '下一題' }).click();
+    await expect.poll(() => posts.length).toBe(1);
+    await page.clock.runFor(15_000);
+    await soft(page.getByText('還不確定第 1 題有沒有交出')).toBeVisible();
+    await answerBox(page).fill('第二次');
+    await page.getByRole('button', { name: '下一題' }).click();
+    await expect(page.getByText('第 2 題 / 共 3 題')).toBeVisible();
+    await expect(page.getByLabel('第 1 題沒有算進去的內容')).toHaveCount(0);
+    expect(await dbAnswer(id, 1)).toEqual({ text: '第二次', auto: false, submitted: true });
+  });
+
+  test('「完成面試」逾時後改的字已經暫存，原本那次才送到：報告頁說明並留著', async ({ page }) => {
+    await page.clock.install();
+    const position = `最後一題職位-${Date.now()}`;
+    await seedPosition(position, 1);
+    await signIn(page, await seedStudent(PASSWORD), PASSWORD);
+    await startFrom(page, position);
+    await expect(answerBox(page)).toBeVisible();
+    const id = idOf(page);
+    const posts = await holdWrites(page, /\/finish$/, [0]);
+    const drafts = await holdWrites(page, DRAFT, []);
+    await answerBox(page).fill('交出的內容');
+    await page.clock.runFor(1000);
+    await page.getByRole('button', { name: '完成面試' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '完成面試' }).click();
+    await expect.poll(() => posts.length).toBe(1);
+    await page.clock.runFor(15_000);
+    await soft(page.getByText('還不確定第 1 題有沒有交出')).toBeVisible();
+    await answerBox(page).fill('後來又改的內容');
+    await page.clock.runFor(10_000);
+    await expect
+      .poll(() => drafts.some((d) => d.body.text === '後來又改的內容' && d.result?.saved))
+      .toBe(true);
+
+    await posts[0]!.arrive();
+    await page.clock.runFor(3000);
+    await expect(page).toHaveURL(/\/report$/);
+    await expect(page.getByLabel('第 1 題沒有算進去的內容')).toHaveValue('後來又改的內容');
+    expect(await dbAnswer(id, 1)).toEqual({ text: '交出的內容', auto: false, submitted: true });
   });
 });

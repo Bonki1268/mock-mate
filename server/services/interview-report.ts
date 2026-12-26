@@ -4,7 +4,7 @@ import { requireUuid } from '@/server/services/ids';
 import { lockInterview } from '@/server/services/interview-state';
 import { nextVersion, type SaveResult } from '@/shared/save-result';
 import type { ReportView } from '@/shared/interviews/report';
-import type { RatingInput } from '@/shared/schemas/interviews';
+import type { RatingInput, RatingValue } from '@/shared/schemas/interviews';
 
 const NOT_FOUND = '找不到這場面試。';
 
@@ -66,13 +66,13 @@ export async function getReport(studentId: string, id: string): Promise<ReportVi
 
 /**
  * SCO-07：報告的 1–5 分評價與選填意見，可以重複送出修改；評分完成之前不能評價。
- * 版本是面試列的更新時間：過期的請求不覆寫，回傳目前的版本。
+ * 版本是面試列的更新時間：過期的請求不覆寫，回傳目前的版本與內容。
  */
 export async function rateInterview(
   studentId: string,
   id: string,
   input: RatingInput,
-): Promise<SaveResult> {
+): Promise<SaveResult<RatingValue>> {
   requireUuid(id, NOT_FOUND);
   return getDb().$transaction(async (tx) => {
     const row = await lockInterview(tx, id, studentId);
@@ -82,7 +82,8 @@ export async function rateInterview(
     }
     const version = row.updatedAt.toISOString();
     if (input.base != null && input.base !== version) {
-      return { saved: false, conflict: { version } };
+      const value = { rating: row.rating ?? 0, comment: row.ratingComment ?? '' };
+      return { saved: false, conflict: { version, value } };
     }
     const updatedAt = nextVersion(new Date(), row.updatedAt);
     await tx.interview.update({
