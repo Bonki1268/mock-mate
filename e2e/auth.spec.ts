@@ -98,13 +98,13 @@ test.describe('同一個分頁換人登入', () => {
     return () => page.evaluate(() => (window as unknown as { leaked: boolean }).leaked);
   }
 
-  async function startInterview(page: Page, position: string) {
-    await seedPosition(position, 1);
+  async function startInterview(page: Page, position: string, questionCount = 1) {
+    await seedPosition(position, questionCount);
     await signIn(page, await seedStudent(PASSWORD), PASSWORD);
     await page.getByLabel('搜尋職位').fill(position);
     await page.getByRole('link', { name: new RegExp(position) }).click();
     await page.getByRole('button', { name: '開始面試' }).click();
-    await expect(page.getByText('第 1 題 / 共 1 題')).toBeVisible();
+    await expect(page.getByText(`第 1 題 / 共 ${questionCount} 題`)).toBeVisible();
   }
 
   async function switchStudent(page: Page) {
@@ -117,9 +117,10 @@ test.describe('同一個分頁換人登入', () => {
   }
 
   test('作答中登出，下一位按上一頁看不到題目', async ({ page }) => {
-    await startInterview(page, `換人題目-${Date.now()}`);
+    // 沒做完的面試用 3 題：只有 1 題時 5 分鐘後會自動交出並評分，跑進後面測試的待檢視清單。
+    await startInterview(page, `換人題目-${Date.now()}`, 3);
     await switchStudent(page);
-    const leaked = await watchText(page, '第 1 題 / 共 1 題');
+    const leaked = await watchText(page, '第 1 題 / 共 3 題');
     await page.goBack();
     await expect(page.getByText('找不到這場面試。')).toBeVisible();
     expect(await leaked()).toBe(false);
@@ -178,12 +179,12 @@ test.describe('同一個分頁換人登入', () => {
 test('登入狀態失效後換人登入，按上一頁也看不到前一位的報告', async ({ page, context }) => {
   // 密碼在別處重設、帳號被停用或登入逾期：前一位沒有按登出，下一次換頁就被帶到登入頁
   const position = `失效-${Date.now()}`;
-  await seedPosition(position, 1);
+  await seedPosition(position, 3);
   await signIn(page, await seedStudent('student password 9'), 'student password 9');
   await page.getByLabel('搜尋職位').fill(position);
   await page.getByRole('link', { name: new RegExp(position) }).click();
   await page.getByRole('button', { name: '開始面試' }).click();
-  await expect(page.getByText('第 1 題 / 共 1 題')).toBeVisible();
+  await expect(page.getByText('第 1 題 / 共 3 題')).toBeVisible();
   await context.clearCookies();
   await page.getByRole('link', { name: '帳號' }).click();
   await expect(page).toHaveURL(/\/login/);
@@ -193,6 +194,6 @@ test('登入狀態失效後換人登入，按上一頁也看不到前一位的�
   await expect(page).not.toHaveURL(/\/login/);
   await page.goBack();
   await expect(page.getByText('找不到這場面試。')).toBeVisible();
-  await expect(page.getByText('第 1 題 / 共 1 題')).toHaveCount(0);
+  await expect(page.getByText('第 1 題 / 共 3 題')).toHaveCount(0);
   await disableAllPositions();
 });
