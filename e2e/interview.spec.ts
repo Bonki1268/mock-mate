@@ -717,6 +717,40 @@ test.describe('截止前、兩個分頁與送出結果不明', () => {
     await expect.poll(() => stored(page)).toBeNull();
   });
 
+  /** 切回分頁時，瀏覽器會發出這個事件，畫面就重新讀取。 */
+  const focusTab = (page: Page) =>
+    page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+
+  /** 切回分頁：只讀一次、不到 1 秒（重試的間隔）就收起，之後 20 秒也不再讀。回傳讀取次數。 */
+  async function hiddenAfterOneRead(page: Page, url: RegExp) {
+    let count = 0;
+    page.on('request', (r) => {
+      if (url.test(r.url())) count += 1;
+    });
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+    const response = page.waitForResponse(url);
+    await focusTab(page);
+    expect((await response).status()).toBe(404);
+    const message = page.getByText('找不到這場面試');
+    for (let ms = 0; ms < 900 && !(await message.isVisible()); ms += 50) {
+      await page.clock.runFor(50);
+    }
+    await expect(message).toBeVisible();
+    await page.clock.runFor(20_000);
+    expect(count).toBe(1);
+    return () => count;
+  }
+
+  test('看報告時另一個分頁換了人：第一次讀不到就收起，不再輪詢', async ({ page, context }) => {
+    const { other } = await reportWithOwn(page, context);
+    await signOutFrom(other);
+    await signIn(other, await seedStudent(PASSWORD), PASSWORD);
+    await hiddenAfterOneRead(page, /\/api\/interviews\/[^/]+\/report$/);
+    await expect(page.getByTestId('total-score')).toHaveCount(0);
+    await expect(past(page)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /評價$/ })).toHaveCount(0);
+  });
+
   test('另一個分頁登出，同一個學生在這裡重新登入：留下的內容還在', async ({ page, context }) => {
     const { email, other } = await reportWithOwn(page, context);
     await signOutFrom(other);
@@ -757,12 +791,18 @@ test.describe('截止前、兩個分頁與送出結果不明', () => {
     await page.clock.runFor(10_000);
     await expect.poll(() => texts(writes)).toEqual(['前一位的內容']);
     await expect.poll(() => writes[0]!.result).toMatchObject({ error: { code: 'not_found' } });
-    // 切回這個分頁時會重新讀取
-    await page.evaluate(() =>
-      document.dispatchEvent(new Event('visibilitychange', { bubbles: true })),
-    );
-    await page.clock.runFor(2000);
-    await expect(page.getByText('找不到這場面試')).toBeVisible();
+    const view = new RegExp(`/api/interviews/${id}$`);
+    const reads = await hiddenAfterOneRead(page, view);
+    await expect(answerBox(page)).toHaveCount(0);
+
+    // 收起後再切回來時斷線：不能又把前一位的內容顯示出來
+    await page.route(view, (route) => route.abort());
+    await focusTab(page);
+    await expect.poll(reads).toBe(2);
+    await expect(async () => {
+      await page.clock.runFor(500);
+      await expect(page.getByText('連不上系統')).toBeVisible({ timeout: 100 });
+    }).toPass();
     await expect(answerBox(page)).toHaveCount(0);
     expect(await dbAnswer(id, 1)).toBeNull();
   });
