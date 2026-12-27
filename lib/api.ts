@@ -53,6 +53,16 @@ export async function api<T = { ok: true }>(
   return data as T;
 }
 
+/** 伺服器確定這個帳號不能看，例如別的分頁換人登入了。 */
+export const isDenied = (error: ApiError | null) => error?.status === 403 || error?.status === 404;
+
+/** 讀取失敗時再試一次。伺服器明確拒絕（4xx）時再試也一樣，只有 408、429 例外。 */
+export function retryRead(failureCount: number, error: ApiError): boolean {
+  const { status } = error;
+  const rejected = status >= 400 && status < 500 && status !== 408 && status !== 429;
+  return !rejected && failureCount < 1;
+}
+
 declare module '@tanstack/react-query' {
   interface Register {
     defaultError: ApiError;

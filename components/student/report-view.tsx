@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/toast';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError, isDenied } from '@/lib/api';
 import { holdOwn, saveLatest, useLatestWrite, writeSettled, type Entry } from '@/lib/latest-write';
 import type { ReportView } from '@/shared/interviews/report';
 import type { SaveResult } from '@/shared/save-result';
@@ -31,7 +31,8 @@ export function Report({ id }: { id: string }) {
       api<ReportView>(`/api/interviews/${id}/report`, { method: 'GET', signal }),
     // 評價欄位只在畫面建立時讀一次資料，所以離開後不留快取，再進來一律讀最新的評價。
     gcTime: 0,
-    refetchInterval: (query) => (query.state.data?.status === 'scoring' ? POLL_MS : false),
+    refetchInterval: ({ state }) =>
+      state.data?.status === 'scoring' && !isDenied(state.error) ? POLL_MS : false,
   });
 
   const status = report.data?.status;

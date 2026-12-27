@@ -11,7 +11,7 @@ import { Card } from '@/components/ui/card';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/components/ui/toast';
-import { api, ApiError } from '@/lib/api';
+import { api, ApiError, isDenied } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import {
   discardLatest,
@@ -53,6 +53,7 @@ export function InterviewRunner({ id }: { id: string }) {
     // 回答框只在題目建立時讀一次草稿，所以離開後不留快取，再進來一律讀伺服器最新的草稿。
     gcTime: 0,
     refetchInterval: ({ state }) => {
+      if (isDenied(state.error)) return false;
       if (state.data?.status === 'generating') return 1000;
       // 作答中讀取失敗就持續重試：時間到的那次讀取失敗時，畫面才不會停在 00:00。
       return state.data?.status === 'in_progress' && state.error ? RECONNECT_MS : false;
@@ -80,8 +81,10 @@ export function InterviewRunner({ id }: { id: string }) {
   }, [reportReady, router, id]);
 
   // 作答中斷線時留著題目，學生還沒暫存的文字才不會消失。
-  // 伺服器說這個帳號不能看（別的分頁換人登入）就要收起來。
-  const denied = view.error?.status === 403 || view.error?.status === 404;
+  // 伺服器說這個帳號不能看就收起來，之後就算換成斷線，也要再讀取成功才打開。
+  const [deniedAt, setDeniedAt] = useState<number | null>(null);
+  if (isDenied(view.error) && deniedAt !== view.dataUpdatedAt) setDeniedAt(view.dataUpdatedAt);
+  const denied = deniedAt === view.dataUpdatedAt;
   if (view.error && (denied || view.data?.status !== 'in_progress')) {
     return (
       <Card className="flex flex-col gap-4">
