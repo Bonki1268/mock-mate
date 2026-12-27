@@ -10,6 +10,7 @@ import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { settleWrites, useUnsavedWrites } from '@/lib/latest-write';
+import { clearCopies } from '@/lib/own-copies';
 
 // 登出前等最後的草稿存完；再久就讓使用者自己決定。
 const SAVE_LIMIT_MS = 10_000;
@@ -26,8 +27,9 @@ export function LogoutButton({ className }: { className?: string }) {
       return true;
     },
     onSuccess: (done) => {
-      if (done) switchUser('/login');
-      else setAsking(true);
+      if (!done) return setAsking(true);
+      clearCopies();
+      switchUser('/login');
     },
     onError: (e) => toast.error(e.message),
   });

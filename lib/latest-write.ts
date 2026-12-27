@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { ApiError } from '@/lib/api';
-import { clearCopies, dropCopy, keepCopy, ownCopies, useOwnCopies } from '@/lib/own-copies';
+import { dropCopy, keepCopy, ownCopies, setCopyOwner, useOwnCopies } from '@/lib/own-copies';
 import type { SaveResult } from '@/shared/save-result';
 
 /**
@@ -294,7 +294,7 @@ export function discardLatest(key: string, delivered?: unknown): void {
 export function clearWrites(): void {
   writes.forEach(cancelAll);
   writes.clear();
-  clearCopies();
+  setCopyOwner(null);
   changed();
 }
 

@@ -528,9 +528,9 @@ test.describe('截止前、兩個分頁與送出結果不明', () => {
   const own = (page: Page) => page.getByLabel('你在這裡寫的內容');
 
   /** 這個分頁寫「內容A」、另一個分頁先存了「內容B」，這裡自動暫存時發現衝突。 */
-  async function conflicted(page: Page, context: BrowserContext) {
+  async function conflicted(page: Page, context: BrowserContext, questionCount = 3) {
     await page.clock.install();
-    const email = await begin(page, '兩個分頁職位');
+    const email = await begin(page, '兩個分頁職位', questionCount);
     const id = idOf(page);
     const other = await context.newPage();
     await other.goto(`/interviews/${id}`);
@@ -547,7 +547,7 @@ test.describe('截止前、兩個分頁與送出結果不明', () => {
     await page.clock.runFor(10_000);
     await expect(notice(page)).toBeVisible();
     expect(texts(writes)).toEqual(['內容A']);
-    return { email, id, writes, saveOther, view: new RegExp(`/api/interviews/${id}$`) };
+    return { email, id, other, writes, saveOther, view: new RegExp(`/api/interviews/${id}$`) };
   }
 
   test('重新載入還沒回來就離開再返回：換成伺服器的內容，不會用舊的蓋掉', async ({
@@ -682,6 +682,89 @@ test.describe('截止前、兩個分頁與送出結果不明', () => {
     await expect(answerBox(page)).toBeEditable();
     await page.getByRole('button', { name: '不需要了' }).click();
     await expect(page.getByLabel('第 1 題你在這裡寫的內容')).toHaveCount(0);
+  });
+
+  const stored = (page: Page) => page.evaluate(() => sessionStorage.getItem('own-copies'));
+  const past = (page: Page) => page.getByLabel('第 1 題你在這裡寫的內容');
+
+  /** 只有一題：這裡留著「內容A」，另一個分頁存到「內容C」，自動交卷後停在報告頁。 */
+  async function reportWithOwn(page: Page, context: BrowserContext) {
+    const state = await conflicted(page, context, 1);
+    await state.saveOther('內容C');
+    await skipToSecondsLeft(page, 1);
+    await expireCurrentQuestionIn(state.email, 0);
+    await page.clock.runFor(4000);
+    await expect(page).toHaveURL(/\/report$/);
+    await expect(page.getByTestId('total-score')).toBeVisible({ timeout: 30_000 });
+    await expect(past(page)).toHaveValue('內容A');
+    return state;
+  }
+  async function signOutFrom(page: Page) {
+    await page.goto('/account');
+    await signOut(page);
+  }
+
+  test('另一個分頁換成別的學生登入：這裡重新整理後看不到前一位留下的內容，也刪掉了', async ({
+    page,
+    context,
+  }) => {
+    const { other } = await reportWithOwn(page, context);
+    await signOutFrom(other);
+    await signIn(other, await seedStudent(PASSWORD), PASSWORD);
+    await page.reload();
+    await expect(page.getByText('找不到這場面試')).toBeVisible();
+    await expect(past(page)).toHaveCount(0);
+    await expect.poll(() => stored(page)).toBeNull();
+  });
+
+  test('另一個分頁登出，同一個學生在這裡重新登入：留下的內容還在', async ({ page, context }) => {
+    const { email, other } = await reportWithOwn(page, context);
+    await signOutFrom(other);
+    await page.reload();
+    await expect(page).toHaveURL(/\/login/);
+    expect(await stored(page)).toContain('內容A');
+    await page.getByLabel('學校信箱').fill(email);
+    await page.getByLabel('密碼').fill(PASSWORD);
+    await page.getByRole('button', { name: '登入' }).click();
+    await expect(page).toHaveURL(/\/report$/);
+    await expect(past(page)).toHaveValue('內容A');
+  });
+
+  test('報告暫時讀不到：不顯示留下的內容，恢復後還在', async ({ page, context }) => {
+    await reportWithOwn(page, context);
+    const report = /\/api\/interviews\/[^/]+\/report$/;
+    await page.route(report, (route) => route.abort());
+    await page.reload();
+    await expect(page.getByText('連不上系統')).toBeVisible();
+    await expect(past(page)).toHaveCount(0);
+    await page.unroute(report);
+    await page.reload();
+    await expect(past(page)).toHaveValue('內容A');
+  });
+
+  test('作答中另一個分頁換了人：重新讀取後收起前一位的題目和文字，也存不進去', async ({
+    page,
+    context,
+  }) => {
+    await page.clock.install();
+    await begin(page, '作答換人職位');
+    const id = idOf(page);
+    const writes = await holdWrites(page, DRAFT, []);
+    const other = await context.newPage();
+    await signOutFrom(other);
+    await signIn(other, await seedStudent(PASSWORD), PASSWORD);
+    await answerBox(page).fill('前一位的內容');
+    await page.clock.runFor(10_000);
+    await expect.poll(() => texts(writes)).toEqual(['前一位的內容']);
+    await expect.poll(() => writes[0]!.result).toMatchObject({ error: { code: 'not_found' } });
+    // 切回這個分頁時會重新讀取
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event('visibilitychange', { bubbles: true })),
+    );
+    await page.clock.runFor(2000);
+    await expect(page.getByText('找不到這場面試')).toBeVisible();
+    await expect(answerBox(page)).toHaveCount(0);
+    expect(await dbAnswer(id, 1)).toBeNull();
   });
 
   test('讀到另一個分頁的內容後改回自己先前的內容：真的會送出', async ({ page, context }) => {

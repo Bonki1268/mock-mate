@@ -12,7 +12,7 @@ import {
   WRITE_TIMEOUT_MS,
   type Entry,
 } from '@/lib/latest-write';
-import { ownCopies } from '@/lib/own-copies';
+import { clearCopies, keepCopy, ownCopies, setCopyOwner } from '@/lib/own-copies';
 import type { SaveResult } from '@/shared/save-result';
 
 type Call = {
@@ -39,9 +39,11 @@ const sent = () => calls.map((c) => [c.value, c.base]);
 beforeEach(() => {
   vi.useFakeTimers();
   calls = [];
+  setCopyOwner('甲');
 });
 afterEach(() => {
   clearWrites();
+  clearCopies();
   vi.useRealTimers();
 });
 
@@ -158,7 +160,7 @@ describe('saveLatest', () => {
       expect(sent()[1]).toEqual(['接著改', 'v7']);
     });
 
-    it('衝突的內容其實已經交出就不用留；換使用者後全部清掉，晚到的讀取不算數', async () => {
+    it('衝突的內容其實已經交出就不用留；換使用者後不給看，晚到的讀取不算數', async () => {
       let respond!: (entry: Entry<string>) => void;
       const reloading = reloadLatest(
         'k',
@@ -170,6 +172,8 @@ describe('saveLatest', () => {
       await reloading;
       expect(await now()).toBeUndefined();
 
+      setCopyOwner('乙');
+      expect(copies()).toEqual([]);
       save('B');
       calls[1]!.resolve({ saved: false, conflict });
       await flush();
@@ -177,6 +181,27 @@ describe('saveLatest', () => {
       discardLatest('k', 'B');
       expect(copies()).toEqual([]);
     });
+  });
+
+  it('留下的內容只給寫的帳號：不知道是誰時不給看也不刪，確認是別人就刪掉', async () => {
+    const stored = new Map<string, string>();
+    vi.stubGlobal('sessionStorage', {
+      getItem: (k: string) => stored.get(k) ?? null,
+      setItem: (k: string, v: string) => void stored.set(k, v),
+      removeItem: (k: string) => void stored.delete(k),
+    });
+    keepCopy({ id: '1', key: 'k', value: 'A' });
+    clearWrites();
+    expect(copies()).toEqual([]);
+    expect(stored.get('own-copies')).toContain('A');
+    setCopyOwner('甲');
+    expect(copies()).toEqual(['A']);
+    setCopyOwner('乙');
+    expect(copies()).toEqual([]);
+    expect(stored.size).toBe(0);
+    setCopyOwner('甲');
+    expect(copies()).toEqual([]);
+    vi.unstubAllGlobals();
   });
 
   it('urgent 不等前一筆；新的先存好時，舊的結果不影響', async () => {

@@ -24,15 +24,6 @@ type Scored = Extract<ReportView, { status: 'scored' }>;
 
 /** 回饋報告（SCO-03）：所有文字都以純文字顯示（SCO-06），不使用 dangerouslySetInnerHTML。 */
 export function Report({ id }: { id: string }) {
-  return (
-    <div className="flex flex-col gap-6">
-      <LostAnswers id={id} />
-      <ReportBody id={id} />
-    </div>
-  );
-}
-
-function ReportBody({ id }: { id: string }) {
   const router = useRouter();
   const report = useQuery({
     queryKey: ['report', id],
@@ -59,10 +50,19 @@ function ReportBody({ id }: { id: string }) {
   }
   const data = report.data;
   if (!data) return <p role="status">載入中…</p>;
+  // 讀得到報告才給看留下的內容：別的分頁可能已經換人登入。
+  return (
+    <div className="flex flex-col gap-6">
+      <LostAnswers id={id} />
+      <ReportBody id={id} data={data} refresh={report.refetch} />
+    </div>
+  );
+}
 
+function ReportBody({ id, data, refresh }: { id: string; data: ReportView; refresh: Refetch }) {
   switch (data.status) {
     case 'scored':
-      return <ScoredReport id={id} report={data} refresh={report.refetch} />;
+      return <ScoredReport id={id} report={data} refresh={refresh} />;
     case 'scoring':
       return (
         <Card role="status" className="flex flex-col items-center gap-3 py-12 text-center">
