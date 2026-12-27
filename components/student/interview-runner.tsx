@@ -80,7 +80,9 @@ export function InterviewRunner({ id }: { id: string }) {
   }, [reportReady, router, id]);
 
   // 作答中斷線時留著題目，學生還沒暫存的文字才不會消失。
-  if (view.error && view.data?.status !== 'in_progress') {
+  // 伺服器說這個帳號不能看（別的分頁換人登入）就要收起來。
+  const denied = view.error?.status === 403 || view.error?.status === 404;
+  if (view.error && (denied || view.data?.status !== 'in_progress')) {
     return (
       <Card className="flex flex-col gap-4">
         <Alert variant="error">{view.error.message}</Alert>
@@ -90,6 +92,8 @@ export function InterviewRunner({ id }: { id: string }) {
   }
   const data = view.data;
   if (!data) return <p role="status">載入中…</p>;
+  // 已經登出：題目留著，但留下的內容要等再登入才給看。
+  const signedOut = view.error?.status === 401;
 
   switch (data.status) {
     case 'generating':
@@ -119,7 +123,7 @@ export function InterviewRunner({ id }: { id: string }) {
       return (
         <div className="flex flex-col gap-4">
           {view.error && <Alert variant="error">{view.error.message}</Alert>}
-          <LostAnswers id={id} before={data.current.seq} />
+          {!signedOut && <LostAnswers id={id} before={data.current.seq} />}
           <CurrentQuestion
             key={data.current.seq}
             id={id}
@@ -127,6 +131,7 @@ export function InterviewRunner({ id }: { id: string }) {
             receivedAt={view.dataUpdatedAt}
             refresh={view.refetch}
             onUnsure={onUnsure}
+            showOwn={!signedOut}
           />
         </div>
       );
@@ -180,7 +185,14 @@ const draftOf = (view: InProgress): Entry<string> => ({
  * 目前這一題：倒數與到時間換題一定會跑；回答框等上次離開時的內容存完才顯示，
  * 這段時間不能作答，也不能送出，才不會用舊的內容蓋掉。
  */
-function CurrentQuestion({ id, view, receivedAt, refresh, onUnsure }: QuestionProps) {
+function CurrentQuestion({
+  id,
+  view,
+  receivedAt,
+  refresh,
+  onUnsure,
+  showOwn,
+}: QuestionProps & { showOwn: boolean }) {
   const { seq, content, deadline } = view.current;
   const writeKey = draftKey(id, seq);
 
@@ -207,7 +219,7 @@ function CurrentQuestion({ id, view, receivedAt, refresh, onUnsure }: QuestionPr
   }, [refresh, seq]);
   const submitting = useIsMutating({ mutationKey: ['answer', id, seq] }) > 0;
   const entry = useSavedEntry({ writeKey, server: draftOf(view), read, busy: submitting });
-  const own = (
+  const own = showOwn && (
     <OwnCopies<string>
       writeKey={writeKey}
       title={() => '你在這裡寫的沒有存進去，需要的話可以先複製。'}

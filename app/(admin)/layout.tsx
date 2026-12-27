@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { AdminShell } from '@/components/admin/admin-shell';
 import { isNavCollapsed, NAV_COOKIE } from '@/components/admin/nav-state';
 import { SuperAdminBanner } from '@/components/admin/super-admin-banner';
+import { CopyOwner } from '@/components/student/copy-owner';
 import { requirePage } from '@/server/auth/page';
 import { getDb } from '@/server/db';
 import { countActiveSuperAdmins } from '@/server/services/admins';
@@ -22,6 +23,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       pendingReviews={await countPendingReviews(actor)}
       notice={showBackupWarning ? <SuperAdminBanner /> : undefined}
     >
+      <CopyOwner userId={actor.userId} />
       {children}
     </AdminShell>
   );
