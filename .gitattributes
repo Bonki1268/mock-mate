@@ -1,0 +1,4 @@
+# 倉庫內一律 LF。Windows 的 Git 若把 prisma/migrations 換成 CRLF，migration 的檢查碼會跟著變。
+* text=auto eol=lf
+# cmd.exe 需要 CRLF。*.ps1 開頭有 BOM，PowerShell 5.1 才會用 UTF-8 讀中文。
+*.cmd text eol=crlf
