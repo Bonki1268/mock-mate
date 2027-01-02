@@ -244,7 +244,7 @@ AI 檢查（`npm run measure:forbidden:model`，每題各呼叫一次分類模�
 
 **出題工作。** `POST /interviews` 建立面試後把工作送進 pg-boss 就回應，頁面每 1 秒輪詢 `GET /interviews/:id`。工作只在面試仍是 generating 時才動作，成功時一次寫入題目、提示詞、模型與是否使用備用題，失敗時標為 system_failed、`counts_toward_limit` 改為 false，並寄信給每位啟用中的超級管理員（信件工作與狀態變更在同一個交易內寫入 pg-boss，不會只改狀態卻漏寄；只有真的改到狀態的一方寄信）。出題與評分工作各同時處理 50 場（一整班），其餘在佇列排隊；兩個佇列開啟 pg-boss 的 notify，worker 以 LISTEN/NOTIFY 在工作放入時立刻開始，不等輪詢。開始處理時把 `interviews.generation_started_at` 記成當下時間。掃描工作每 2 分鐘執行一次：generating 且從 `generation_started_at` 起超過「出題路由各步驟逾時秒數總和 × 2 + 60 秒」的面試視同出題失敗；`generation_started_at` 為空（還在排隊）的面試不受這個逾時影響，要從 `started_at` 起超過 15 分鐘才視同失敗；已過截止或續答期限的 in_progress 面試交給狀態推進。
 
-**作答 API。** 所有學生端 API 都先鎖定面試列、確認是本人（不是本人回 404），再做狀態推進。`GET` 在顯示目前題目時才寫入 `shown_at`，並回傳伺服器的 `now` 與截止時間，前端用兩者的差算倒數。草稿與回答超過 `answer_max_chars` 時截斷（以字元計）。`PUT draft` 只存目前題號，前面的題號或已截止的忽略（回傳 `saved: false`），後面的題號回 409。`POST answers` 與 `POST finish` 都帶題號與最後的內容，題號不是目前題回 409；最後一題只能用 finish、其他題只能用 answers。截止後才送達的請求不算數，回傳 `accepted: false`，內容以截止前的暫存為準。
+**作答 API。** 所有學生端 API 都先鎖定面試列、確認是本人（不是本人回 404），再做狀態推進。`GET` 在顯示目前題目時才寫入 `shown_at`，並回傳伺服器的 `now` 與截止時間，前端用兩者的差算倒數。草稿與回答超過 `answer_max_chars` 時截斷（以字元計）。`PUT draft` 只存目前題號，前面的題號或已截止的忽略（回傳 `saved: false`），後面的題號回 409。`POST answers` 與 `POST finish` 都帶題號與最後的內容，題號不是目前題回 409；最後一題只能用 finish、其他題只能用 answers。截止後才送達的請求不算數，回傳 `accepted: false`，內容以截止前的暫存為準。這三個寫入都必須帶草稿的版本 `base`（`GET` 的 `draftVersion` 或 `PUT draft` 回傳的 `version`，還沒存過是 null），漏帶回 400。送出回答時，在鎖住面試的同一個交易裡比對：版本不同、而且伺服器上存著不同的內容，就不寫入、不換題，回傳 `accepted: false` 與 `conflict: { version, value }`；前端認得是自己存的就換成新版本再送，不是就鎖住並請學生重新載入。同一份內容重送，回應和第一次一樣是 `accepted: true`。自動送出只看伺服器上截止前的草稿，不受前端的衝突影響。
 
 ### 評分流程細節（階段 5）
 

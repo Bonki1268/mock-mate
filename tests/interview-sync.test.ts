@@ -60,7 +60,7 @@ describe('syncInterview', () => {
   it('逾時的題目以截止前最後的暫存自動送出，下一題不會自己開始計時', async () => {
     const { student, id } = await setup();
     await getInterview(student.id, id, at(0));
-    await saveDraft(student.id, id, { seq: 1, text: '寫到一半' }, at(120));
+    await saveDraft(student.id, id, { seq: 1, text: '寫到一半', base: null }, at(120));
     await sync(id, at(LIMIT + 1));
 
     expect(await answerOf(id, 1)).toMatchObject({
@@ -80,7 +80,7 @@ describe('syncInterview', () => {
 
     const other = await setup();
     await getInterview(other.student.id, other.id, at(0));
-    await saveDraft(other.student.id, other.id, { seq: 1, text: '截止前' }, at(10));
+    await saveDraft(other.student.id, other.id, { seq: 1, text: '截止前', base: null }, at(10));
     await getDb().answer.updateMany({
       where: { question: { interviewId: other.id } },
       data: { rawText: '截止後的內容', draftSavedAt: at(LIMIT + 5) },
@@ -92,7 +92,7 @@ describe('syncInterview', () => {
   it('最後一題逾時自動送出，面試進入評分並記下完成時間', async () => {
     const { student, id } = await setup(1);
     await getInterview(student.id, id, at(0));
-    await saveDraft(student.id, id, { seq: 1, text: '最後一題' }, at(5));
+    await saveDraft(student.id, id, { seq: 1, text: '最後一題', base: null }, at(5));
     await sync(id, at(LIMIT + 50));
     expect(await interview(id)).toMatchObject({ status: 'scoring', finishedAt: at(LIMIT) });
     expect((await answerOf(id, 1))?.autoSubmitted).toBe(true);
@@ -117,7 +117,7 @@ describe('syncInterview', () => {
     for (const syncAt of runs) {
       const { student, id } = await setup(1);
       await getInterview(student.id, id, at(cutoff - 100));
-      await saveDraft(student.id, id, { seq: 1, text: '快寫完了' }, at(cutoff - 50));
+      await saveDraft(student.id, id, { seq: 1, text: '快寫完了', base: null }, at(cutoff - 50));
       await sync(id, at(syncAt));
       outcomes.push(await interview(id));
     }
@@ -145,7 +145,7 @@ describe('syncInterview', () => {
   it('重複執行、同時執行的結果都和執行一次相同', async () => {
     const { student, id } = await setup();
     await getInterview(student.id, id, at(0));
-    await saveDraft(student.id, id, { seq: 1, text: '草稿' }, at(30));
+    await saveDraft(student.id, id, { seq: 1, text: '草稿', base: null }, at(30));
     await Promise.all(Array.from({ length: 4 }, () => sync(id, at(LIMIT + 1))));
     const once = await answerOf(id, 1);
     await sync(id, at(LIMIT + 1));
@@ -179,7 +179,7 @@ describe('顯示題目與倒數', () => {
   it('離開期間倒數照走，回來時顯示下一題，並從這一刻開始計時', async () => {
     const { student, id } = await setup();
     await getInterview(student.id, id, at(0));
-    await saveDraft(student.id, id, { seq: 1, text: '離開前的草稿' }, at(20));
+    await saveDraft(student.id, id, { seq: 1, text: '離開前的草稿', base: null }, at(20));
     const back = await getInterview(student.id, id, at(1000));
     if (back.status !== 'in_progress') throw new Error();
     expect(back.current).toMatchObject({
@@ -194,7 +194,7 @@ describe('顯示題目與倒數', () => {
   it('回來時帶回目前這題暫存的內容', async () => {
     const { student, id } = await setup();
     await getInterview(student.id, id, at(0));
-    await saveDraft(student.id, id, { seq: 1, text: '寫了一半' }, at(30));
+    await saveDraft(student.id, id, { seq: 1, text: '寫了一半', base: null }, at(30));
     const back = await getInterview(student.id, id, at(60));
     if (back.status !== 'in_progress') throw new Error();
     expect(back.current).toMatchObject({ seq: 1, draft: '寫了一半' });
@@ -206,11 +206,18 @@ describe('作答', () => {
     const { student, id } = await setup();
     await configure({ answer_max_chars: 100 });
     await getInterview(student.id, id, at(0));
-    await saveDraft(student.id, id, { seq: 1, text: '字'.repeat(150) }, at(10));
+    await saveDraft(student.id, id, { seq: 1, text: '字'.repeat(150), base: null }, at(10));
     expect(Array.from((await answerOf(id, 1))!.rawText)).toHaveLength(100);
 
-    await saveDraft(student.id, id, { seq: 1, text: '截止前最後' }, at(200));
-    expect(await saveDraft(student.id, id, { seq: 1, text: '太晚了' }, at(LIMIT + 5))).toEqual({
+    await saveDraft(
+      student.id,
+      id,
+      { seq: 1, text: '截止前最後', base: at(10).toISOString() },
+      at(200),
+    );
+    expect(
+      await saveDraft(student.id, id, { seq: 1, text: '太晚了', base: null }, at(LIMIT + 5)),
+    ).toEqual({
       saved: false,
       closed: { value: '截止前最後' },
     });
@@ -220,12 +227,16 @@ describe('作答', () => {
   it('草稿只能存目前的題號：之後的題號被拒絕，前面的題號被忽略', async () => {
     const { student, id } = await setup();
     await getInterview(student.id, id, at(0));
-    await expect(saveDraft(student.id, id, { seq: 2, text: 'x' }, at(1))).rejects.toMatchObject({
+    await expect(
+      saveDraft(student.id, id, { seq: 2, text: 'x', base: null }, at(1)),
+    ).rejects.toMatchObject({
       code: 'conflict',
     });
-    await submitAnswer(student.id, id, { seq: 1, text: '第一題' }, 'next', at(5));
+    await submitAnswer(student.id, id, { seq: 1, text: '第一題', base: null }, 'next', at(5));
     await getInterview(student.id, id, at(6));
-    expect(await saveDraft(student.id, id, { seq: 1, text: '改寫前一題' }, at(7))).toEqual({
+    expect(
+      await saveDraft(student.id, id, { seq: 1, text: '改寫前一題', base: null }, at(7)),
+    ).toEqual({
       saved: false,
       closed: { value: '第一題' },
     });
@@ -235,23 +246,25 @@ describe('作答', () => {
   it('只接受目前的題號：前一題、跳題、還沒顯示的題目都被拒絕', async () => {
     const { student, id } = await setup();
     await expect(
-      submitAnswer(student.id, id, { seq: 1, text: 'x' }, 'next', at(0)),
+      submitAnswer(student.id, id, { seq: 1, text: 'x', base: null }, 'next', at(0)),
     ).rejects.toMatchObject({ code: 'conflict' });
     await getInterview(student.id, id, at(1));
     await expect(
-      submitAnswer(student.id, id, { seq: 2, text: 'x' }, 'next', at(2)),
+      submitAnswer(student.id, id, { seq: 2, text: 'x', base: null }, 'next', at(2)),
     ).rejects.toMatchObject({ code: 'conflict' });
 
-    expect(await submitAnswer(student.id, id, { seq: 1, text: '第一題' }, 'next', at(3))).toEqual({
+    expect(
+      await submitAnswer(student.id, id, { seq: 1, text: '第一題', base: null }, 'next', at(3)),
+    ).toEqual({
       accepted: true,
       status: 'in_progress',
     });
     await getInterview(student.id, id, at(4));
     await expect(
-      submitAnswer(student.id, id, { seq: 1, text: '重送' }, 'next', at(5)),
+      submitAnswer(student.id, id, { seq: 1, text: '重送', base: null }, 'next', at(5)),
     ).rejects.toMatchObject({ code: 'conflict' });
     await expect(
-      submitAnswer(student.id, id, { seq: 3, text: '跳題' }, 'next', at(6)),
+      submitAnswer(student.id, id, { seq: 3, text: '跳題', base: null }, 'next', at(6)),
     ).rejects.toMatchObject({ code: 'conflict' });
     expect(await answerOf(id, 3)).toBeNull();
     expect((await answerOf(id, 1))?.rawText).toBe('第一題');
@@ -260,9 +273,15 @@ describe('作答', () => {
   it('截止後才送達的答案不算，保留截止前的暫存', async () => {
     const { student, id } = await setup();
     await getInterview(student.id, id, at(0));
-    await saveDraft(student.id, id, { seq: 1, text: '截止前的草稿' }, at(250));
+    await saveDraft(student.id, id, { seq: 1, text: '截止前的草稿', base: null }, at(250));
     expect(
-      await submitAnswer(student.id, id, { seq: 1, text: '太晚送出' }, 'next', at(LIMIT + 2)),
+      await submitAnswer(
+        student.id,
+        id,
+        { seq: 1, text: '太晚送出', base: null },
+        'next',
+        at(LIMIT + 2),
+      ),
     ).toEqual({ accepted: false, status: 'in_progress' });
     expect(await answerOf(id, 1)).toMatchObject({ rawText: '截止前的草稿', autoSubmitted: true });
   });
@@ -272,16 +291,24 @@ describe('作答', () => {
     await configure({ answer_max_chars: 100 });
     await getInterview(student.id, id, at(0));
     await expect(
-      submitAnswer(student.id, id, { seq: 1, text: 'x' }, 'finish', at(1)),
+      submitAnswer(student.id, id, { seq: 1, text: 'x', base: null }, 'finish', at(1)),
     ).rejects.toMatchObject({ code: 'validation_error' });
-    await submitAnswer(student.id, id, { seq: 1, text: '字'.repeat(150) }, 'next', at(2));
+    await submitAnswer(
+      student.id,
+      id,
+      { seq: 1, text: '字'.repeat(150), base: null },
+      'next',
+      at(2),
+    );
     expect(Array.from((await answerOf(id, 1))!.rawText)).toHaveLength(100);
 
     await getInterview(student.id, id, at(3));
     await expect(
-      submitAnswer(student.id, id, { seq: 2, text: 'x' }, 'next', at(4)),
+      submitAnswer(student.id, id, { seq: 2, text: 'x', base: null }, 'next', at(4)),
     ).rejects.toMatchObject({ code: 'validation_error' });
-    expect(await submitAnswer(student.id, id, { seq: 2, text: '收尾' }, 'finish', at(5))).toEqual({
+    expect(
+      await submitAnswer(student.id, id, { seq: 2, text: '收尾', base: null }, 'finish', at(5)),
+    ).toEqual({
       accepted: true,
       status: 'scoring',
     });
@@ -292,7 +319,13 @@ describe('作答', () => {
     const { student, id } = await setup(1);
     await getInterview(student.id, id, at(0));
     expect(
-      await submitAnswer(student.id, id, { seq: 1, text: '遲到' }, 'finish', at(LIMIT + 1)),
+      await submitAnswer(
+        student.id,
+        id,
+        { seq: 1, text: '遲到', base: null },
+        'finish',
+        at(LIMIT + 1),
+      ),
     ).toEqual({ accepted: false, status: 'scoring' });
     expect(await interview(id)).toMatchObject({ status: 'scoring', finishedAt: at(LIMIT) });
   });
@@ -300,11 +333,11 @@ describe('作答', () => {
   it('完成之後不能再送出或存草稿', async () => {
     const { student, id } = await setup(1);
     await getInterview(student.id, id, at(0));
-    await submitAnswer(student.id, id, { seq: 1, text: '完成' }, 'finish', at(1));
+    await submitAnswer(student.id, id, { seq: 1, text: '完成', base: null }, 'finish', at(1));
     await expect(
-      submitAnswer(student.id, id, { seq: 1, text: '再送' }, 'finish', at(2)),
+      submitAnswer(student.id, id, { seq: 1, text: '再送', base: null }, 'finish', at(2)),
     ).rejects.toMatchObject({ code: 'conflict' });
-    expect(await saveDraft(student.id, id, { seq: 1, text: '再存' }, at(3))).toEqual({
+    expect(await saveDraft(student.id, id, { seq: 1, text: '再存', base: null }, at(3))).toEqual({
       saved: false,
       closed: { value: '完成' },
     });
@@ -328,7 +361,7 @@ describe('放棄與紀錄', () => {
   it('已經進入評分的面試不能放棄', async () => {
     const { student, id } = await setup(1);
     await getInterview(student.id, id, at(0));
-    await submitAnswer(student.id, id, { seq: 1, text: 'x' }, 'finish', at(1));
+    await submitAnswer(student.id, id, { seq: 1, text: 'x', base: null }, 'finish', at(1));
     await expect(abandonInterview(student.id, id, at(2))).rejects.toBeInstanceOf(AppError);
   });
 
@@ -347,11 +380,11 @@ describe('只有本人能存取', () => {
     const stranger = await seedUser({ role: 'student' });
     const missing = { code: 'not_found' };
     await expect(getInterview(stranger.id, id, at(0))).rejects.toMatchObject(missing);
-    await expect(saveDraft(stranger.id, id, { seq: 1, text: 'x' }, at(0))).rejects.toMatchObject(
-      missing,
-    );
     await expect(
-      submitAnswer(stranger.id, id, { seq: 1, text: 'x' }, 'next', at(0)),
+      saveDraft(stranger.id, id, { seq: 1, text: 'x', base: null }, at(0)),
+    ).rejects.toMatchObject(missing);
+    await expect(
+      submitAnswer(stranger.id, id, { seq: 1, text: 'x', base: null }, 'next', at(0)),
     ).rejects.toMatchObject(missing);
     await expect(abandonInterview(stranger.id, id, at(0))).rejects.toMatchObject(missing);
     await expect(getInterview(stranger.id, 'not-a-uuid', at(0))).rejects.toMatchObject(missing);
@@ -381,10 +414,89 @@ describe('草稿的版本', () => {
       current: { draft: 'NEWER', draftVersion: (again as { version: string }).version },
     });
     // 已經交出後才到的暫存：回傳實際交出的內容，不覆寫
-    await submitAnswer(student.id, id, { seq: 1, text: '交出的' }, 'next', at(8));
+    const { version } = again as { version: string };
+    await submitAnswer(student.id, id, { seq: 1, text: '交出的', base: version }, 'next', at(8));
     expect(await save('太晚', at(5).toISOString(), 9)).toEqual({
       saved: false,
       closed: { value: '交出的' },
     });
+  });
+});
+
+describe('交出答案的版本', () => {
+  /** 兩個分頁都在 0 秒打開；別的分頁在第 5 秒存了「較新的回答」，舊分頁手上的版本還是 null。 */
+  async function staleTab(questions: number) {
+    const { student, id } = await setup(questions);
+    await getInterview(student.id, id, at(0));
+    await saveDraft(student.id, id, { seq: 1, text: '較新的回答', base: null }, at(5));
+    const submit = (text: string, base: string | null, s: number) =>
+      submitAnswer(
+        student.id,
+        id,
+        { seq: 1, text, base },
+        questions === 1 ? 'finish' : 'next',
+        at(s),
+      );
+    return { student, id, submit };
+  }
+  const newer = { version: at(5).toISOString(), value: '較新的回答' };
+  const untouched = { rawText: '較新的回答', submittedAt: null, draftSavedAt: at(5) };
+
+  it.each([
+    ['下一題', 3, 'in_progress'],
+    ['完成面試', 1, 'scoring'],
+  ])('舊分頁按「%s」：不寫入、不換題，回傳較新的版本；帶著新版本才交得出去', async (...args) => {
+    const [, questions, after] = args;
+    const { id, submit } = await staleTab(questions);
+    expect(await submit('舊的回答', null, 10)).toEqual({
+      accepted: false,
+      status: 'in_progress',
+      conflict: newer,
+    });
+    expect(await answerOf(id, 1)).toMatchObject(untouched);
+    expect((await interview(id)).status).toBe('in_progress');
+
+    expect(await submit('看過之後改的', newer.version, 20)).toEqual({
+      accepted: true,
+      status: after,
+    });
+    expect(await answerOf(id, 1)).toMatchObject({ rawText: '看過之後改的', autoSubmitted: false });
+  });
+
+  it.each([
+    ['下一題', 3, 'in_progress'],
+    ['完成面試', 1, 'scoring'],
+  ])('「%s」衝突後沒有處理就到時間：以較新的版本自動交出，不會卡住', async (...args) => {
+    const [, questions, after] = args;
+    const { id, submit } = await staleTab(questions);
+    await submit('舊的回答', null, 10);
+    await sync(id, at(LIMIT + 1));
+    expect(await answerOf(id, 1)).toMatchObject({ rawText: '較新的回答', autoSubmitted: true });
+    expect((await interview(id)).status).toBe(after);
+    // 截止後舊分頁才送到：不算數，也不是衝突
+    expect(await submit('舊的回答', null, LIMIT + 2)).toEqual({ accepted: false, status: after });
+    expect((await answerOf(id, 1))?.rawText).toBe('較新的回答');
+  });
+
+  it.each([
+    ['下一題', 3, 'in_progress'],
+    ['完成面試', 1, 'scoring'],
+  ])('「%s」重送同一個請求：同時或之後到都算交出，只交一次', async (...args) => {
+    const [, questions, after] = args;
+    const { id, submit } = await staleTab(questions);
+    const accepted = { accepted: true, status: after };
+    const send = () => submit('交出的\u200b', newer.version, 10);
+    expect(await Promise.all([send(), send()])).toEqual([accepted, accepted]);
+    expect(await submit('交出的\u200b', newer.version, 30)).toEqual(accepted);
+    expect(await answerOf(id, 1)).toMatchObject({ rawText: '交出的', submittedAt: at(10) });
+    // 內容不同就不是重送
+    await expect(submit('別的內容', newer.version, 31)).rejects.toMatchObject({ code: 'conflict' });
+    expect((await answerOf(id, 1))?.rawText).toBe('交出的');
+  });
+
+  it('晚到的同一份內容，這段時間只有它自己的暫存：版本不同也照樣交出', async () => {
+    const { id, submit } = await staleTab(3);
+    expect(await submit('較新的回答', null, 10)).toEqual({ accepted: true, status: 'in_progress' });
+    expect(await answerOf(id, 1)).toMatchObject({ rawText: '較新的回答', submittedAt: at(10) });
   });
 });

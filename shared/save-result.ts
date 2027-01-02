@@ -5,7 +5,10 @@
  */
 export type SaveResult<T> =
   | { saved: true; version: string }
-  | { saved: false; conflict?: { version: string | null; value: T }; closed?: { value: T } };
+  | { saved: false; conflict?: Conflict<T>; closed?: { value: T } };
+
+/** 伺服器目前的版本與內容。 */
+export type Conflict<T> = { version: string | null; value: T };
 
 /** 下一個版本：用時間當版本，同一毫秒內的兩次寫入也要不同。 */
 export function nextVersion(now: Date, previous: Date | null): Date {

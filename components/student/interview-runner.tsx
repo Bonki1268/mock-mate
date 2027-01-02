@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -14,12 +14,14 @@ import { useToast } from '@/components/ui/toast';
 import { api, ApiError, isDenied } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import {
+  deliverLatest,
   discardLatest,
   holdOwn,
   saveLatest,
   useLatestWrite,
   WRITE_TIMEOUT_MS,
   type Entry,
+  type Sender,
 } from '@/lib/latest-write';
 import { charCount, truncateChars } from '@/shared/interviews/text';
 import { stripHidden } from '@/shared/security/normalize';
@@ -344,27 +346,28 @@ function Question({
   }, [ready]);
 
   const max = view.answerMaxChars;
+  const sender = useMemo<Sender<string>>(
+    () => ({
+      send: (value, base, signal) =>
+        api<SaveResult<string>>(`/api/interviews/${id}/draft`, {
+          method: 'PUT',
+          body: { seq, text: value, base },
+          signal,
+        }),
+      normalize: (value) => stripHidden(value, max),
+    }),
+    [id, seq, max],
+  );
   // 送出、排隊與重試都在 latest-write；這裡只交出最新的內容，離開頁面後它會繼續存完。
   const saveDraft = useCallback(
     (force = false) => {
       if (stoppedRef.current) return;
-      saveLatest(
-        writeKey,
-        textRef.current,
-        entry,
-        {
-          send: (value, base, signal) =>
-            api<SaveResult<string>>(`/api/interviews/${id}/draft`, {
-              method: 'PUT',
-              body: { seq, text: value, base },
-              signal,
-            }),
-          normalize: (value) => stripHidden(value, max),
-        },
-        { urgent: deadlineLocal - Date.now() < URGENT_BELOW_MS, force },
-      );
+      saveLatest(writeKey, textRef.current, entry, sender, {
+        urgent: deadlineLocal - Date.now() < URGENT_BELOW_MS,
+        force,
+      });
     },
-    [id, seq, writeKey, entry, deadlineLocal, max],
+    [writeKey, entry, sender, deadlineLocal],
   );
   const saveRef = useRef(saveDraft);
   useEffect(() => {
@@ -442,17 +445,21 @@ function Question({
         WRITE_TIMEOUT_MS,
       );
       try {
-        return await api<AnswerResult>(`/api/interviews/${id}/${isLast ? 'finish' : 'answers'}`, {
-          body: { seq, text },
-          signal: abort.signal,
-        });
+        return await deliverLatest(writeKey, text, entry, sender, (base) =>
+          api<AnswerResult>(`/api/interviews/${id}/${isLast ? 'finish' : 'answers'}`, {
+            body: { seq, text, base },
+            signal: abort.signal,
+          }),
+        );
       } finally {
         clearTimeout(timer);
       }
     },
-    onSuccess: ({ accepted }) => {
+    onSuccess: ({ accepted, conflict: outdated }) => {
       setConfirming(false);
       setUnsure(false);
+      // 別的分頁改過，沒有交出：接下來由 ConflictNotice 處理。
+      if (outdated) return;
       if (accepted) {
         // 已經送出，不必再存草稿。
         stoppedRef.current = true;
@@ -476,7 +483,7 @@ function Question({
   });
 
   // 送出成功到換題之間仍算處理中，不能再按一次或改字。
-  const sending = submit.isPending || submit.isSuccess;
+  const sending = submit.isPending || (submit.isSuccess && !submit.data.conflict);
   const busy = sending || expired;
   const next = () => {
     if (text.trim() !== '') {

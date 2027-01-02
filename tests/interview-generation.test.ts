@@ -336,7 +336,7 @@ describe('掃描工作', () => {
     await saveDraft(
       a!.id,
       overdue,
-      { seq: 1, text: '掃描前的草稿' },
+      { seq: 1, text: '掃描前的草稿', base: null },
       new Date(t0.getTime() + 5000),
     );
 

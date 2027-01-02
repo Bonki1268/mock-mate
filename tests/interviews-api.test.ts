@@ -38,10 +38,10 @@ async function waitFor<T>(read: () => Promise<T>, done: (value: T) => boolean): 
   }
 }
 
-async function setup() {
+async function setup(questionCount = 3) {
   const dept = await seedDepartment('資工系');
   const student = await seedUser({ role: 'student', departmentId: dept.id });
-  const position = await seedOpenPosition({ questionCount: 3 });
+  const position = await seedOpenPosition({ questionCount });
   return { student, position, cookie: await cookieFor(student.id) };
 }
 
@@ -71,9 +71,15 @@ describe('權限', () => {
       expect((await listRoute(get(cookie))).status).toBe(status);
       expect((await startRoute(send({ positionId: 'x' }))).status).toBe(status);
       expect((await getRoute(get(cookie), params(id))).status).toBe(status);
-      expect((await draftRoute(send({ seq: 1, text: '' }), params(id))).status).toBe(status);
-      expect((await answersRoute(send({ seq: 1, text: '' }), params(id))).status).toBe(status);
-      expect((await finishRoute(send({ seq: 1, text: '' }), params(id))).status).toBe(status);
+      expect((await draftRoute(send({ seq: 1, text: '', base: null }), params(id))).status).toBe(
+        status,
+      );
+      expect((await answersRoute(send({ seq: 1, text: '', base: null }), params(id))).status).toBe(
+        status,
+      );
+      expect((await finishRoute(send({ seq: 1, text: '', base: null }), params(id))).status).toBe(
+        status,
+      );
       expect((await abandonRoute(send(undefined), params(id))).status).toBe(status);
     }
   });
@@ -87,9 +93,15 @@ describe('權限', () => {
     );
     const send = (body: unknown) => jsonRequest('/x', body, { cookie: stranger });
     expect((await getRoute(get(stranger), params(id))).status).toBe(404);
-    expect((await draftRoute(send({ seq: 1, text: 'x' }), params(id))).status).toBe(404);
-    expect((await answersRoute(send({ seq: 1, text: 'x' }), params(id))).status).toBe(404);
-    expect((await finishRoute(send({ seq: 1, text: 'x' }), params(id))).status).toBe(404);
+    expect((await draftRoute(send({ seq: 1, text: 'x', base: null }), params(id))).status).toBe(
+      404,
+    );
+    expect((await answersRoute(send({ seq: 1, text: 'x', base: null }), params(id))).status).toBe(
+      404,
+    );
+    expect((await finishRoute(send({ seq: 1, text: 'x', base: null }), params(id))).status).toBe(
+      404,
+    );
     expect((await abandonRoute(send(undefined), params(id))).status).toBe(404);
     expect(await json(await listRoute(get(stranger)))).toEqual({
       items: [],
@@ -128,12 +140,13 @@ describe('開始與作答', () => {
 
     for (const seq of [1, 2]) {
       const draft = await draftRoute(
-        jsonRequest('/x', { seq, text: `草稿${seq}` }, { cookie, method: 'PUT' }),
+        jsonRequest('/x', { seq, text: `草稿${seq}`, base: null }, { cookie, method: 'PUT' }),
         params(id),
       );
-      expect(await json(draft)).toMatchObject({ saved: true });
+      const { saved, version: base } = await json<{ saved: boolean; version: string }>(draft);
+      expect(saved).toBe(true);
       const next = await answersRoute(
-        jsonRequest('/x', { seq, text: `答案${seq}` }, { cookie }),
+        jsonRequest('/x', { seq, text: `答案${seq}`, base }, { cookie }),
         params(id),
       );
       expect(await json(next)).toEqual({ accepted: true, status: 'in_progress' });
@@ -141,7 +154,7 @@ describe('開始與作答', () => {
       expect(shown.current?.seq).toBe(seq + 1);
     }
     const done = await finishRoute(
-      jsonRequest('/x', { seq: 3, text: '收尾' }, { cookie }),
+      jsonRequest('/x', { seq: 3, text: '收尾', base: null }, { cookie }),
       params(id),
     );
     expect(await json(done)).toEqual({ accepted: true, status: 'scoring' });
@@ -156,17 +169,39 @@ describe('開始與作答', () => {
     expect(list.items).toMatchObject([{ id, status: 'scoring' }]);
   });
 
-  it('跳題、重送與錯誤的內容都被拒絕', async () => {
+  it('跳題、交出後改內容與錯誤的內容都被拒絕；同一份重送照樣成功', async () => {
     const { position, cookie } = await setup();
     const { id } = await startAndWait(cookie, position.positionId);
     const post = (route: typeof answersRoute, body: unknown) =>
       route(jsonRequest('/x', body, { cookie }), params(id));
-    expect((await post(answersRoute, { seq: 2, text: 'x' })).status).toBe(409);
-    expect((await post(answersRoute, { seq: 0, text: 'x' })).status).toBe(400);
-    expect((await post(answersRoute, { seq: 1 })).status).toBe(400);
-    expect((await post(finishRoute, { seq: 1, text: 'x' })).status).toBe(400);
-    expect((await post(answersRoute, { seq: 1, text: 'x' })).status).toBe(200);
-    expect((await post(answersRoute, { seq: 1, text: 'x' })).status).toBe(409);
+    expect((await post(answersRoute, { seq: 2, text: 'x', base: null })).status).toBe(409);
+    expect((await post(answersRoute, { seq: 0, text: 'x', base: null })).status).toBe(400);
+    expect((await post(answersRoute, { seq: 1, base: null })).status).toBe(400);
+    expect((await post(finishRoute, { seq: 1, text: 'x', base: null })).status).toBe(400);
+    expect((await post(answersRoute, { seq: 1, text: 'x', base: '不是時間' })).status).toBe(400);
+    expect((await post(answersRoute, { seq: 1, text: 'x', base: null })).status).toBe(200);
+    expect((await post(answersRoute, { seq: 1, text: 'x', base: null })).status).toBe(200);
+    expect((await post(answersRoute, { seq: 1, text: 'y', base: null })).status).toBe(409);
+  });
+
+  it.each([
+    ['存草稿', draftRoute, 3, { saved: true }],
+    ['下一題', answersRoute, 3, { accepted: true }],
+    ['完成面試', finishRoute, 1, { accepted: true }],
+  ])('%s一定要帶版本：漏帶回 400，存好的內容與版本都不變', async (_, route, count, ok) => {
+    const { position, cookie } = await setup(count);
+    const { id } = await startAndWait(cookie, position.positionId);
+    const send = (to: typeof route, body: unknown) =>
+      to(jsonRequest('/x', body, { cookie }), params(id));
+    const { version: base } = await json<{ version: string }>(
+      await send(draftRoute, { seq: 1, text: '存好的', base: null }),
+    );
+    const before = await getDb().answer.findFirstOrThrow();
+    expect(before).toMatchObject({ rawText: '存好的', submittedAt: null });
+
+    expect((await send(route, { seq: 1, text: '別的內容' })).status).toBe(400);
+    expect(await getDb().answer.findFirstOrThrow()).toEqual(before);
+    expect(await json(await send(route, { seq: 1, text: '別的內容', base }))).toMatchObject(ok);
   });
 
   it('放棄這場之後狀態是中途放棄，回首頁不再有未完成的面試', async () => {

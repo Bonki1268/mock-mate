@@ -1,4 +1,5 @@
 import type { InterviewStatus } from '@/shared/interviews/status';
+import type { Conflict } from '@/shared/save-result';
 
 export type CurrentQuestion = {
   seq: number;
@@ -27,7 +28,12 @@ export type InterviewView = {
   | { status: Exclude<InterviewStatus, 'in_progress'> }
 );
 
-export type AnswerResult = { accepted: boolean; status: InterviewStatus };
+/** 沒有 conflict 的 accepted: false 是截止後才送到；有 conflict 是版本過期，這題還沒交出。 */
+export type AnswerResult = {
+  accepted: boolean;
+  status: InterviewStatus;
+  conflict?: Conflict<string>;
+};
 
 export type PositionCard = {
   id: string;
