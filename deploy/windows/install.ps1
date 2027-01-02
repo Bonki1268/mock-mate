@@ -39,15 +39,14 @@ function Initialize-Folders {
     if (Test-Path "$Root\releases") { return }
     [void](New-Item -ItemType Directory -Force $Root, $Logs)
     [IO.File]::WriteAllText($Marker, 'MockMate')
-    $system = '*S-1-5-18:(OI)(CI)F'
-    $admins = '*S-1-5-32-544:(OI)(CI)F'
-    $pg, $web, $worker = $PgService, $WebService, $WorkerService | ForEach-Object { "*$(Get-ServiceSid $_):(OI)(CI)" }
-    Grant-Access $Root @($system, $admins, "${pg}RX", "${web}RX", "${worker}RX") -Only
-    Grant-Access $Logs @("${pg}M", "${web}M", "${worker}M")
+    $managers = @{ 'S-1-5-18' = 'FullControl'; 'S-1-5-32-544' = 'FullControl' } # SYSTEM 與 Administrators
+    $pg, $web, $worker = $PgService, $WebService, $WorkerService | ForEach-Object { Get-ServiceSid $_ }
+    Grant-Access $Root ($managers + @{ $pg = 'ReadAndExecute'; $web = 'ReadAndExecute'; $worker = 'ReadAndExecute' }) -Only
+    Grant-Access $Logs @{ $pg = 'Modify'; $web = 'Modify'; $worker = 'Modify' }
     [void](New-Item -ItemType Directory -Force "$Root\config", "$Root\data", $Backups, "$Root\tools", "$Root\services")
-    Grant-Access "$Root\config" @($system, $admins) -Only
-    Grant-Access "$Root\data" @($system, $admins, "${pg}F") -Only
-    Grant-Access $Backups @($system, $admins, "${web}RX", "${worker}M") -Only
+    Grant-Access "$Root\config" $managers -Only
+    Grant-Access "$Root\data" ($managers + @{ $pg = 'FullControl' }) -Only
+    Grant-Access $Backups ($managers + @{ $web = 'ReadAndExecute'; $worker = 'Modify' }) -Only
     # 最後才建：有這個資料夾就代表上面的權限都設好了。
     [void](New-Item -ItemType Directory "$Root\releases")
 }
@@ -124,9 +123,9 @@ function Initialize-Database {
     if (-not (Test-Path "$PgData\PG_VERSION")) {
         # initdb 會放棄管理員權限再執行，所以要直接授權給目前的使用者。
         $me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-        Grant-Access (Split-Path $PgBin) @("*${me}:(OI)(CI)RX")
-        Grant-Access "$Root\data" @("*${me}:(OI)(CI)F")
-        Grant-Access $PgAdminFile @("*${me}:R")
+        Grant-Access (Split-Path $PgBin) @{ $me = 'ReadAndExecute' }
+        Grant-Access "$Root\data" @{ $me = 'FullControl' }
+        Grant-Access $PgAdminFile @{ $me = 'Read' }
         $new = "$PgData.new"
         Remove-Tree $new
         Invoke-Logged '建立資料庫' "$PgBin\initdb.exe" @(

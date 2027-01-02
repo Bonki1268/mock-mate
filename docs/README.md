@@ -17,6 +17,7 @@
 | --- | --- | --- |
 | [管理員操作手冊](admin-manual.md) | 系所管理員、超級管理員 | 後台每個功能怎麼用、每個設定欄位的意思 |
 | [工程師維運手冊](runbooks/operations.md) | 校內負責伺服器的人 | 發版、首次部署、更新與回復、備份與還原、金鑰更換、疑難排解 |
+| [在 Windows Server 上試用](runbooks/windows-trial.md) | 第一次管理 Windows 伺服器的人 | 不用 Docker 的小規模試用：安裝、接 IIS、更新、還原、移除 |
 | [還原演練紀錄](runbooks/restore-drill-2026-12.md) | 校內負責伺服器的人 | 一次實際的備份還原演練：指令、耗時、比對結果與限制 |
 | [測試報告](test-report.md) | 驗收的人 | 測試結果、權限矩陣、注入測試集 |
 

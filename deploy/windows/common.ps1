@@ -132,12 +132,17 @@ function Get-ServiceSid([string]$Name) {
     $Matches[0]
 }
 
-function Grant-Access([string]$Path, [string[]]$Rules, [switch]$Only) {
-    $arguments = @($Path)
-    if ($Only) { $arguments += '/inheritance:r' }
-    $arguments += '/grant:r'
-    $arguments += $Rules
-    Invoke-Logged "設定 $Path 的權限" "$env:windir\System32\icacls.exe" $arguments
+# Rights 是「SID = 權限」。不用 icacls：它不接受還沒建立的服務帳號。
+function Grant-Access([string]$Path, [hashtable]$Rights, [switch]$Only) {
+    $item = Get-Item -LiteralPath $Path -Force
+    $acl = $item.GetAccessControl('Access')
+    if ($Only) { $acl.SetAccessRuleProtection($true, $false) }
+    $inherit = if ($item.PSIsContainer) { 'ContainerInherit, ObjectInherit' } else { 'None' }
+    foreach ($sid in $Rights.Keys) {
+        $account = New-Object Security.Principal.SecurityIdentifier $sid
+        $acl.SetAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($account, $Rights[$sid], $inherit, 'None', 'Allow')))
+    }
+    $item.SetAccessControl($acl)
 }
 
 function New-Secret {
@@ -164,7 +169,7 @@ function Save-Settings($Settings) {
     [IO.File]::WriteAllText("$EnvFile.new", $text, (New-Object Text.UTF8Encoding($false)))
     if (Test-Path $EnvFile) { [IO.File]::Replace("$EnvFile.new", $EnvFile, [NullString]::Value) }
     else { [IO.File]::Move("$EnvFile.new", $EnvFile) }
-    Grant-Access $EnvFile @("*$(Get-ServiceSid $WebService):R", "*$(Get-ServiceSid $WorkerService):R")
+    Grant-Access $EnvFile @{ (Get-ServiceSid $WebService) = 'Read'; (Get-ServiceSid $WorkerService) = 'Read' }
 }
 
 # 以資料庫帳號執行 PostgreSQL 的工具；密碼只經過環境變數。

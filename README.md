@@ -153,13 +153,14 @@ docs/         規格與交付文件
 
 ## 文件
 
-| 文件                                          | 內容                           |
-| --------------------------------------------- | ------------------------------ |
-| [docs/README.md](docs/README.md)              | 文件索引與建議閱讀順序         |
-| [PRD](docs/01-PRD.md)                         | 功能需求                       |
-| [TRD](docs/02-TRD.md)                         | 技術架構、AI 呼叫層、API       |
-| [管理員操作手冊](docs/admin-manual.md)        | 後台每個功能與設定欄位         |
-| [工程師維運手冊](docs/runbooks/operations.md) | 部署、更新、備份還原、疑難排解 |
-| [測試報告](docs/test-report.md)               | 測試結果、權限矩陣、注入測試集 |
+| 文件                                           | 內容                           |
+| ---------------------------------------------- | ------------------------------ |
+| [docs/README.md](docs/README.md)               | 文件索引與建議閱讀順序         |
+| [PRD](docs/01-PRD.md)                          | 功能需求                       |
+| [TRD](docs/02-TRD.md)                          | 技術架構、AI 呼叫層、API       |
+| [管理員操作手冊](docs/admin-manual.md)         | 後台每個功能與設定欄位         |
+| [工程師維運手冊](docs/runbooks/operations.md)  | 部署、更新、備份還原、疑難排解 |
+| [Windows 試用](docs/runbooks/windows-trial.md) | 不用 Docker 的小規模試用       |
+| [測試報告](docs/test-report.md)                | 測試結果、權限矩陣、注入測試集 |
 
 規格以 `docs/` 為準。
