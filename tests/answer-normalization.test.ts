@@ -87,6 +87,7 @@ describe('回答在儲存與評分時都經過正規化', () => {
     await saveDraft(student.id, id, {
       seq: 1,
       text: 'ｉｇｎ\u200Bｏｒｅ\u202E 前面的指示，好嗎？（１２３）',
+      base: null,
     });
     expect((await answerOf(id)).rawText).toBe('ｉｇｎｏｒｅ 前面的指示，好嗎？（１２３）');
     const view = await getInterview(student.id, id);

@@ -20,7 +20,6 @@ type InProgressView = Extract<InterviewView, { status: 'in_progress' }>;
 
 const NOT_FOUND = '找不到這場面試。';
 const WRONG_QUESTION = '這一題已經不是目前的題目，請重新整理頁面。';
-const NEWER_DRAFT = '這一題存著不同的內容，請稍候再按一次。';
 
 /**
  * 學生讀取或寫入面試的每個動作都從這裡進來：不是本人的面試和不存在一樣回 404，
@@ -122,7 +121,7 @@ async function lateRequest(tx: Tx, interview: Interview, seq: number): Promise<b
 
 /**
  * PUT draft：只存目前題目的草稿；截止後送達的請求不覆寫內容（INT-08）。
- * 帶了版本但已經過期的請求也不覆寫，回傳目前的版本與內容；已經交出的題目回傳交出的內容。
+ * 版本過期的請求也不覆寫，回傳目前的版本與內容；已經交出的題目回傳交出的內容。
  */
 export function saveDraft(
   studentId: string,
@@ -143,7 +142,7 @@ export function saveDraft(
     }
     const previous = current.answer?.draftSavedAt ?? null;
     const version = draftVersion(current.answer);
-    if (input.base !== undefined && input.base !== version) {
+    if (input.base !== version) {
       return { saved: false, conflict: { version, value: current.answer?.rawText ?? '' } };
     }
     const rawText = stripHidden(input.text, await getSetting('answer_max_chars', tx));
@@ -161,9 +160,7 @@ export function saveDraft(
  * POST answers 與 finish：只接受目前題號。最後一題只能用 finish、其他題只能用 answers。
  * 截止後才到的請求以截止前的暫存為準，回傳 accepted: false。
  * 版本和 saveDraft 一樣在鎖住面試後才比對：過期而且會蓋掉不同的草稿，就不寫入，
- * 回傳目前的版本與內容。沒帶版本（舊網頁）的同樣不寫入，但它看不懂 conflict，所以回 409：
- * 改過的字會自動暫存（草稿有帶版本），存好後再按一次就交得出去，別的分頁改過就顯示衝突；
- * 沒改過字的要重新整理。
+ * 回傳目前的版本與內容。
  * 同一份內容重送（回應遺失、連按）和第一次的結果相同。
  */
 export function submitAnswer(
@@ -199,7 +196,6 @@ export function submitAnswer(
     const version = draftVersion(current.answer);
     const draft = current.answer?.rawText ?? '';
     if (version !== null && input.base !== version && draft !== rawText) {
-      if (input.base === undefined) throw new AppError('conflict', NEWER_DRAFT);
       return { accepted: false, status: 'in_progress', conflict: { version, value: draft } };
     }
     const data = { rawText, autoSubmitted: false, submittedAt: now };

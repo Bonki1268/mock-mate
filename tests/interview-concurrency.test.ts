@@ -20,7 +20,9 @@ describe('同時有很多學生作答', () => {
     const started = Date.now();
     const views = await Promise.all(active.map((a) => getInterview(a.student.id, a.id, T0)));
     const saves = await Promise.all(
-      active.map((a, i) => saveDraft(a.student.id, a.id, { seq: 1, text: `草稿 ${i}` }, T0)),
+      active.map((a, i) =>
+        saveDraft(a.student.id, a.id, { seq: 1, text: `草稿 ${i}`, base: null }, T0),
+      ),
     );
 
     expect(views.every((v) => v.status === 'in_progress')).toBe(true);

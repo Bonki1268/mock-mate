@@ -19,7 +19,7 @@ export async function finishInterview(
   for (const [i, text] of answers.entries()) {
     await getInterview(student.id, id);
     const last = i === answers.length - 1;
-    await submitAnswer(student.id, id, { seq: i + 1, text }, last ? 'finish' : 'next');
+    await submitAnswer(student.id, id, { seq: i + 1, text, base: null }, last ? 'finish' : 'next');
   }
   return { student, id };
 }

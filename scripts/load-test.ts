@@ -46,7 +46,7 @@ type View = {
   id?: string;
   status: string;
   questionCount?: number;
-  current?: { seq: number };
+  current?: { seq: number; draftVersion: string | null };
 };
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -105,7 +105,7 @@ async function runOne(
     const t1 = Date.now();
     let view = ready.view;
     while (view.status === 'in_progress') {
-      const seq = view.current!.seq;
+      const { seq, draftVersion: base } = view.current!;
       const last = seq === view.questionCount;
       const res = await api(
         cookie,
@@ -114,6 +114,7 @@ async function runOne(
         {
           seq,
           text: ANSWERS[(seq + i) % ANSWERS.length],
+          base,
         },
       );
       if (res.status !== 200)

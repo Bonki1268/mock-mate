@@ -867,31 +867,6 @@ test.describe('截止前、兩個分頁與送出結果不明', () => {
     expect(await dbAnswer(id, 1)).toEqual({ text: '內容B', auto: true, submitted: true });
   });
 
-  test('改版前就開著的網頁（不送版本）：存著不同的內容時先不收，自動暫存後再按一次就交出', async ({
-    page,
-  }) => {
-    await page.clock.install();
-    await begin(page, '舊網頁職位');
-    const id = idOf(page);
-    await page.route(/\/answers$/, (route) => {
-      const { seq, text } = route.request().postDataJSON() as { seq: number; text: string };
-      return route.continue({ postData: JSON.stringify({ seq, text }) });
-    });
-    const saved = page.getByText('已自動暫存');
-    await answerBox(page).fill('寫到一半');
-    await page.clock.runFor(10_000);
-    await expect(saved).toBeVisible();
-    await answerBox(page).fill('寫到一半，寫完了');
-    await page.getByRole('button', { name: '下一題' }).click();
-    await expect(page.getByText('還不確定第 1 題有沒有交出')).toBeVisible();
-    expect(await dbAnswer(id, 1)).toMatchObject({ text: '寫到一半', submitted: false });
-    await page.clock.runFor(10_000);
-    await expect(saved).toBeVisible();
-    await page.getByRole('button', { name: '下一題' }).click();
-    await expect(page.getByText('第 2 題 / 共 3 題')).toBeVisible();
-    expect(await dbAnswer(id, 1)).toMatchObject({ text: '寫到一半，寫完了', submitted: true });
-  });
-
   test('只有一個分頁，自動暫存還沒回應就按「下一題」：認出是自己存的，直接交出', async ({
     page,
   }) => {

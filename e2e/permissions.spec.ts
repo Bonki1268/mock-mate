@@ -185,7 +185,9 @@ test.describe.serial('別人與他系的資料', () => {
     expect((await get(`/api/interviews/${interviewId}/report`)).status()).toBe(404);
     expect((await post(`/api/interviews/${interviewId}/abandon`)).status()).toBe(404);
     expect(
-      (await post(`/api/interviews/${interviewId}/answers`, { seq: 1, text: 'x' })).status(),
+      (
+        await post(`/api/interviews/${interviewId}/answers`, { seq: 1, text: 'x', base: null })
+      ).status(),
     ).toBe(404);
     await page.goto(`/interviews/${interviewId}`);
     await expect(page.getByText('找不到這場面試。')).toBeVisible();
