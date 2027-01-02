@@ -867,6 +867,31 @@ test.describe('截止前、兩個分頁與送出結果不明', () => {
     expect(await dbAnswer(id, 1)).toEqual({ text: '內容B', auto: true, submitted: true });
   });
 
+  test('改版前就開著的網頁（不送版本）：存著不同的內容時先不收，自動暫存後再按一次就交出', async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await begin(page, '舊網頁職位');
+    const id = idOf(page);
+    await page.route(/\/answers$/, (route) => {
+      const { seq, text } = route.request().postDataJSON() as { seq: number; text: string };
+      return route.continue({ postData: JSON.stringify({ seq, text }) });
+    });
+    const saved = page.getByText('已自動暫存');
+    await answerBox(page).fill('寫到一半');
+    await page.clock.runFor(10_000);
+    await expect(saved).toBeVisible();
+    await answerBox(page).fill('寫到一半，寫完了');
+    await page.getByRole('button', { name: '下一題' }).click();
+    await expect(page.getByText('還不確定第 1 題有沒有交出')).toBeVisible();
+    expect(await dbAnswer(id, 1)).toMatchObject({ text: '寫到一半', submitted: false });
+    await page.clock.runFor(10_000);
+    await expect(saved).toBeVisible();
+    await page.getByRole('button', { name: '下一題' }).click();
+    await expect(page.getByText('第 2 題 / 共 3 題')).toBeVisible();
+    expect(await dbAnswer(id, 1)).toMatchObject({ text: '寫到一半，寫完了', submitted: true });
+  });
+
   test('只有一個分頁，自動暫存還沒回應就按「下一題」：認出是自己存的，直接交出', async ({
     page,
   }) => {
@@ -960,14 +985,10 @@ test.describe('截止前、兩個分頁與送出結果不明', () => {
     expect(await dbAnswer(id, 1)).toEqual({ text: '第二次', auto: false, submitted: true });
   });
 
-  test('「完成面試」逾時後改的字已經暫存，原本那次才送到：報告頁說明並留著', async ({ page }) => {
+  /** 只有一題：「完成面試」停在路上、逾時後又改了字。 */
+  async function lateFinish(page: Page) {
     await page.clock.install();
-    const position = `最後一題職位-${Date.now()}`;
-    await seedPosition(position, 1);
-    await signIn(page, await seedStudent(PASSWORD), PASSWORD);
-    await startFrom(page, position);
-    await expect(answerBox(page)).toBeVisible();
-    const id = idOf(page);
+    await begin(page, '最後一題職位', 1);
     const posts = await holdWrites(page, /\/finish$/, [0]);
     const drafts = await holdWrites(page, DRAFT, []);
     await answerBox(page).fill('交出的內容');
@@ -978,15 +999,33 @@ test.describe('截止前、兩個分頁與送出結果不明', () => {
     await page.clock.runFor(15_000);
     await soft(page.getByText('還不確定第 1 題有沒有交出')).toBeVisible();
     await answerBox(page).fill('後來又改的內容');
-    await page.clock.runFor(10_000);
-    await expect
-      .poll(() => drafts.some((d) => d.body.text === '後來又改的內容' && d.result?.saved))
-      .toBe(true);
+    return { id: idOf(page), posts, drafts };
+  }
 
-    await posts[0]!.arrive();
+  test('「完成面試」逾時後又改字、還沒暫存，原本那次才送到：報告頁說明並留著', async ({ page }) => {
+    const { id, posts } = await lateFinish(page);
+    expect(await posts[0]!.arrive()).toMatchObject({ accepted: true });
     await page.clock.runFor(3000);
     await expect(page).toHaveURL(/\/report$/);
     await expect(page.getByLabel('第 1 題沒有算進去的內容')).toHaveValue('後來又改的內容');
     expect(await dbAnswer(id, 1)).toEqual({ text: '交出的內容', auto: false, submitted: true });
+  });
+
+  test('「完成面試」逾時後改的字已經暫存，原本那次才送到：不蓋掉，再按一次交出新的', async ({
+    page,
+  }) => {
+    const { id, posts, drafts } = await lateFinish(page);
+    await page.clock.runFor(10_000);
+    await expect
+      .poll(() => drafts.some((d) => d.body.text === '後來又改的內容' && d.result?.saved))
+      .toBe(true);
+    expect(await posts[0]!.arrive()).toMatchObject({ accepted: false });
+    expect(await dbAnswer(id, 1)).toMatchObject({ text: '後來又改的內容', submitted: false });
+    await page.clock.runFor(3000);
+    await expect(notice(page)).toHaveCount(0);
+    await page.getByRole('button', { name: '完成面試' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: '完成面試' }).click();
+    await expect(page).toHaveURL(/\/report$/);
+    expect(await dbAnswer(id, 1)).toMatchObject({ text: '後來又改的內容', submitted: true });
   });
 });

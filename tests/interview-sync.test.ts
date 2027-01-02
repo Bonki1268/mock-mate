@@ -461,6 +461,12 @@ describe('交出答案的版本', () => {
     expect((await answerOf(id, 1))?.rawText).toBe('交出的');
   });
 
+  it('晚到的同一份內容，這段時間只有它自己的暫存：版本不同也照樣交出', async () => {
+    const { id, submit } = await staleTab(3);
+    expect(await submit('較新的回答', null, 10)).toEqual({ accepted: true, status: 'in_progress' });
+    expect(await answerOf(id, 1)).toMatchObject({ rawText: '較新的回答', submittedAt: at(10) });
+  });
+
   it('沒帶版本（舊網頁）：和存好的不同就拒絕，存好同一份之後可以交出', async () => {
     const { student, id, submit } = await staleTab(3);
     await expect(submit('又多打了幾個字', undefined, 10)).rejects.toMatchObject({

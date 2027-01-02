@@ -20,6 +20,7 @@ type InProgressView = Extract<InterviewView, { status: 'in_progress' }>;
 
 const NOT_FOUND = '找不到這場面試。';
 const WRONG_QUESTION = '這一題已經不是目前的題目，請重新整理頁面。';
+const NEWER_DRAFT = '這一題存著不同的內容，請稍候再按一次。';
 
 /**
  * 學生讀取或寫入面試的每個動作都從這裡進來：不是本人的面試和不存在一樣回 404，
@@ -95,7 +96,7 @@ export function getInterview(
         content: question.content,
         deadline: answerDeadline(shownAt, limitSeconds)!.toISOString(),
         draft: question.answer?.rawText ?? '',
-        draftVersion: question.answer?.draftSavedAt?.toISOString() ?? null,
+        draftVersion: draftVersion(question.answer),
       },
     };
   });
@@ -109,6 +110,10 @@ async function submittedAnswer(tx: Tx, interview: Interview, seq: number) {
   });
   return question?.answer?.submittedAt ? question.answer : null;
 }
+
+/** 草稿目前的版本；還沒存過是 null。 */
+const draftVersion = (answer: { draftSavedAt: Date | null } | null) =>
+  answer?.draftSavedAt?.toISOString() ?? null;
 
 /** 這題已經被時間到的自動送出處理掉了：遲到的請求不算數，也不是錯誤，畫面重新讀取就會前進。 */
 async function lateRequest(tx: Tx, interview: Interview, seq: number): Promise<boolean> {
@@ -137,7 +142,7 @@ export function saveDraft(
       throw new AppError('conflict', WRONG_QUESTION);
     }
     const previous = current.answer?.draftSavedAt ?? null;
-    const version = previous?.toISOString() ?? null;
+    const version = draftVersion(current.answer);
     if (input.base !== undefined && input.base !== version) {
       return { saved: false, conflict: { version, value: current.answer?.rawText ?? '' } };
     }
@@ -155,6 +160,11 @@ export function saveDraft(
 /**
  * POST answers 與 finish：只接受目前題號。最後一題只能用 finish、其他題只能用 answers。
  * 截止後才到的請求以截止前的暫存為準，回傳 accepted: false。
+ * 版本和 saveDraft 一樣在鎖住面試後才比對：過期而且會蓋掉不同的草稿，就不寫入，
+ * 回傳目前的版本與內容。沒帶版本（舊網頁）的同樣不寫入，但它看不懂 conflict，所以回 409：
+ * 改過的字會自動暫存（草稿有帶版本），存好後再按一次就交得出去，別的分頁改過就顯示衝突；
+ * 沒改過字的要重新整理。
+ * 同一份內容重送（回應遺失、連按）和第一次的結果相同。
  */
 export function submitAnswer(
   studentId: string,
@@ -164,10 +174,13 @@ export function submitAnswer(
   now = new Date(),
 ): Promise<AnswerResult> {
   return withInterview(studentId, id, now, async (tx, interview) => {
+    const clean = async () => stripHidden(input.text, await getSetting('answer_max_chars', tx));
     const current = interview.status === 'in_progress' ? await findCurrent(tx, id) : null;
     if (!current || input.seq < current.seq) {
-      if (await lateRequest(tx, interview, input.seq)) {
-        return { accepted: false, status: interview.status };
+      const submitted = await submittedAnswer(tx, interview, input.seq);
+      if (submitted?.autoSubmitted) return { accepted: false, status: interview.status };
+      if (submitted && submitted.rawText === (await clean())) {
+        return { accepted: true, status: interview.status };
       }
       throw new AppError('conflict', WRONG_QUESTION);
     }
@@ -182,7 +195,13 @@ export function submitAnswer(
       );
     }
 
-    const rawText = stripHidden(input.text, await getSetting('answer_max_chars', tx));
+    const rawText = await clean();
+    const version = draftVersion(current.answer);
+    const draft = current.answer?.rawText ?? '';
+    if (version !== null && input.base !== version && draft !== rawText) {
+      if (input.base === undefined) throw new AppError('conflict', NEWER_DRAFT);
+      return { accepted: false, status: 'in_progress', conflict: { version, value: draft } };
+    }
     const data = { rawText, autoSubmitted: false, submittedAt: now };
     await tx.answer.upsert({
       where: { questionId: current.id },

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { ApiError } from '@/lib/api';
 import { dropCopy, keepCopy, ownCopies, setCopyOwner, useOwnCopies } from '@/lib/own-copies';
-import type { SaveResult } from '@/shared/save-result';
+import type { Conflict, SaveResult } from '@/shared/save-result';
 
 /**
  * 只有最新內容有意義的寫入（作答草稿、報告評價）。離開頁面後仍在背景存完。
@@ -143,6 +143,27 @@ async function send(w: Write): Promise<void> {
   settle(w, request, outcome);
 }
 
+/**
+ * 伺服器說版本過期。回傳 true：是這個分頁送過或讀到的內容（或就是 value），已經換成新版本，可以再送。
+ * 回傳 false：別的分頁改過，停在 conflict，並把 value 留給使用者。
+ */
+function catchUp(w: Write, theirs: Conflict<unknown>, value: unknown): boolean {
+  if (!isNewer(theirs.version, w.known.version)) return true;
+  const mine =
+    sameValue(w, theirs.value, w.known.value) ||
+    includes(w, w.unconfirmed, theirs.value) ||
+    sameValue(w, theirs.value, value);
+  if (mine) {
+    confirm(w, theirs);
+    return true;
+  }
+  cancelAll(w);
+  w.known = theirs;
+  update(w, { value, status: 'conflict', version: theirs.version, error: null });
+  keepOwn(w);
+  return false;
+}
+
 function settle(w: Write, request: Request, outcome: SaveResult<unknown> | ApiError) {
   if (outcome instanceof ApiError) {
     // 已經有更新的結果或更新的請求時，這一筆失敗不影響。
@@ -160,21 +181,7 @@ function settle(w: Write, request: Request, outcome: SaveResult<unknown> | ApiEr
       confirm(w, { value: request.value, version: outcome.version });
     }
   } else if (outcome.conflict) {
-    const theirs = outcome.conflict;
-    if (isNewer(theirs.version, w.known.version)) {
-      const mine =
-        sameValue(w, theirs.value, w.known.value) ||
-        includes(w, w.unconfirmed, theirs.value) ||
-        sameValue(w, theirs.value, w.write.value);
-      if (!mine) {
-        cancelAll(w);
-        w.known = theirs;
-        update(w, { status: 'conflict', version: theirs.version, error: null });
-        keepOwn(w);
-        return;
-      }
-      confirm(w, theirs);
-    }
+    if (!catchUp(w, outcome.conflict, w.write.value)) return;
   } else {
     cancelAll(w);
     update(w, { status: 'closed', theirs: outcome.closed?.value });
@@ -185,6 +192,18 @@ function settle(w: Write, request: Request, outcome: SaveResult<unknown> | ApiEr
   } else if (!onTheWay(w)) {
     void send(w);
   }
+}
+
+function fresh<T>(key: string, seen: Entry<T>, sender: Sender<T>): Write {
+  return {
+    key,
+    write: { value: seen.value, version: seen.version, status: 'saved', error: null },
+    sender: sender as Sender<unknown>,
+    known: seen,
+    unconfirmed: [],
+    inFlight: [],
+    retry: undefined,
+  };
 }
 
 type SaveOptions = {
@@ -204,15 +223,7 @@ export function saveLatest<T>(
 ): void {
   let w = writes.get(key);
   if (!w) {
-    w = {
-      key,
-      write: { value: seen.value, version: seen.version, status: 'saved', error: null },
-      sender: sender as Sender<unknown>,
-      known: seen,
-      unconfirmed: [],
-      inFlight: [],
-      retry: undefined,
-    };
+    w = fresh(key, seen, sender);
     if (!force && sameValue(w, value, seen.value)) return;
     writes.set(key, w);
   }
@@ -233,6 +244,29 @@ export function saveLatest<T>(
   }
   if (w.inFlight.length === 0 || urgent) void send(w);
   else update(w, { status: 'saving' });
+}
+
+/**
+ * 用別的請求交出內容（例如「下一題」），版本規則和 saveLatest 相同：自己的暫存先送到時，
+ * 換成新版本再交一次；別的分頁改過就停在 conflict。回傳最後一次的結果，有 conflict 就是沒有交出。
+ */
+export async function deliverLatest<T, R extends { conflict?: Conflict<T> }>(
+  key: string,
+  value: T,
+  seen: Entry<T>,
+  sender: Sender<T>,
+  deliver: (base: string | null) => Promise<R>,
+): Promise<R> {
+  const w = writes.get(key) ?? fresh(key, seen, sender);
+  writes.set(key, w);
+  const { reloadId } = w.write;
+  for (;;) {
+    const result = await deliver(w.known.version);
+    // 等回應時換了使用者、暫存先發現衝突，或已經重新載入：這份內容不能再用新版本送。
+    const stale =
+      writes.get(key) !== w || w.write.status === 'conflict' || w.write.reloadId !== reloadId;
+    if (!result.conflict || stale || !catchUp(w, result.conflict, value)) return result;
+  }
 }
 
 /** 放棄等待路上的請求，馬上重送最新的內容。 */

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/lib/api';
 import {
   clearWrites,
+  deliverLatest,
   discardLatest,
   holdOwn,
   reloadLatest,
@@ -264,5 +265,67 @@ describe('saveLatest', () => {
     expect(calls).toHaveLength(1);
     expect(await writeSettled('k')).toMatchObject({ value: 'B', theirs: '交出的' });
     expect(await settleWrites(1000)).toBe(true);
+  });
+});
+
+describe('deliverLatest', () => {
+  type Reply = { accepted: boolean; conflict?: { version: string; value: string } };
+  const theirs = { version: 'v1', value: '別人的' };
+  /** 每次交出都停住，由測試決定怎麼回應。 */
+  function deliver(value: string) {
+    const bases: (string | null)[] = [];
+    const replies: ((r: Reply) => void)[] = [];
+    const result = deliverLatest('k', value, { value: '', version: 'v0' }, { send }, (base) => {
+      bases.push(base);
+      return new Promise<Reply>((resolve) => replies.push(resolve));
+    });
+    return { bases, replies, result };
+  }
+
+  it('版本過期但內容是自己暫存過的：換成新版本再交一次', async () => {
+    save('A');
+    const { bases, replies, result } = deliver('AB');
+    replies[0]!({ accepted: false, conflict: { version: 'v1', value: 'A' } });
+    await flush();
+    replies[1]!({ accepted: true });
+    expect(await result).toEqual({ accepted: true });
+    expect(bases).toEqual(['v0', 'v1']);
+    expect(copies()).toEqual([]);
+  });
+
+  it('別的分頁改過：只交一次，停在衝突，留下要交出的內容', async () => {
+    const { bases, replies, result } = deliver('我的');
+    replies[0]!({ accepted: false, conflict: theirs });
+    expect(await result).toMatchObject({ accepted: false });
+    expect(bases).toEqual(['v0']);
+    expect(await writeSettled('k')).toMatchObject({ status: 'conflict', version: 'v1' });
+    expect(copies()).toEqual(['我的']);
+    save('我的');
+    expect(calls).toEqual([]);
+  });
+
+  it('等回應時暫存先發現衝突，就算已經重新載入，也不會用新版本再交', async () => {
+    for (const reload of [false, true]) {
+      calls = [];
+      discardLatest('k');
+      save('我的');
+      const { bases, replies, result } = deliver('我的');
+      calls[0]!.resolve({ saved: false, conflict: theirs });
+      await flush();
+      if (reload) await reloadLatest('k', () => Promise.resolve(theirs));
+      replies[0]!({ accepted: false, conflict: theirs });
+      await result;
+      expect(bases).toEqual(['v0']);
+    }
+  });
+
+  it('等回應時換了使用者：不再送，也不把前一位的內容留給下一位', async () => {
+    const { bases, replies, result } = deliver('甲寫的');
+    clearWrites();
+    setCopyOwner('乙');
+    replies[0]!({ accepted: false, conflict: theirs });
+    await result;
+    expect(bases).toEqual(['v0']);
+    expect(copies()).toEqual([]);
   });
 });
