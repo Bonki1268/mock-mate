@@ -807,6 +807,90 @@ test.describe('截止前、兩個分頁與送出結果不明', () => {
     expect(await dbAnswer(id, 1)).toBeNull();
   });
 
+  /** 兩個分頁都開著第 1 題；另一個分頁存了「內容B」，這裡改了字、還沒自動暫存就送出。 */
+  async function staleSubmit(page: Page, context: BrowserContext, questionCount: number) {
+    await page.clock.install();
+    const email = await begin(page, '舊分頁送出職位', questionCount);
+    const id = idOf(page);
+    const other = await context.newPage();
+    const theirs = await holdWrites(other, DRAFT, []);
+    await other.goto(`/interviews/${id}`);
+    await answerBox(other).fill('內容B');
+    await leave(other);
+    await expect.poll(() => theirs.at(-1)?.result?.saved).toBe(true);
+
+    await answerBox(page).fill('內容A');
+    await page.clock.runFor(1000);
+    const button = questionCount === 1 ? '完成面試' : '下一題';
+    await page.getByRole('button', { name: button }).click();
+    if (questionCount === 1) {
+      await page.getByRole('dialog').getByRole('button', { name: button }).click();
+    }
+    await expect(notice(page)).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(answerBox(page)).toBeDisabled();
+    await expect(page.getByRole('button', { name: button })).toBeDisabled();
+    await expect(own(page)).toHaveValue('內容A');
+    expect(await dbAnswer(id, 1)).toEqual({ text: '內容B', auto: false, submitted: false });
+    return { email, id };
+  }
+
+  test('舊分頁按「下一題」：不蓋掉較新的回答，重新載入後可以接著改並交出', async ({
+    page,
+    context,
+  }) => {
+    const { id } = await staleSubmit(page, context, 3);
+    await reload(page).click();
+    await expect(answerBox(page)).toHaveValue('內容B');
+    await expect(own(page)).toHaveValue('內容A');
+    await answerBox(page).fill('內容B，再加內容A');
+    await page.clock.runFor(1000);
+    await page.getByRole('button', { name: '下一題' }).click();
+    await expect(page.getByText('第 2 題 / 共 3 題')).toBeVisible();
+    expect(await dbAnswer(id, 1)).toEqual({
+      text: '內容B，再加內容A',
+      auto: false,
+      submitted: true,
+    });
+  });
+
+  test('舊分頁按「完成面試」：不蓋掉較新的回答，沒處理就到時間也交得出去', async ({
+    page,
+    context,
+  }) => {
+    const { email, id } = await staleSubmit(page, context, 1);
+    await skipToSecondsLeft(page, 1);
+    await expireCurrentQuestionIn(email, 0);
+    await page.clock.runFor(4000);
+    await expect(page).toHaveURL(/\/report$/);
+    await expect(page.getByLabel('第 1 題你在這裡寫的內容')).toHaveValue('內容A');
+    expect(await dbAnswer(id, 1)).toEqual({ text: '內容B', auto: true, submitted: true });
+  });
+
+  test('只有一個分頁，自動暫存還沒回應就按「下一題」：認出是自己存的，直接交出', async ({
+    page,
+  }) => {
+    await page.clock.install();
+    await begin(page, '自己的暫存職位');
+    const id = idOf(page);
+    const drafts = await holdWrites(page, DRAFT, [0]);
+    const posts = await holdWrites(page, /\/answers$/, []);
+    await answerBox(page).fill('寫到一半');
+    await page.clock.runFor(10_000);
+    await expect.poll(() => drafts.length).toBe(1);
+    expect(await drafts[0]!.arrive()).toMatchObject({ saved: true });
+    await answerBox(page).fill('寫到一半，寫完了');
+    await page.getByRole('button', { name: '下一題' }).click();
+    await expect(page.getByText('第 2 題 / 共 3 題')).toBeVisible();
+    await expect(notice(page)).toHaveCount(0);
+    expect(posts.map((p) => p.result?.accepted)).toEqual([false, true]);
+    expect(await dbAnswer(id, 1)).toEqual({
+      text: '寫到一半，寫完了',
+      auto: false,
+      submitted: true,
+    });
+  });
+
   test('讀到另一個分頁的內容後改回自己先前的內容：真的會送出', async ({ page, context }) => {
     await begin(page, '改回職位');
     const id = idOf(page);

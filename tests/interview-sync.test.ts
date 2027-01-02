@@ -381,10 +381,107 @@ describe('草稿的版本', () => {
       current: { draft: 'NEWER', draftVersion: (again as { version: string }).version },
     });
     // 已經交出後才到的暫存：回傳實際交出的內容，不覆寫
-    await submitAnswer(student.id, id, { seq: 1, text: '交出的' }, 'next', at(8));
+    const { version } = again as { version: string };
+    await submitAnswer(student.id, id, { seq: 1, text: '交出的', base: version }, 'next', at(8));
     expect(await save('太晚', at(5).toISOString(), 9)).toEqual({
       saved: false,
       closed: { value: '交出的' },
+    });
+  });
+});
+
+describe('交出答案的版本', () => {
+  /** 兩個分頁都在 0 秒打開；別的分頁在第 5 秒存了「較新的回答」，舊分頁手上的版本還是 null。 */
+  async function staleTab(questions: number) {
+    const { student, id } = await setup(questions);
+    await getInterview(student.id, id, at(0));
+    await saveDraft(student.id, id, { seq: 1, text: '較新的回答', base: null }, at(5));
+    const submit = (text: string, base: string | null | undefined, s: number) =>
+      submitAnswer(
+        student.id,
+        id,
+        { seq: 1, text, base },
+        questions === 1 ? 'finish' : 'next',
+        at(s),
+      );
+    return { student, id, submit };
+  }
+  const newer = { version: at(5).toISOString(), value: '較新的回答' };
+  const untouched = { rawText: '較新的回答', submittedAt: null, draftSavedAt: at(5) };
+
+  it.each([
+    ['下一題', 3, 'in_progress'],
+    ['完成面試', 1, 'scoring'],
+  ])('舊分頁按「%s」：不寫入、不換題，回傳較新的版本；帶著新版本才交得出去', async (...args) => {
+    const [, questions, after] = args;
+    const { id, submit } = await staleTab(questions);
+    expect(await submit('舊的回答', null, 10)).toEqual({
+      accepted: false,
+      status: 'in_progress',
+      conflict: newer,
+    });
+    expect(await answerOf(id, 1)).toMatchObject(untouched);
+    expect((await interview(id)).status).toBe('in_progress');
+
+    expect(await submit('看過之後改的', newer.version, 20)).toEqual({
+      accepted: true,
+      status: after,
+    });
+    expect(await answerOf(id, 1)).toMatchObject({ rawText: '看過之後改的', autoSubmitted: false });
+  });
+
+  it.each([
+    ['下一題', 3, 'in_progress'],
+    ['完成面試', 1, 'scoring'],
+  ])('「%s」衝突後沒有處理就到時間：以較新的版本自動交出，不會卡住', async (...args) => {
+    const [, questions, after] = args;
+    const { id, submit } = await staleTab(questions);
+    await submit('舊的回答', null, 10);
+    await sync(id, at(LIMIT + 1));
+    expect(await answerOf(id, 1)).toMatchObject({ rawText: '較新的回答', autoSubmitted: true });
+    expect((await interview(id)).status).toBe(after);
+    // 截止後舊分頁才送到：不算數，也不是衝突
+    expect(await submit('舊的回答', null, LIMIT + 2)).toEqual({ accepted: false, status: after });
+    expect((await answerOf(id, 1))?.rawText).toBe('較新的回答');
+  });
+
+  it.each([
+    ['下一題', 3, 'in_progress'],
+    ['完成面試', 1, 'scoring'],
+  ])('「%s」重送同一個請求：同時或之後到都算交出，只交一次', async (...args) => {
+    const [, questions, after] = args;
+    const { id, submit } = await staleTab(questions);
+    const accepted = { accepted: true, status: after };
+    const send = () => submit('交出的\u200b', newer.version, 10);
+    expect(await Promise.all([send(), send()])).toEqual([accepted, accepted]);
+    expect(await submit('交出的\u200b', newer.version, 30)).toEqual(accepted);
+    expect(await answerOf(id, 1)).toMatchObject({ rawText: '交出的', submittedAt: at(10) });
+    // 內容不同就不是重送
+    await expect(submit('別的內容', newer.version, 31)).rejects.toMatchObject({ code: 'conflict' });
+    expect((await answerOf(id, 1))?.rawText).toBe('交出的');
+  });
+
+  it('沒帶版本（舊網頁）：和存好的不同就拒絕，存好同一份之後可以交出', async () => {
+    const { student, id, submit } = await staleTab(3);
+    await expect(submit('又多打了幾個字', undefined, 10)).rejects.toMatchObject({
+      code: 'conflict',
+    });
+    expect(await answerOf(id, 1)).toMatchObject(untouched);
+    // 舊網頁的自動暫存有帶版本
+    const draft = { seq: 1, text: '又多打了幾個字', base: newer.version };
+    await saveDraft(student.id, id, draft, at(15));
+    expect(await submit('又多打了幾個字', undefined, 16)).toEqual({
+      accepted: true,
+      status: 'in_progress',
+    });
+  });
+
+  it('沒帶版本（舊網頁）、伺服器上也沒有草稿：沒有東西會被蓋掉，照常交出', async () => {
+    const { student, id } = await setup();
+    await getInterview(student.id, id, at(0));
+    expect(await submitAnswer(student.id, id, { seq: 1, text: '答' }, 'next', at(3))).toEqual({
+      accepted: true,
+      status: 'in_progress',
     });
   });
 });
