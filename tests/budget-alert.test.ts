@@ -136,10 +136,12 @@ describe('預算警示信', () => {
 
   it('進行中面試的預估費用也算，掃描工作會補檢查', async () => {
     await setBudget(10);
-    await log(7);
+    // 掃描工作照實際時間算本月費用，紀錄也要記在同一個時間，不能用固定的 NOW。
+    const now = new Date();
+    await log(7, now);
     const student = await seedUser({ role: 'student' });
     await createFullInterview(student.id, 'generating', 1.5);
-    await sweepInterviews(new Date());
+    await sweepInterviews(now);
     expect((await getDb().notification.findMany()).map((n) => n.type)).toEqual(['budget_alert']);
   });
 
