@@ -1,0 +1,38 @@
+name: Windows install
+
+# 只在會影響 Windows 安裝的檔案變動時執行，和 CI 分開，不拖慢其他 PR。
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - deploy/windows/**
+      - .github/workflows/windows-install.yml
+      - .gitattributes
+      - package-lock.json
+      - next.config.ts
+      - prisma.config.ts
+      - prisma/migrations/**
+      - scripts/build-worker.mjs
+      - scripts/create-admin.ts
+      - scripts/seed-initial.ts
+      - server/env.ts
+      - server/http/ip.ts
+      - server/worker.ts
+      - server/services/pg-dump.ts
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-install-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    # GitHub 已經沒有 Windows Server 2019 的機器，2022 是最接近的。
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File deploy\windows\ci\test.ps1
+        shell: cmd

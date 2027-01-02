@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MockMate: 由 connect-iis 產生，重新執行會覆蓋。這個資料夾只放這個檔案。 -->
+<configuration>
+  <system.webServer>
+    <rewrite>
+      <rules>
+        <clear />
+        <rule name="MockMate HTTPS" stopProcessing="true">
+          <match url=".*" />
+          <conditions>
+            <add input="{HTTPS}" pattern="^OFF$" />
+          </conditions>
+          <action type="Redirect" url="https://__HOST__{UNENCODED_URL}" appendQueryString="false" redirectType="Permanent" />
+        </rule>
+        <!-- 走到這裡一定是 HTTPS，所以直接寫 https，蓋掉客戶端自己帶的值。 -->
+        <rule name="MockMate" stopProcessing="true">
+          <match url=".*" />
+          <serverVariables>
+            <set name="HTTP_X_FORWARDED_PROTO" value="https" />
+          </serverVariables>
+          <action type="Rewrite" url="http://127.0.0.1:3000{UNENCODED_URL}" appendQueryString="false" />
+        </rule>
+      </rules>
+    </rewrite>
+    <!-- 程式的錯誤內容原樣送出，不換成 IIS 的錯誤頁。 -->
+    <httpErrors existingResponse="PassThrough" />
+    <!-- 安全標頭由程式送；清掉 IIS 預設加的，避免重複。 -->
+    <httpProtocol>
+      <customHeaders>
+        <clear />
+      </customHeaders>
+    </httpProtocol>
+    <security>
+      <requestFiltering allowDoubleEscaping="true">
+        <requestLimits maxAllowedContentLength="30000000" />
+      </requestFiltering>
+    </security>
+  </system.webServer>
+</configuration>
